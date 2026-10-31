@@ -41,8 +41,28 @@ per-user extensions folder:
 In After Effects: Preferences › Scripting & Expressions › **Allow Scripts
 to Write Files and Access Network**.
 
-The panel then appears under Window › Extensions › Polyglot. Debug it in
-Chrome at `localhost:8099` (the port is set in `.debug`).
+The panel then appears under Window › Extensions › **Polyglot**. Debug it
+in Chrome at `localhost:8099` (the port is set in `.debug`).
+
+### The bundle id is temporary
+
+The manifest declares `com.polyglot.panel.dev`, not `com.polyglot.panel`.
+An older installed build already claims `com.polyglot.panel` at version
+8.0.0, and CEP resolves a duplicate id by taking the highest
+`ExtensionBundleVersion` — so this 0.1.0 scaffold would never load beside
+it. A distinct id means both load: this one as "Polyglot", the old one as
+"Polyglot v8.0".
+
+To reclaim the real id, retire the old build (needs an admin password, so
+run it in Terminal.app rather than from a chat Run button, which cannot
+prompt):
+
+```
+sudo mv "/Library/Application Support/Adobe/CEP/extensions/com.polyglot.panel.text" ~/Dev/retired-cep/
+```
+
+Then change the three ids in `CSXS/manifest.xml` and the one in `.debug`
+back to `com.polyglot.panel`.
 
 ## Checks
 

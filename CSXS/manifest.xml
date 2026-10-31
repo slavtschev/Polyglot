@@ -1,13 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Polyglot. Minimum host is After Effects 2023 (23.0); see SPIKES.md. -->
+<!-- Polyglot. Minimum host is After Effects 2023 (23.0); see SPIKES.md.
+
+     The bundle id is com.polyglot.panel.dev, not com.polyglot.panel, because
+     an older installed build already claims com.polyglot.panel at version
+     8.0.0. CEP resolves a duplicate id by taking the highest
+     ExtensionBundleVersion, so this 0.1.0 scaffold would never load beside
+     it. A distinct id means both panels load, each with its own menu entry.
+
+     Once that build is retired from
+     /Library/Application Support/Adobe/CEP/extensions/com.polyglot.panel.text
+     change the three ids below back to com.polyglot.panel, and the one in
+     .debug with them. -->
 <ExtensionManifest Version="7.0"
-    ExtensionBundleId="com.polyglot.panel"
+    ExtensionBundleId="com.polyglot.panel.dev"
     ExtensionBundleName="Polyglot"
     ExtensionBundleVersion="0.1.0"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 
     <ExtensionList>
-        <Extension Id="com.polyglot.panel" Version="0.1.0" />
+        <Extension Id="com.polyglot.panel.dev" Version="0.1.0" />
     </ExtensionList>
 
     <ExecutionEnvironment>
@@ -23,7 +34,7 @@
     </ExecutionEnvironment>
 
     <DispatchInfoList>
-        <Extension Id="com.polyglot.panel">
+        <Extension Id="com.polyglot.panel.dev">
             <DispatchInfo>
                 <Resources>
                     <MainPath>./index.html</MainPath>
