@@ -22,7 +22,7 @@
 
 #target aftereffects
 
-#include "lib/json2.jsx"
+#include "../host/json2.jsx"
 #include "lib/harness.jsx"
 #include "../host/fit.jsx"
 

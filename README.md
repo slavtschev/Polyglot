@@ -17,6 +17,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `index.html` | a holding page. There is no UI yet, on purpose |
 | `host/host.jsx` | the After Effects side of the bridge |
 | `host/fit.jsx` | footage, logo and text fitting maths. Pure, and tested |
+| `host/json2.jsx` | JSON for ExtendScript, which has none of its own |
 | `spikes/` | the spike suite |
 | `tools/` | dev checks, run with node |
 | `css/tokens.css` | design tokens, provisional until brand v1.2 |

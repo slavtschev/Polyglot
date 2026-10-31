@@ -14,7 +14,7 @@
     no trailing commas.
 */
 
-#include "../spikes/lib/json2.jsx"
+#include "json2.jsx"
 #include "fit.jsx"
 
 var PGHost = (function () {
