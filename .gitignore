@@ -1,3 +1,4 @@
 .DS_Store
 spikes/out/*
 !spikes/out/.gitkeep
+spikes/test-project/
