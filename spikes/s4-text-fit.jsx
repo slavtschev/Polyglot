@@ -138,7 +138,7 @@ PG.add(4, "Measure and scale text to fit its box", function (ctx) {
     });
 
     /* clean up: the comp was made inside the undo group */
-    undoOnce();
+    PG.undoOnce().ok;
 
     var failed = [];
     var i;
@@ -157,21 +157,4 @@ PG.add(4, "Measure and scale text to fit its box", function (ctx) {
         detail: { checks: checks, result: result }
     };
 
-    function undoOnce() {
-        var id = 0;
-        try {
-            id = app.findMenuCommandId("Undo");
-        } catch (e) {
-            id = 0;
-        }
-        if (!id) {
-            id = 16;
-        }
-        try {
-            app.executeCommand(id);
-            return true;
-        } catch (e2) {
-            return false;
-        }
-    }
 });

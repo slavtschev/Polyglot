@@ -16,22 +16,41 @@ PG.add(8, "Fonts: enumerate installed fonts and apply one", function (ctx) {
 
     var checks = [];
     var listed = [];
+    var families = 0;
     var api = null;
 
     /* --- 1. can we list them at all? --- */
     if (app.fonts && app.fonts.allFonts) {
         api = "app.fonts.allFonts";
         try {
+            /* allFonts is a list of FAMILIES, and each family is itself a
+               list of its styles - allFonts[0][0].postScriptName. Reading
+               allFonts[i].postScriptName gives undefined, which is quietly
+               useless rather than an error. */
             var all = app.fonts.allFonts;
-            var i, f;
+            var i, j, family, f;
             for (i = 0; i < all.length; i++) {
-                f = all[i];
-                listed.push({
-                    postScriptName: String(f.postScriptName),
-                    family: String(f.familyName),
-                    style: String(f.styleName)
-                });
+                family = all[i];
+                if (family && typeof family.length === "number" && family.length > 0) {
+                    for (j = 0; j < family.length; j++) {
+                        f = family[j];
+                        listed.push({
+                            postScriptName: String(f.postScriptName),
+                            family: String(f.familyName),
+                            style: String(f.styleName),
+                            substitute: f.isSubstitute === true
+                        });
+                    }
+                } else if (family && family.postScriptName) {
+                    listed.push({
+                        postScriptName: String(family.postScriptName),
+                        family: String(family.familyName),
+                        style: String(family.styleName),
+                        substitute: family.isSubstitute === true
+                    });
+                }
             }
+            families = all.length;
         } catch (e) {
             checks.push({ name: "enumerate fonts", ok: false, detail: String(e.message || e) });
         }
@@ -56,8 +75,23 @@ PG.add(8, "Fonts: enumerate installed fonts and apply one", function (ctx) {
         };
     }
 
-    checks.push({ name: "enumerate installed fonts", ok: true, detail: listed.length + " fonts via " + api });
-    ctx.log("listed " + listed.length + " installed fonts via " + api + ".");
+    checks.push({ name: "enumerate installed fonts", ok: true, detail: listed.length + " styles in " + families + " families via " + api });
+    ctx.log("listed " + listed.length + " font styles across " + families + " families via " + api + ".");
+
+    /* A name that reads "undefined" means the shape of the list changed
+       again; that must fail rather than quietly pick a useless font. */
+    var named = 0;
+    var z;
+    for (z = 0; z < listed.length; z++) {
+        if (listed[z].postScriptName && listed[z].postScriptName !== "undefined") {
+            named++;
+        }
+    }
+    checks.push({
+        name: "every listed font has a real PostScript name",
+        ok: named === listed.length && named > 0,
+        detail: named + " of " + listed.length + " named"
+    });
 
     /* --- 2. does the list match the system? --- */
     var system = systemFontCount(ctx);
@@ -84,44 +118,73 @@ PG.add(8, "Fonts: enumerate installed fonts and apply one", function (ctx) {
         var prop = layer.property("Source Text");
         var doc = prop.value;
 
+        var before = String(doc.font);
         doc.font = target.postScriptName;
         prop.setValue(doc);
 
         var readBack = String(prop.value.font);
+        var took = readBack === target.postScriptName;
+
+        /* A font whose glyphs do not cover the text is refused and the
+           layer keeps what it had. Say which happened. */
         checks.push({
             name: "apply an installed font and read it back",
-            ok: readBack === target.postScriptName,
-            detail: "set '" + target.postScriptName + "', read '" + readBack + "'"
+            ok: took,
+            detail: took
+                ? "set and read back '" + readBack + "'"
+                : "set '" + target.postScriptName + "' but the layer kept '" + readBack +
+                  "' (was '" + before + "') - After Effects refused it, most likely glyph coverage"
         });
-        ctx.log("applied '" + target.postScriptName + "' (" + target.family + "): read back '" + readBack + "'.");
+        ctx.log("applied '" + target.postScriptName + "' (" + target.family + "): read back '" + readBack + "'" +
+            (took ? "." : " - REFUSED."));
 
-        /* --- 4. is a missing font detected? --- */
-        var missingName = "PolyglotNoSuchFont-Regular";
+        /* --- 4. is a missing font detected? ---
+           Setting a name that does not exist does NOT fail, and the layer
+           ends up with a fontLocation pointing at a real file, so neither
+           the name nor the location tells you anything.
+
+           The lookup does answer it, in two different ways depending on
+           whether the project has ever referenced that family:
+             never referenced  -> no match at all (length 0)
+             referenced, gone  -> one match with isSubstitute true
+           Either means "not installed". Checking only isSubstitute misses
+           the first case, which is the common one. */
         var detected = false;
         var how = "";
-        var docBefore = String(prop.value.font);
+        var missingFamily = "PolyglotNoSuchFont";
+
         try {
-            var d2 = prop.value;
-            d2.font = missingName;
-            prop.setValue(d2);
-            var after = String(prop.value.font);
-            if (after !== missingName) {
-                detected = true;
-                how = "After Effects refused it and kept '" + after + "'";
-            } else {
-                /* It took the name. Is it reported as missing? */
-                if (comp.layer(1).property("Source Text").value.fontLocation === undefined) {
-                    detected = false;
-                    how = "the name was accepted and there is no way to tell it is missing";
-                } else {
-                    var loc = String(prop.value.fontLocation);
-                    detected = (loc === "" || loc === "undefined" || loc === "null");
-                    how = "fontLocation is '" + loc + "'";
-                }
-            }
+            var fake = app.fonts.getFontsByFamilyNameAndStyleName(missingFamily, "Regular");
+            var real = app.fonts.getFontsByFamilyNameAndStyleName(target.family, target.style);
+
+            var fakeNoMatch = !(fake && fake.length);
+            var fakeIsSub = !!(fake && fake.length && fake[0].isSubstitute === true);
+            var fakeMissing = fakeNoMatch || fakeIsSub;
+
+            var realFound = !!(real && real.length);
+            var realIsSub = !!(real && real.length && real[0].isSubstitute === true);
+            var realPresent = realFound && !realIsSub;
+
+            /* It only counts if it tells the two apart. */
+            detected = fakeMissing && realPresent;
+            how = "a missing family " +
+                (fakeNoMatch ? "returns no match" : "returns isSubstitute=" + fakeIsSub) +
+                "; an installed one returns " +
+                (realFound ? "a match with isSubstitute=" + realIsSub : "no match");
+
+            ctx.log("  raw: missing '" + missingFamily + "' -> " +
+                (fake && fake.length
+                    ? "len " + fake.length + ", postScriptName '" + String(fake[0].postScriptName) +
+                      "', isSubstitute " + String(fake[0].isSubstitute)
+                    : "no match"));
+            ctx.log("  raw: installed '" + target.family + "' / '" + target.style + "' -> " +
+                (real && real.length
+                    ? "len " + real.length + ", postScriptName '" + String(real[0].postScriptName) +
+                      "', isSubstitute " + String(real[0].isSubstitute)
+                    : "NO MATCH - the family/style pair did not resolve, so this proves nothing"));
         } catch (e2) {
-            detected = true;
-            how = "setting it threw: " + String(e2.message || e2);
+            detected = false;
+            how = "getFontsByFamilyNameAndStyleName threw: " + String(e2.message || e2);
         }
 
         checks.push({
@@ -129,11 +192,36 @@ PG.add(8, "Fonts: enumerate installed fonts and apply one", function (ctx) {
             ok: detected,
             detail: how
         });
-        ctx.log("missing font '" + missingName + "': " + (detected ? "detected - " : "NOT detected - ") + how);
-        ctx.log("(the font before the missing-font attempt was '" + docBefore + "')");
+        ctx.log("missing font check: " + (detected ? "detected - " : "NOT detected - ") + how);
+
+        /* And what does applying a missing name actually do? Worth recording,
+           because it is the behaviour Organise has to protect the user from. */
+        try {
+            var d2 = prop.value;
+            d2.font = missingFamily + "-Regular";
+            prop.setValue(d2);
+            ctx.log("applying a missing name is accepted silently: font reads '" +
+                String(prop.value.font) + "', fontLocation '" + String(prop.value.fontLocation) + "'.");
+
+            /* Now that the project references it, the lookup should switch
+               from "no match" to a substitute. Check that second route. */
+            var afterUse = app.fonts.getFontsByFamilyNameAndStyleName(missingFamily, "Regular");
+            var secondRoute = !!(afterUse && afterUse.length && afterUse[0].isSubstitute === true);
+            checks.push({
+                name: "a font that went missing after being used is detected",
+                ok: secondRoute,
+                detail: afterUse && afterUse.length
+                    ? "lookup now returns isSubstitute=" + String(afterUse[0].isSubstitute)
+                    : "lookup still returns no match"
+            });
+            ctx.log("once referenced, the same family looks up as " +
+                (secondRoute ? "a substitute - detectable." : "still nothing."));
+        } catch (e3) {
+            ctx.log("applying a missing name threw: " + String(e3.message || e3));
+        }
     });
 
-    undoOnce();
+    PG.undoOnce().ok;
 
     var failed = [];
     var k;
@@ -146,13 +234,15 @@ PG.add(8, "Fonts: enumerate installed fonts and apply one", function (ctx) {
     return {
         pass: failed.length === 0,
         learned: failed.length === 0
-            ? listed.length + " installed fonts can be listed via " + api +
-              ", a font can be applied and read back, and a missing font is detected. Organise's font picker can be built as designed."
+            ? listed.length + " font styles in " + families + " families can be listed via " + api +
+              ", a font can be applied and read back, and a missing font is detected - either as no match at all, " +
+              "or, once the project has referenced it, as isSubstitute. Organise's font picker can be built as designed."
             : "Failed: " + failed.join("; ") + ".",
         detail: {
             aeVersion: app.version,
             api: api,
             listedCount: listed.length,
+            familyCount: families,
             sampleOfList: listed.slice(0, 25),
             checks: checks
         }
@@ -160,15 +250,25 @@ PG.add(8, "Fonts: enumerate installed fonts and apply one", function (ctx) {
 
 
     function pickInteresting(list) {
-        /* Prefer something with wide coverage, so the Cyrillic in the test
-           string actually renders; otherwise take anything. */
-        var wanted = ["NotoSans", "Noto Sans", "Arial", "Helvetica", "Verdana"];
+        /* Wide Latin coverage first. "Noto Sans" as a prefix matches
+           Noto Sans Adlam, whose glyphs do not cover ordinary text - After
+           Effects then refuses the font and silently reverts to the
+           default, which looks exactly like a broken API. */
+        var wanted = ["Arial", "Helvetica", "Verdana", "Noto Sans Regular"];
         var i, j;
         for (i = 0; i < wanted.length; i++) {
             for (j = 0; j < list.length; j++) {
+                if (list[j].postScriptName === "undefined") {
+                    continue;
+                }
                 if (list[j].family.indexOf(wanted[i]) === 0 || list[j].postScriptName.indexOf(wanted[i]) === 0) {
                     return list[j];
                 }
+            }
+        }
+        for (j = 0; j < list.length; j++) {
+            if (list[j].postScriptName !== "undefined") {
+                return list[j];
             }
         }
         return list[0];
@@ -211,21 +311,4 @@ PG.add(8, "Fonts: enumerate installed fonts and apply one", function (ctx) {
         return s.lastIndexOf(suffix) === s.length - suffix.length;
     }
 
-    function undoOnce() {
-        var id = 0;
-        try {
-            id = app.findMenuCommandId("Undo");
-        } catch (e) {
-            id = 0;
-        }
-        if (!id) {
-            id = 16;
-        }
-        try {
-            app.executeCommand(id);
-            return true;
-        } catch (e2) {
-            return false;
-        }
-    }
 });

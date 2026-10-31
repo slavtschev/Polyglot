@@ -13,6 +13,8 @@
 PG.add(7, "Preview stills: save a frame to PNG and read it back", function (ctx) {
 
     var BUDGET_MS = 1000;
+    var GRACE_MS = 4000;        /* how much longer than the budget we will wait before calling it a failure */
+    var POLL_MS = 50;
     var comps = PG.allOfKind(CompItem);
     if (comps.length === 0) {
         return { skip: "No comps in this project to preview." };
@@ -53,10 +55,20 @@ PG.add(7, "Preview stills: save a frame to PNG and read it back", function (ctx)
         ok = true;
         var err = "";
         try {
+            /* saveFrameToPng does not block. It returns a deferred object
+               and the PNG appears on disk some time later - measured at
+               under 1.5s for a simple comp, and nothing at all if you look
+               straight away. So wait for the file rather than trusting the
+               call to have finished. */
             comp.saveFrameToPng(t, file);
         } catch (e) {
             ok = false;
             err = String(e.message || e);
+        }
+        if (ok) {
+            if (!waitForFile(file, BUDGET_MS + GRACE_MS)) {
+                err = "no PNG after " + (BUDGET_MS + GRACE_MS) + "ms";
+            }
         }
         ms = new Date().getTime() - started;
 
@@ -108,9 +120,47 @@ PG.add(7, "Preview stills: save a frame to PNG and read it back", function (ctx)
         pass: allWrote && quickEnough,
         learned: allWrote
             ? (quickEnough
-                ? wrote + " PNGs written, slowest " + slowest + "ms, so a live preview with a time control is realistic."
-                : wrote + " PNGs written but the slowest took " + slowest + "ms, over the one-second budget. The preview must debounce, and heavy comps need a visible wait.")
-            : "Only " + wrote + " of " + runs.length + " frames were written. Check 'Allow Scripts to Write Files and Access Network' in Preferences > Scripting & Expressions.",
-        detail: { budgetMs: BUDGET_MS, averageMs: average, slowestMs: slowest, folder: folder.fsName, runs: runs }
+                ? wrote + " PNGs written, slowest " + slowest + "ms including the wait. saveFrameToPng is asynchronous - " +
+                  "it returns at once and the file lands later - so the preview must poll for the file, but a live time control is realistic."
+                : wrote + " PNGs written but the slowest took " + slowest + "ms, over the one-second budget. " +
+                  "saveFrameToPng is asynchronous, so the preview must wait for the file, debounce the time control, and show a wait on heavy comps.")
+            : "Only " + wrote + " of " + runs.length + " frames appeared within " +
+              (BUDGET_MS + GRACE_MS) + "ms. If none appeared at all, check 'Allow Scripts to Write Files " +
+              "and Access Network' in Preferences > Scripting & Expressions.",
+        detail: {
+            budgetMs: BUDGET_MS,
+            asynchronous: true,
+            averageMs: average,
+            slowestMs: slowest,
+            folder: folder.fsName,
+            runs: runs
+        }
     };
+
+    /* Poll for the file and for its size to settle, so a half-written PNG
+       is not mistaken for a finished one. */
+    function waitForFile(file, timeoutMs) {
+        var waited = 0;
+        var lastSize = -1;
+        var stableFor = 0;
+        var f;
+        while (waited < timeoutMs) {
+            f = new File(file.fsName);
+            if (f.exists && f.length > 0) {
+                if (f.length === lastSize) {
+                    stableFor += POLL_MS;
+                    if (stableFor >= 100) {
+                        return true;
+                    }
+                } else {
+                    stableFor = 0;
+                    lastSize = f.length;
+                }
+            }
+            $.sleep(POLL_MS);
+            waited += POLL_MS;
+        }
+        f = new File(file.fsName);
+        return f.exists && f.length > 0;
+    }
 });

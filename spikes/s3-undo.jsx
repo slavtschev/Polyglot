@@ -55,7 +55,7 @@ PG.add(3, "Is Rebuild and Remove one undo step?", function (ctx) {
     ctx.log("after:  " + after.items + " items, " + after.comps + " comps, " + after.folders + " folders.");
 
     /* --- one undo --- */
-    var undone = undoOnce();
+    var undone = PG.undoOnce().ok;
     var restored = census();
     ctx.log(undone
         ? "after one undo: " + restored.items + " items, " + restored.comps + " comps, " + restored.folders + " folders."
@@ -114,21 +114,4 @@ PG.add(3, "Is Rebuild and Remove one undo step?", function (ctx) {
         };
     }
 
-    function undoOnce() {
-        var id = 0;
-        try {
-            id = app.findMenuCommandId("Undo");
-        } catch (e) {
-            id = 0;
-        }
-        if (!id) {
-            id = 16;
-        }
-        try {
-            app.executeCommand(id);
-            return true;
-        } catch (e2) {
-            return false;
-        }
-    }
 });

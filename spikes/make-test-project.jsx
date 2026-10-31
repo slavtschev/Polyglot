@@ -35,9 +35,15 @@
 
     var LONG_TITLE = "Up to fifty per cent off everything in store and online, today only";
 
-    if (app.project && app.project.dirty) {
-        alert("The open project has unsaved changes.\n\n" +
-            "Save or close it first. This script would replace it with a throwaway test project.");
+    /* The guard is here to protect work that is not ours. Rebuilding over
+       our own throwaway test project is the normal case, dirty or not. */
+    var openPath = (app.project && app.project.file) ? app.project.file.fsName : "";
+    var isOurTestProject = openPath.indexOf("polyglot-test.aep") !== -1;
+
+    if (app.project && app.project.dirty && !isOurTestProject) {
+        say("REFUSED the open project has unsaved changes: " +
+            (app.project.file ? app.project.file.fsName : "(unsaved)") +
+            "\nSave or close it first. This script would replace it.");
         return;
     }
 
@@ -130,10 +136,26 @@
 
     proj.save(dest);
 
-    alert("Test project built and saved.\n\n" +
-        dest.fsName + "\n\n" +
-        proj.numItems + " items: " + FORMATS.length + " output comps, each nesting bg_loop, " +
-        "which nests grain.\n\nNow run spikes/run-spikes.jsx.");
+    say("OK built " + dest.fsName +
+        "\nitems " + proj.numItems +
+        "\noutputComps " + FORMATS.length +
+        "\nnesting bg_loop, which nests grain");
+
+    /* No alert(): this script is driven from outside After Effects, and a
+       dialog would block the host waiting for a click. */
+    function say(message) {
+        var folder = new Folder(new File($.fileName).parent.fsName + "/out");
+        if (!folder.exists) {
+            folder.create();
+        }
+        var f = new File(folder.fsName + "/make-test-project.txt");
+        f.encoding = "UTF-8";
+        f.lineFeed = "Unix";
+        if (f.open("w")) {
+            f.write(message + "\n");
+            f.close();
+        }
+    }
 
     function destPath() {
         /* this file is in spikes/, so the test project sits beside it */

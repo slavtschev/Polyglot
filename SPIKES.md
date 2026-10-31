@@ -39,18 +39,51 @@ anything older.
 Fill this in from `spikes/out/spike-results-*.md` after each run. One row
 per spike per AE version tested.
 
+**These results are After Effects 2026 (26.0x67) only.** The agreed floor is
+2023, and 2023 has not been run yet. Spike 8 is the one expected to differ:
+`app.fonts` arrived in After Effects 24.0.
+
 | # | AE version | Result | What we learned |
 |---|---|---|---|
-| 0 | | | |
-| 1 | | | |
-| 2 | | | |
-| 3 | | | |
-| 4 | | | |
-| 5 | | | |
-| 6 | | | |
-| 7 | | | |
-| 8 | | | |
-| 9 | | | |
+| 0 | 2026 (26.0x67) | **PASS** | Store it in **project XMP, through the XMP API**. 60KB round-tripped intact, non-ASCII included, inside the .aep — so Save As and Collect Files carry it and there is no second file. Writing markers into the raw `xmpPacket` string does **not** work: After Effects regenerates the packet on save and a 4,679-byte block vanished. Layer and item comments survive but cap at **15,999 bytes**, too small for content across many markets. A sidecar survives but is the second file CLAUDE.md rules out. |
+| 1 | 2026 (26.0x67) | **PASS** | 10 markets × (1 output + 2 precomps) = 30 comps, no precomp shared between two markets, master untouched, and one undo put it all back. `duplicate()` then `replaceSource` on nested layers, depth-first, handles precomps inside precomps. |
+| 2 | — | **NOT RUN** | Needs permission to open Media Encoder, which cannot be undone. Everything else is in place. |
+| 3 | 2026 (26.0x67) | **PASS** | One undo group covering 10 items across 3 markets, folders included, is restored exactly by a single Edit > Undo. Caveat for the build: `app.findMenuCommandId("Undo")` returns **2371, which does not undo**. Undo is command id **16**. Because 2371 is truthy, a "use the looked-up id if we got one" fallback always picks the wrong command and fails silently. |
+| 4 | 2026 (26.0x67) | **PASS** | `sourceRectAtTime` against `boxTextSize` agrees with the fitting maths: the percentage shown is the real font-size ratio, scaling lands on the largest size that fits (+0.6pt does not), and smaller always fits — so bisection is safe. Paragraph text only, via `addBoxText`. |
+| 5 | 2026 (26.0x67) | **PASS** | 300 placements — 5 formats × 4 source aspect ratios × 5 modes × 3 focus points — land within 0.6px of what `host/fit.jsx` predicts. Fill covers, Fit stays inside and touches one axis, Width and Height match their axis, None leaves the size alone. The focus point moves the layer only where there is slack, and never pulls an edge inside the frame. |
+| 6 | 2026 (26.0x67) | **PASS** | Keep leaves the clip alone and reports the gap (3s of empty comp after a 2s clip — Check must flag it). Trim ends exactly at the comp's end, never past it. Loop fills the comp via time remap + `loopOut("cycle")`, with the remap staying inside the clip. Caveat: time remap is enabled with **`layer.timeRemapEnabled = true`**; `property("Time Remap").enabled` throws *canSetEnabled is false*. |
+| 7 | 2026 (26.0x67) | **PASS** | `saveFrameToPng` works — but it is **asynchronous**. It returns a deferred object at once and the PNG lands later; looked at immediately there is no file, no error and no clue. With a poll-until-stable wait, 5 of 5 PNGs appeared, slowest 356ms including the wait. A live preview with a time control is realistic, but it must poll for the file and debounce. |
+| 8 | 2026 (26.0x67) | **PASS** | 1,137 styles across 371 families via `app.fonts.allFonts` — which is **nested**: families, each holding its styles (`allFonts[0][0].postScriptName`). Reading `allFonts[i].postScriptName` gives `undefined` with no error. A font applies and reads back. A missing font **is** detectable, two ways: a family the project never referenced returns **no match at all**, and one it has referenced returns a match with **`isSubstitute: true`**. Checking only `isSubstitute` misses the common case. Applying a missing name is otherwise accepted silently, with a `fontLocation` pointing at a real CoreSync file — so never trust the name or the location. |
+| 9 | 2026 (26.0x67) | **PASS** | All 5 marks survived save, close and reopen: `◆ name` in the layer comment came through with the ◆ intact, label colours held, and the variable name parses back out of every comment. Marks need no second file. |
+
+### What this asks of the design
+
+Three things the designer should know, none of them blocking:
+
+1. **Previews are asynchronous.** Content's time control cannot preview every
+   frame as it moves. It needs to debounce, and a heavy comp needs a visible
+   wait. 356ms was a simple comp; a real one will be slower.
+2. **Comments cap at 15,999 bytes.** Marks are fine — they are short. But no
+   per-market content can live in a comment. That is why storage is XMP.
+3. **The font picker depends on After Effects 24.0.** `app.fonts` does not
+   exist in 2023. At the agreed floor, Organise cannot list installed fonts
+   as designed. The fallback that does work is to let the user type a family
+   and verify it with `getFontsByFamilyNameAndStyleName` — no match, or
+   `isSubstitute`, means it is not installed. Worth a decision: raise the
+   floor to 2024, or accept the typed fallback on 2023.
+
+### How these were run
+
+`spikes/make-test-project.jsx` builds the project, then
+`spikes/run-headless.jsx` runs the suite with the phase taken from
+`spikes/out/control.json`, with `spikes/save-close-reopen.jsx` between the
+write and verify phases. The headless runner refuses any project but
+`polyglot-test.aep`.
+
+Four of the first run's failures were faults in the spikes, not in After
+Effects: the wrong undo command, `enabled` instead of `timeRemapEnabled`,
+checking for an async file synchronously, and a flat read of a nested font
+list. Each was diagnosed against the host before anything was recorded here.
 
 ### Answered before After Effects
 

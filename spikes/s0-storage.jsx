@@ -186,17 +186,20 @@ PG.add(0, "Where does Polyglot store its data?", function (ctx) {
 
     function recommend(found) {
         /* XMP is first choice: it lives in the .aep, so Collect Files and
-           Save As carry it, and there is no second file to keep in sync. */
+           Save As carry it, there is no second file to keep in sync, and it
+           is the only candidate without a size ceiling that Polyglot would
+           hit. An item comment caps at 15,999 bytes, which a project of 40
+           variables across 60 markets would pass. */
         if (found.xmp && found.xmp.ok && found.xmp.parses) {
             return {
-                store: "project XMP",
-                why: "project XMP holds structured JSON inside the .aep, so Save As and Collect Files carry it and there is no second file. Marks still live on layers as comments, per CLAUDE.md."
+                store: "project XMP, through the XMP API",
+                why: "project XMP holds structured JSON inside the .aep, so Save As and Collect Files carry it, there is no second file, and it has room: 60KB round-tripped intact where an item comment stops at 15,999 bytes. It must be written as a real XMP property - markers pushed into the raw packet string are dropped on save. Marks still live on layers as comments, per CLAUDE.md."
             };
         }
         if (found.itemComment && found.itemComment.ok) {
             return {
                 store: "a hidden folder item's comment",
-                why: "XMP did not hold, but an item comment did. It is inside the .aep too, though a user can see and delete the folder."
+                why: "XMP did not hold, but an item comment did. It is inside the .aep too, though a user can see and delete the folder, and it stops at 15,999 bytes - so content would have to be split across several items."
             };
         }
         if (found.layerComment && found.layerComment.ok) {
@@ -254,41 +257,51 @@ PG.add(0, "Where does Polyglot store its data?", function (ctx) {
         return result;
     }
 
-    /* Our block goes into the packet between plain markers, so we never
-       have to parse anybody else's XMP to find ours. */
-    function stuffXmp(packet, key, payload) {
-        var open = "<!--" + key + "-->";
-        var close = "<!--/" + key + "-->";
-        var cleaned = stripXmp(packet, key);
-        return cleaned + open + payload + close;
+    /* XMP, done properly.
+
+       Writing our own markers into the raw packet string does NOT work:
+       After Effects regenerates the packet when it saves, and anything
+       that is not a real XMP property is dropped. Measured: a 4,679-byte
+       block written that way was gone after one save and reopen.
+
+       Through the XMP API it survives - 60KB round-tripped intact,
+       non-ASCII included - because it becomes a genuine property in our
+       own namespace, inside the .aep. */
+
+    var PG_NS = "http://polyglot.design/ns/1.0/";
+
+    function xmpReady() {
+        try {
+            if (ExternalObject.AdobeXMPScript === undefined) {
+                ExternalObject.AdobeXMPScript = new ExternalObject("lib:AdobeXMPScript");
+            }
+            XMPMeta.registerNamespace(PG_NS, "pg");
+            return true;
+        } catch (e) {
+            return false;
+        }
     }
 
-    function stripXmp(packet, key) {
-        var open = "<!--" + key + "-->";
-        var close = "<!--/" + key + "-->";
-        var a = packet.indexOf(open);
-        if (a === -1) {
-            return packet;
+    function stuffXmp(packet, key, payload) {
+        if (!xmpReady()) {
+            throw new Error("the XMP library would not load");
         }
-        var b = packet.indexOf(close, a);
-        if (b === -1) {
-            return packet.substring(0, a);
-        }
-        return packet.substring(0, a) + packet.substring(b + close.length);
+        var meta = new XMPMeta(packet || "");
+        meta.setProperty(PG_NS, key, payload);
+        return meta.serialize();
     }
 
     function pullXmp(packet, key) {
-        var open = "<!--" + key + "-->";
-        var close = "<!--/" + key + "-->";
-        var a = packet.indexOf(open);
-        if (a === -1) {
+        if (!xmpReady()) {
             return null;
         }
-        var b = packet.indexOf(close, a);
-        if (b === -1) {
+        try {
+            var meta = new XMPMeta(packet || "");
+            var v = meta.getProperty(PG_NS, key);
+            return v ? String(v.value) : null;
+        } catch (e) {
             return null;
         }
-        return packet.substring(a + open.length, b);
     }
 
     function parses(s) {

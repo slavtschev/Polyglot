@@ -69,16 +69,21 @@ PG.add(1, "Copy a comp and its precomps per market, and relink", function (ctx) 
         ? "master is untouched: same name, same layer sources."
         : "MASTER CHANGED - this would corrupt the template.");
 
-    /* --- put the project back --- */
-    var undone = undoOnce();
-    ctx.log(undone
+    /* --- put the project back ---
+       Checked, not assumed: an undo that silently does nothing would
+       leave 30 comps behind and poison every spike that runs after. */
+    var undo = PG.undoOnce();
+    var restored = undo.ok && app.project.numItems === before.numItems;
+    ctx.log(restored
         ? "undone; the project is back to " + app.project.numItems + " items."
-        : "could NOT undo automatically - undo by hand before saving.");
+        : "UNDO DID NOT RESTORE: " + before.numItems + " items before, " +
+          app.project.numItems + " after." + (undo.error ? " " + undo.error : ""));
 
     var pass = failures.length === 0 &&
         shared.length === 0 &&
         masterStillClean &&
-        gotComps === expectedComps;
+        gotComps === expectedComps &&
+        restored;
 
     return {
         pass: pass,
@@ -87,7 +92,8 @@ PG.add(1, "Copy a comp and its precomps per market, and relink", function (ctx) 
             : "Problems: " + (failures.length ? failures.length + " market(s) threw. " : "") +
               (shared.length ? "precomps shared between markets. " : "") +
               (!masterStillClean ? "master was modified. " : "") +
-              (gotComps !== expectedComps ? "made " + gotComps + " comps, expected " + expectedComps + "." : ""),
+              (gotComps !== expectedComps ? "made " + gotComps + " comps, expected " + expectedComps + ". " : "") +
+              (!restored ? "the undo did not put the project back." : ""),
         detail: {
             master: before.masterName,
             markets: MARKETS,
@@ -98,7 +104,8 @@ PG.add(1, "Copy a comp and its precomps per market, and relink", function (ctx) 
             failures: failures,
             itemsBefore: before.numItems,
             itemsAfter: afterItems,
-            itemsAfterUndo: app.project.numItems
+            itemsAfterUndo: app.project.numItems,
+            undoRestored: restored
         }
     };
 
@@ -202,21 +209,4 @@ PG.add(1, "Copy a comp and its precomps per market, and relink", function (ctx) 
         return clashes;
     }
 
-    function undoOnce() {
-        var id = 0;
-        try {
-            id = app.findMenuCommandId("Undo");
-        } catch (e) {
-            id = 0;
-        }
-        if (!id) {
-            id = 16;              /* Edit > Undo */
-        }
-        try {
-            app.executeCommand(id);
-            return true;
-        } catch (e2) {
-            return false;
-        }
-    }
 });

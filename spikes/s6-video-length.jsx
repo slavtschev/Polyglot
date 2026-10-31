@@ -52,7 +52,7 @@ PG.add(6, "Video length: Keep, Trim, Loop", function (ctx) {
         }
     });
 
-    undoOnce();
+    PG.undoOnce().ok;
 
     var failed = [];
     var i;
@@ -107,8 +107,11 @@ PG.add(6, "Video length: Keep, Trim, Loop", function (ctx) {
         }
 
         if (mode === "Loop") {
+            /* Time remap is switched on through the layer, not through the
+               property: property("Time Remap").enabled throws
+               "canSetEnabled is false". */
+            layer.timeRemapEnabled = true;
             var remap = layer.property("Time Remap");
-            remap.enabled = true;
 
             /* Enabling time remap puts a key at each end of the source.
                loopOut("cycle") then repeats it for as long as the layer
@@ -223,21 +226,4 @@ PG.add(6, "Video length: Keep, Trim, Loop", function (ctx) {
         return Math.abs(a - b) <= t;
     }
 
-    function undoOnce() {
-        var id = 0;
-        try {
-            id = app.findMenuCommandId("Undo");
-        } catch (e) {
-            id = 0;
-        }
-        if (!id) {
-            id = 16;
-        }
-        try {
-            app.executeCommand(id);
-            return true;
-        } catch (e2) {
-            return false;
-        }
-    }
 });

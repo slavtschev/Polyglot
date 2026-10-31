@@ -95,7 +95,7 @@ PG.add(5, "Footage fit maths across the five formats", function (ctx) {
         }
     });
 
-    undoOnce();
+    PG.undoOnce().ok;
 
     var failed = [];
     var i;
@@ -205,21 +205,4 @@ PG.add(5, "Footage fit maths across the five formats", function (ctx) {
         return Math.abs(a - b) <= t;
     }
 
-    function undoOnce() {
-        var id = 0;
-        try {
-            id = app.findMenuCommandId("Undo");
-        } catch (e) {
-            id = 0;
-        }
-        if (!id) {
-            id = 16;
-        }
-        try {
-            app.executeCommand(id);
-            return true;
-        } catch (e2) {
-            return false;
-        }
-    }
 });

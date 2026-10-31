@@ -306,6 +306,24 @@ var PG = (function () {
         }
     }
 
+    /* Edit > Undo, once.
+
+       app.findMenuCommandId("Undo") returns an id that does NOT undo
+       (2371 on After Effects 2026), and because that id is truthy a
+       "use it if we got one" fallback always picks the wrong command.
+       The Undo command id is 16, so it is used directly, and the caller
+       is told what the item count did so a silent no-op cannot pass for
+       a successful undo. */
+    function undoOnce() {
+        var before = app.project.numItems;
+        try {
+            app.executeCommand(16);
+        } catch (e) {
+            return { ok: false, error: String(e.message || e), itemsBefore: before, itemsAfter: before };
+        }
+        return { ok: true, error: "", itemsBefore: before, itemsAfter: app.project.numItems };
+    }
+
     function round(n, places) {
         var f = Math.pow(10, places || 0);
         return Math.round(n * f) / f;
@@ -326,6 +344,7 @@ var PG = (function () {
         firstCompWithNestedComp: firstCompWithNestedComp,
         firstTextLayer: firstTextLayer,
         undo: undo,
+        undoOnce: undoOnce,
         round: round
     };
 }());
