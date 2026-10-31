@@ -1,0 +1,124 @@
+/*
+  check-es3.mjs - guards the ExtendScript rules in CLAUDE.md.
+
+  host/ and spikes/ run in ExtendScript (ES3): no let/const, no arrow
+  functions, no JSON object of its own, no trailing commas. This parses
+  each file as a script and then walks the source for the banned forms,
+  so a slip is caught before it reaches After Effects.
+
+  Usage: node tools/check-es3.mjs [files...]   (default: host/ and spikes/)
+*/
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import vm from "node:vm";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.jsx?$/.test(name)) out.push(p);
+  }
+  return out;
+}
+
+const targets = process.argv.length > 2
+  ? process.argv.slice(2)
+  : ["host", "spikes"].flatMap((d) => {
+      try { return walk(join(ROOT, d)); } catch { return []; }
+    });
+
+// Strip strings, template-free, and comments so we only scan real code.
+function stripNonCode(src) {
+  let out = "";
+  let i = 0;
+  const n = src.length;
+  let state = "code";
+  let quote = "";
+  while (i < n) {
+    const c = src[i];
+    const c2 = src[i + 1];
+    if (state === "code") {
+      if (c === "/" && c2 === "/") { state = "line"; out += "  "; i += 2; continue; }
+      if (c === "/" && c2 === "*") { state = "block"; out += "  "; i += 2; continue; }
+      if (c === '"' || c === "'") { state = "str"; quote = c; out += "S"; i++; continue; }
+      out += c; i++; continue;
+    }
+    if (state === "line") {
+      if (c === "\n") { state = "code"; out += "\n"; } else out += " ";
+      i++; continue;
+    }
+    if (state === "block") {
+      if (c === "*" && c2 === "/") { state = "code"; out += "  "; i += 2; continue; }
+      out += c === "\n" ? "\n" : " "; i++; continue;
+    }
+    if (state === "str") {
+      // Collapse the whole literal to the single "S" already emitted, so a
+      // list of strings does not read as a trailing comma. ES3 strings
+      // cannot span lines unescaped, so line numbers stay put.
+      if (c === "\\") { i += 2; continue; }
+      if (c === quote) { state = "code"; i++; continue; }
+      if (c === "\n") { out += "\n"; }
+      i++; continue;
+    }
+  }
+  return out;
+}
+
+const RULES = [
+  { name: "let/const", re: /(^|[^.\w$])(let|const)\s+[A-Za-z_$]/g,
+    why: "ES3 has only var" },
+  { name: "arrow function", re: /=>/g, why: "ES3 has no arrow functions" },
+  { name: "template literal", re: /`/g, why: "ES3 has no template literals" },
+  { name: "class", re: /(^|[^.\w$])class\s+[A-Za-z_$]/g, why: "ES3 has no class" },
+  { name: "for..of", re: /\bfor\s*\(\s*(var\s+)?[A-Za-z_$][\w$]*\s+of\b/g,
+    why: "ES3 has no for..of" },
+  { name: "trailing comma", re: /,(\s*[\]}])/g, why: "CLAUDE.md: no trailing commas" },
+  { name: "spread/rest", re: /\.\.\./g, why: "ES3 has no spread" },
+];
+
+let problems = 0;
+let checked = 0;
+
+for (const file of targets) {
+  const raw = readFileSync(file, "utf8");
+  const rel = relative(ROOT, file);
+  checked++;
+
+  // ExtendScript preprocessor directives (#target, #include, #script...) are
+  // not JavaScript. Blank them, keeping the line, before parsing.
+  const parseable = raw.replace(/^\s*#(target|include|includepath|script|strict|engine)\b.*$/gm,
+    (m) => " ".repeat(m.length));
+
+  // 1. Does it parse at all? Parse as a classic script, not a module.
+  try {
+    new vm.Script(parseable, { filename: rel });
+  } catch (e) {
+    console.log(`${rel}: SYNTAX ${e.message}`);
+    problems++;
+    continue;
+  }
+
+  // 2. Banned ES5+ forms, in code only.
+  const code = stripNonCode(parseable);
+  for (const rule of RULES) {
+    rule.re.lastIndex = 0;
+    let m;
+    while ((m = rule.re.exec(code))) {
+      // Some rules match the character before the keyword, which can be the
+      // newline ending the previous line. Skip that lead before counting.
+      const lead = m[0].match(/^\s*/)[0].length;
+      const line = code.slice(0, m.index + lead).split("\n").length;
+      console.log(`${rel}:${line}: ${rule.name} - ${rule.why}`);
+      problems++;
+    }
+  }
+}
+
+console.log(
+  problems === 0
+    ? `ES3 check: ${checked} file(s) clean`
+    : `ES3 check: ${problems} problem(s) in ${checked} file(s)`
+);
+process.exit(problems === 0 ? 0 : 1);

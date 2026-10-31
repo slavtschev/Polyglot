@@ -1,0 +1,40 @@
+/* Polyglot panel tokens. PROVISIONAL: brand v1.2 will confirm them. */
+:root {
+  /* ground: After Effects charcoal */
+  --panel: #232322;      /* panel */
+  --inset: #1b1b1a;      /* inputs, wells */
+  --raised: #2c2c2a;     /* menus, master row */
+  --line: rgba(255,255,255,.075);
+  --line-2: rgba(255,255,255,.14);
+  --line-3: rgba(255,255,255,.26);
+
+  /* ink */
+  --ink: #ecebe5;
+  --ink-2: #a9a9a1;
+  --ink-3: #8e8e87;      /* lifted to 4.5:1 on --panel (was #75756e at 3.4:1) */
+  /* --ink-4 (#4b4b47) is NOT for text (1.8:1). Disabled borders only. */
+
+  /* accent: each means one thing */
+  --lime: #d2f25f;       /* done, primary action */
+  --coral: #ff6b4a;      /* a person must decide */
+  --forest: #0e1a14;     /* text on lime and coral */
+
+  /* type */
+  --font-sans: Archivo, Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --text: 13px;          /* body */
+  --text-s: 11px;        /* minimum */
+
+  /* shape */
+  --r-control: 6px;
+  --r-tag: 3px;
+  --r-panel: 0;
+  --gap: 8px;            /* base step */
+}
+
+/* state square: one square, four states */
+.sq { width: 10px; height: 10px; border-radius: 2px; display: inline-block; border: 1px solid transparent; }
+.sq.done   { background: var(--lime); }
+.sq.queued { border-color: var(--line-3); }
+.sq.person { background: var(--coral); }
+.sq.ok     { background: var(--ink); }

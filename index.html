@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Polyglot</title>
+<link rel="stylesheet" href="css/tokens.css">
+<style>
+  /* A holding page, not the product. SPIKES.md says the spikes come
+     before any UI, so this only proves the bridge works and reports
+     where the spikes stand. */
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--panel);
+    color: var(--ink);
+    font: 400 var(--text)/1.45 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  main { padding: 20px; }
+  h1 {
+    margin: 0;
+    font: 800 20px/1 Manrope, var(--font-sans);
+    letter-spacing: -.025em;
+    display: inline-flex;
+    align-items: center;
+  }
+  h1 i { width: 2.5px; height: 19px; margin-left: 3px; background: var(--coral); border-radius: 1px; }
+  .label {
+    font: 500 var(--text-s)/1 var(--font-mono);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    border-top: 1px solid var(--line);
+  }
+  .row .m { margin-left: auto; font: 500 var(--text-s)/1.2 var(--font-mono); color: var(--ink-3); }
+  p { color: var(--ink-2); }
+  code { font: 500 12px/1.4 var(--font-mono); color: var(--ink-2); }
+  .note { font-size: 12.5px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+<main>
+  <h1>polyglot<i></i></h1>
+
+  <p class="label" style="margin-top:20px">Scaffold</p>
+  <p>
+    The panel loads and the bridge to After Effects works. There is no
+    interface yet: <code>SPIKES.md</code> says the spikes are run and
+    reported before any UI is built.
+  </p>
+
+  <p class="label" style="margin-top:20px">Bridge</p>
+  <div id="bridge"></div>
+
+  <p class="note" style="margin-top:20px">
+    Run the spikes from After Effects: File &rsaquo; Scripts &rsaquo; Run Script
+    File&hellip; and pick <code>spikes/run-spikes.jsx</code>.
+  </p>
+</main>
+
+<script src="js/CSInterface.js"></script>
+<script>
+(function () {
+  var cs = new CSInterface();
+  var out = document.getElementById("bridge");
+
+  function row(name, value, mono) {
+    var r = document.createElement("div");
+    r.className = "row";
+    var a = document.createElement("span");
+    a.textContent = name;
+    var b = document.createElement("span");
+    b.className = "m";
+    b.textContent = value;
+    if (!mono) { b.style.fontFamily = "var(--font-sans)"; }
+    r.appendChild(a);
+    r.appendChild(b);
+    out.appendChild(r);
+  }
+
+  cs.evalScript('pgCall("projectInfo", "{}")', function (reply) {
+    var res;
+    try {
+      res = JSON.parse(reply);
+    } catch (e) {
+      row("Bridge", "could not read the reply", false);
+      return;
+    }
+    if (!res.ok) {
+      row("Bridge", res.error, false);
+      return;
+    }
+    var d = res.data;
+    row("After Effects", d.aeVersion, true);
+    row("Project", d.file || "unsaved", true);
+    row("Comps", String(d.comps), true);
+    row("Footage", String(d.footage), true);
+    row("Folders", String(d.folders), true);
+  });
+}());
+</script>
+</body>
+</html>
