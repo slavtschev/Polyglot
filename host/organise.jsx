@@ -207,16 +207,40 @@
         });
     });
 
+    /* A font is stored as its family, which is what a person reads, and
+       its PostScript name, which is what After Effects wants:
+       TextDocument.font refuses a family name, and anything with a space
+       in it fails with "contains invalid character 32". */
+    function postScriptFor(family) {
+        if (!app.fonts || typeof app.fonts.getFontsByFamilyNameAndStyleName !== "function") {
+            return null;
+        }
+        var styles = ["Regular", "Book", "Roman", "Medium"];
+        var i, found;
+        for (i = 0; i < styles.length; i++) {
+            found = app.fonts.getFontsByFamilyNameAndStyleName(family, styles[i]);
+            if (found && found.length && found[0].isSubstitute !== true) {
+                return String(found[0].postScriptName);
+            }
+        }
+        return null;
+    }
+
     PGHost.register("setDefaultFont", function (args) {
         var family = args && args.family ? String(args.family) : null;
         if (!family) {
             return PGHost.fail("Polyglot was not told which font to use.");
         }
+        var ps = postScriptFor(family);
+        if (!ps) {
+            return PGHost.fail("'" + family + "' is not installed on this computer.");
+        }
         return PGHost.undoGroup("Polyglot: set the default font", function () {
             var data = PGStore.update(function (d) {
                 d.defaultFont = family;
+                d.defaultFontPS = ps;
             });
-            return PGHost.ok({ defaultFont: data.defaultFont });
+            return PGHost.ok({ defaultFont: data.defaultFont, postScriptName: ps });
         });
     });
 
@@ -226,12 +250,21 @@
         if (!market) {
             return PGHost.fail("Polyglot was not told which market this font is for.");
         }
+        var ps = family ? postScriptFor(family) : null;
+        if (family && !ps) {
+            return PGHost.fail("'" + family + "' is not installed on this computer.");
+        }
         return PGHost.undoGroup("Polyglot: set a market font", function () {
             var data = PGStore.update(function (d) {
+                if (!d.marketFontsPS) {
+                    d.marketFontsPS = {};
+                }
                 if (family) {
                     d.marketFonts[market] = family;
+                    d.marketFontsPS[market] = ps;
                 } else {
                     delete d.marketFonts[market];
+                    delete d.marketFontsPS[market];
                 }
             });
             return PGHost.ok({ marketFonts: data.marketFonts });

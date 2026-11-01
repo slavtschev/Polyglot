@@ -253,7 +253,12 @@
        text itself, the market's font, and the scale that makes it fit. */
     function applyText(market, name, text, data) {
         var comps = marketComps(market);
-        var font = (data.marketFonts && data.marketFonts[market]) || data.defaultFont || null;
+        /* The PostScript name, not the family. Older stores kept only the
+           family, so fall back to resolving it here. */
+        var font = (data.marketFontsPS && data.marketFontsPS[market]) || data.defaultFontPS || null;
+        if (!font) {
+            font = resolvePostScript((data.marketFonts && data.marketFonts[market]) || data.defaultFont);
+        }
         var settings = (data.settings && data.settings[name] && data.settings[name].forAll) || {};
         var autoScale = settings.autoScale !== false;
 
@@ -282,35 +287,53 @@
         return { layers: touched, scaled: scaled };
     }
 
+    function resolvePostScript(family) {
+        if (!family || !app.fonts || typeof app.fonts.getFontsByFamilyNameAndStyleName !== "function") {
+            return null;
+        }
+        var found = app.fonts.getFontsByFamilyNameAndStyleName(String(family), "Regular");
+        if (found && found.length && found[0].isSubstitute !== true) {
+            return String(found[0].postScriptName);
+        }
+        return null;
+    }
+
     function writeOne(layer, text, font, autoScale) {
         var prop = layer.property("Source Text");
         var doc = prop.value;
         var startSize = doc.fontSize;
 
         doc.text = text;
-        if (font) {
-            doc.font = font;
-        }
         prop.setValue(doc);
 
-        /* Only paragraph text has a box with a size to fit (Spike 4). */
-        var box = prop.value.boxText ? prop.value.boxTextSize : null;
-        if (!autoScale || !box) {
-            return { percent: 100 };
+        /* The font is set separately, and a refusal does not lose the
+           text: the words matter more than the face, and Check is where a
+           font problem belongs. */
+        if (font) {
+            try {
+                var withFont = prop.value;
+                withFont.font = font;
+                prop.setValue(withFont);
+            } catch (e) {
+                /* left as it was */
+            }
         }
 
-        var result = PGFit.textToFit(startSize, { w: box[0], h: box[1] }, function (size) {
-            var d = prop.value;
-            d.fontSize = size;
-            prop.setValue(d);
-            var rect = layer.sourceRectAtTime(0, false);
-            return { w: rect.width, h: rect.height };
-        }, { minPercent: MIN_PERCENT, tolerance: 0.1 });
+        /* Scaling is off until the designer rules on Spike 4a.
 
-        var d2 = prop.value;
-        d2.fontSize = result.fontSize;
-        prop.setValue(d2);
-        return result;
+           After Effects hides paragraph text that overflows its box and
+           sourceRectAtTime reports only what is drawn, so every font size
+           measures as fitting - at 255pt in a 1190x238 box, 83 characters
+           reported 638x186. There is no measurement to bisect on, and
+           boxText is read-only so the layer cannot be flipped to point
+           text to measure it.
+
+           A separate point-text layer does measure the real string, and
+           the width is exactly linear in font size, so the fit can be
+           computed with a margin. That is a different promise from the
+           one the setting makes, so it waits for a decision rather than
+           being slipped in. */
+        return { percent: 100, notScaled: true };
     }
 
     function PGRound(n) {

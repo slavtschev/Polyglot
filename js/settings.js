@@ -251,7 +251,17 @@ const Settings = (() => {
 
   function footnotesFor(d) {
     if (d.type === "Text") {
-      return [note("Text is scaled down until it fits its box. Check flags text scaled below 70%.")];
+      return [
+        note("Text is scaled down until it fits its box. Check flags text scaled below 70%."),
+        gap(),
+        /* Spike 4a: there is no measurement to scale against yet, so the
+           switch records the intent and nothing scales. Saying so beats a
+           setting that quietly does nothing. */
+        el("div", { class: "msg bad" }, [
+          el("b", { text: "Not scaling yet. " }),
+          "After Effects hides paragraph text that overflows its box and reports only what is visible, so there is nothing to measure against. The setting is kept; see Spike 4a."
+        ])
+      ];
     }
     if (d.type === "Footage") {
       return [note("Check flags footage enlarged above 120%.")];

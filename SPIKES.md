@@ -51,12 +51,63 @@ After Effects 24.0.
 | 1 | 2026 (26.0x67) | **PASS** | 10 markets × (1 output + 2 precomps) = 30 comps, no precomp shared between two markets, master untouched, and one undo put it all back. `duplicate()` then `replaceSource` on nested layers, depth-first, handles precomps inside precomps. |
 | 2 | 2026 (26.0x67) | **PASS** | 5 items sent to Media Encoder, all reaching status QUEUED, and the queue left exactly as found. Two rules this gave Export, both learned the hard way: `queueInAME` sends **every** item whose render flag is on, so Polyglot must clear that flag on items it does not own **and put it back afterwards** — clearing and walking away is itself the damage; and an item with templates applied but **no output file** sits at `NEEDS_OUTPUT`, where `queueInAME` returns without error, does nothing, and does not even launch Media Encoder. Templates on this machine: `Best Settings` / `H.264 - Match Render Settings - 15 Mbps`. |
 | 3 | 2026 (26.0x67) | **PASS** | One undo group covering 10 items across 3 markets, folders included, is restored exactly by a single Edit > Undo. Caveat for the build: `app.findMenuCommandId("Undo")` returns **2371, which does not undo**. Undo is command id **16**. Because 2371 is truthy, a "use the looked-up id if we got one" fallback always picks the wrong command and fails silently. |
-| 4 | 2026 (26.0x67) | **PASS** | `sourceRectAtTime` against `boxTextSize` agrees with the fitting maths: the percentage shown is the real font-size ratio, scaling lands on the largest size that fits (+0.6pt does not), and smaller always fits — so bisection is safe. Paragraph text only, via `addBoxText`. |
+| 4 | 2026 (26.0x67) | **FAIL** — *corrected, see 4a* | Recorded as a pass. It was not. Its checks were self-consistent against a measurement that does not mean what it appears to: `sourceRectAtTime` on paragraph text returns the **visible** extents, so overflowing text is never reported as overflowing. The bisection converged, and every step of it was measuring nothing. |
 | 5 | 2026 (26.0x67) | **PASS** | 300 placements — 5 formats × 4 source aspect ratios × 5 modes × 3 focus points — land within 0.6px of what `host/fit.jsx` predicts. Fill covers, Fit stays inside and touches one axis, Width and Height match their axis, None leaves the size alone. The focus point moves the layer only where there is slack, and never pulls an edge inside the frame. |
 | 6 | 2026 (26.0x67) | **PASS** | Keep leaves the clip alone and reports the gap (3s of empty comp after a 2s clip — Check must flag it). Trim ends exactly at the comp's end, never past it. Loop fills the comp via time remap + `loopOut("cycle")`, with the remap staying inside the clip. Caveat: time remap is enabled with **`layer.timeRemapEnabled = true`**; `property("Time Remap").enabled` throws *canSetEnabled is false*. |
 | 7 | 2026 (26.0x67) | **PASS** | `saveFrameToPng` works — but it is **asynchronous**. It returns a deferred object at once and the PNG lands later; looked at immediately there is no file, no error and no clue. With a poll-until-stable wait, 5 of 5 PNGs appeared, slowest 356ms including the wait. A live preview with a time control is realistic, but it must poll for the file and debounce. |
 | 8 | 2026 (26.0x67) | **PASS** | 1,137 styles across 371 families via `app.fonts.allFonts` — which is **nested**: families, each holding its styles (`allFonts[0][0].postScriptName`). Reading `allFonts[i].postScriptName` gives `undefined` with no error. A font applies and reads back. A missing font **is** detectable, two ways: a family the project never referenced returns **no match at all**, and one it has referenced returns a match with **`isSubstitute: true`**. Checking only `isSubstitute` misses the common case. Applying a missing name is otherwise accepted silently, with a `fontLocation` pointing at a real CoreSync file — so never trust the name or the location. |
 | 9 | 2026 (26.0x67) | **PASS** | All 5 marks survived save, close and reopen: `◆ name` in the layer comment came through with the ◆ intact, label colours held, and the variable name parses back out of every comment. Marks need no second file. |
+
+### Spike 4a — paragraph text cannot be measured, so it cannot be fitted
+
+Found while building Content, and it overturns Spike 4.
+
+After Effects hides paragraph text that overflows its box, and
+`sourceRectAtTime` reports only what is drawn. Measured on one real
+layer: box **1190 × 238**, 83 characters, font **Arial**.
+
+| Font size | Reported rect | "Fits"? |
+|---|---|---|
+| 255pt | 638 × 186 | yes |
+| 160pt | 985 × 150 | yes |
+| 100pt | 982 × 94 | yes |
+| 60pt | 1076 × 56 | yes |
+| 40pt | 1119 × 38 | yes |
+| 20pt | 709 × 19 | yes |
+
+Every size fits, and the reported height is about **one line** at any
+size. The measurement is not of the laid-out paragraph. Spike 4 passed
+because its checks compared that number against itself.
+
+`boxText` is **read-only**, so a layer cannot be flipped to point text to
+measure it either.
+
+**What does work.** A separate point-text layer, same font and string,
+measures the real text, and the ratio is exactly linear — 35.46 px of
+width per point of font size, identical at every size tested. So the
+width of one unwrapped line is known for any size from a single
+measurement.
+
+**What that costs.** Wrapping then has to be *computed*, not measured:
+lines ≈ single-line width ÷ box width. Real wrapping breaks at word
+boundaries, so the true line count can be higher, and a long word can
+exceed the box on its own. Any figure Polyglot shows — "Scaled to 64%" —
+becomes a calculation with a safety margin, not a measurement, and
+Check's "below 70%" threshold measures that calculation.
+
+**For the designer.** Three ways out, and this is a decision, not an
+implementation detail:
+
+1. Compute the fit from a point-layer measurement, with a margin. Fast
+   and automatic; the percentage is an estimate and can occasionally be
+   wrong in the safe direction.
+2. Drop automatic scaling. Check flags text that is too long and the
+   person fixes it in the comp. Honest, and more work for them.
+3. Ask the customer to use point text where it must scale. Exact, but it
+   gives up wrapping.
+
+Nothing is built on a guess in the meantime: Content writes the text and
+the font and does not scale, and says so.
 
 ### Spike 3a — an undo group cannot span host calls
 

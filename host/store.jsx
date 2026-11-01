@@ -48,7 +48,11 @@ var PGStore = (function () {
         return {
             version: VERSION,
             defaultFont: null,
+            /* the PostScript name beside the family: After Effects sets a
+               font by PostScript name, never by family */
+            defaultFontPS: null,
             marketFonts: {},
+            marketFontsPS: {},
             variables: [],
             outputs: [],
             markets: [],

@@ -82,10 +82,15 @@ step. A market can take its text from another ("= DE"), and its footage
 and logo stay its own. Choosing files is **not built**, and the fields
 say so rather than offering a control that does nothing.
 
-**Not yet verified against After Effects.** Every other step was checked
-on a real project. The Content host is written and the panel is verified
-against the sample, but After Effects stopped accepting scripts partway
-through that check and the verification is outstanding.
+Verified on a real project: the text and the font reach every connected
+layer in that market's comps, the master is untouched, inheritance and
+its refusals behave, and a write across five comps takes about 650ms.
+
+**Text is not scaled to fit.** Spike 4a: After Effects hides paragraph
+text that overflows its box and reports only the visible extents, so
+every font size measures as fitting and there is nothing to bisect on.
+The setting is kept and the screen says so. It needs a decision — see
+SPIKES.md.
 
 Two places the settings screen differs from board D-05, both deliberate:
 the board offers "Pick in comp" for a focus point, which needs a host
