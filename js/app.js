@@ -22,7 +22,7 @@ const App = (() => {
 
   const STEPS = [
     { id: "organise",  label: "Organise",  view: Organise },
-    { id: "outputs",   label: "Outputs",   view: null },
+    { id: "outputs",   label: "Outputs",   view: Outputs },
     { id: "variables", label: "Variables", view: null },
     { id: "connect",   label: "Connect",   view: null },
     { id: "localise",  label: "Localise",  view: null }

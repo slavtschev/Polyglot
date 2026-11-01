@@ -143,6 +143,7 @@ var PGHost = (function () {
 
 /* The steps register their own functions, after PGHost exists. */
 #include "organise.jsx"
+#include "outputs.jsx"
 
 /* What the panel calls. */
 function pgCall(name, argsJson) {

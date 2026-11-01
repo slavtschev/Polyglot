@@ -28,11 +28,17 @@ per market, check the exceptions, and send the comps to Media Encoder.
 ## State
 
 All ten spikes pass on After Effects 2026 (`SPIKES.md`). The panel shell
-is built, and **Setup step 1, Organise**, works against a real project:
-the two checks, the suggested structure, and the fonts, with the default
-and per-market font saved into the project's XMP.
+is built, and the first two Setup steps work against a real project:
 
-Outputs, Variables, Connect and Localise are not built. Content, Check
+- **Organise** — the two checks, the suggested structure, and the fonts,
+  with the default and per-market font saved into the project's XMP.
+- **Outputs** — the project's folders and comps as a tree. Ticking a
+  folder ticks everything in it, a part-ticked folder shows the part
+  mark, and comps selected in After Effects' Project panel arrive ticked.
+  The chosen comps go to the store when the step is left, so a half-made
+  choice is never written.
+
+Variables, Connect and Localise are not built. Content, Check
 and Export stay locked until Localise has run, as the brief requires.
 
 Known gaps:
