@@ -25,7 +25,7 @@ const App = (() => {
     { id: "outputs",   label: "Outputs",   view: Outputs },
     { id: "variables", label: "Variables", view: Variables },
     { id: "connect",   label: "Connect",   view: Connect },
-    { id: "localise",  label: "Localise",  view: null }
+    { id: "localise",  label: "Localise",  view: Localise }
   ];
 
   let state = {
@@ -57,9 +57,14 @@ const App = (() => {
     state.loading = true;
     paint();
 
-    const info = await Bridge.call("projectInfo");
+    const [info, localised] = await Promise.all([
+      Bridge.call("projectInfo"),
+      Bridge.call("localisedState")
+    ]);
     state.project = info.ok ? info.data : null;
     state.projectError = info.ok ? null : info.error;
+    /* Content, Check and Export unlock once there are comps to work on. */
+    state.localised = localised.ok && localised.data.markets.length > 0;
 
     const view = currentStep().view;
     if (view) {
@@ -177,6 +182,22 @@ const App = (() => {
     ]);
   }
 
+  /* Recheck whether there is anything to work on yet, without reloading
+     the whole step. Localise calls this when it finishes or is undone. */
+  async function refreshLocked() {
+    const answer = await Bridge.call("localisedState");
+    state.localised = answer.ok && answer.data.markets.length > 0;
+    paintTabs();
+  }
+
+  async function goToTab(id) {
+    const tab = TABS.find((t) => t.id === id);
+    if (!tab) return;
+    if (tab.id !== "setup" && !state.localised) return;
+    state.tab = id;
+    paint();
+  }
+
   async function goToStep(id) {
     const step = STEPS.find((s) => s.id === id);
     if (!step) return;
@@ -205,7 +226,7 @@ const App = (() => {
     paintFooter();
   }
 
-  return { start, refresh, goToStep, repaint, currentStepId };
+  return { start, refresh, goToStep, goToTab, repaint, refreshLocked, currentStepId };
 })();
 
 document.addEventListener("DOMContentLoaded", () => {

@@ -158,6 +158,20 @@ const Sample = (() => {
     }
   };
 
+  answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
+
+  function localiseOne(args) {
+    if (!answers.localised.markets.includes(args.market)) {
+      answers.localised.markets.push(args.market);
+      answers.localised.rows.push({ market: args.market, cells: [true, true, true, true, true], present: 5, of: 5 });
+    }
+    /* the host works this out; a sample that leaves it false sends the
+       panel back to the chooser instead of the done screen */
+    answers.localised.complete = answers.localised.rows.length > 0 &&
+      answers.localised.rows.every((r) => r.present === r.of);
+    return { ok: true, data: { market: args.market, comps: OUTPUTS, precomps: ["bg_loop", "grain"], created: 7 } };
+  }
+
   function answer(name, args) {
     if (name === "setDefaultFont") {
       answers.fontSettings.defaultFont = args.family;
@@ -259,6 +273,29 @@ const Sample = (() => {
       const l = known && known.layers.find((x) => x.ref === args.ref);
       if (l) l.exception = args.exception;
       return { ok: true, data: { perLayer: {} } };
+    }
+    if (name === "localisedState") {
+      return { ok: true, data: answers.localised };
+    }
+    if (name === "localisePlan") {
+      const outputs = 5;
+      return { ok: true, data: {
+        markets: args.markets.length, outputs,
+        comps: args.markets.length * outputs,
+        precompsPerMarket: 2,
+        totalItems: args.markets.length * (outputs + 2),
+        outputNames: OUTPUTS
+      } };
+    }
+    if (name === "localiseMarket") {
+      /* Real markets take a second or so each. Answering instantly would
+         make the progress state unreviewable in the browser. */
+      return new Promise((resolve) => setTimeout(() => resolve(localiseOne(args)), 350));
+    }
+    if (name === "removeLocalised") {
+      const n = answers.localised.rows.reduce((t, r) => t + r.present, 0);
+      answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
+      return { ok: true, data: { removed: n, markets: [] } };
     }
     if (name === "connectSelected") {
       return { ok: true, data: { connected: [{ layer: "scene.mp4", comp: "BlackFriday_16x9" }], replaced: [] } };

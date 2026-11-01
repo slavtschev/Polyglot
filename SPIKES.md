@@ -58,6 +58,38 @@ After Effects 24.0.
 | 8 | 2026 (26.0x67) | **PASS** | 1,137 styles across 371 families via `app.fonts.allFonts` — which is **nested**: families, each holding its styles (`allFonts[0][0].postScriptName`). Reading `allFonts[i].postScriptName` gives `undefined` with no error. A font applies and reads back. A missing font **is** detectable, two ways: a family the project never referenced returns **no match at all**, and one it has referenced returns a match with **`isSubstitute: true`**. Checking only `isSubstitute` misses the common case. Applying a missing name is otherwise accepted silently, with a `fontLocation` pointing at a real CoreSync file — so never trust the name or the location. |
 | 9 | 2026 (26.0x67) | **PASS** | All 5 marks survived save, close and reopen: `◆ name` in the layer comment came through with the ◆ intact, label colours held, and the variable name parses back out of every comment. Marks need no second file. |
 
+### Spike 3a — an undo group cannot span host calls
+
+Found while building Localise, and it decides how that step works.
+
+Spike 3 proved that one undo group inside **one** script is restored by a
+single Edit > Undo. Localise needs more than that: board D-06 shows the
+grid filling market by market with a Cancel button, and a script that runs
+to completion blocks After Effects entirely, so live progress means one
+host call per market.
+
+Measured on 2026: `beginUndoGroup` in call 1, items created in calls 1 and
+2, `endUndoGroup` in call 3 — then one undo. Of three items created, **one
+was reverted**. After Effects closes the group when each script ends, so
+each call is its own undo step.
+
+**So the design has to choose, and cannot have both:**
+
+| | Live progress and Cancel | One Edit > Undo reverts |
+|---|---|---|
+| One call for everything | no — After Effects is frozen throughout | yes |
+| One call per market | yes | no — one undo per market |
+
+What is built: one call per market, so the grid fills and Cancel works.
+Reverting is a Polyglot action — "Remove the localised comps" — which is
+one undo group of its own and is the same action the brief already needs
+for removing a market on a re-run. Edit > Undo after a Localise of ten
+markets undoes one market, not all ten, and the panel says so rather than
+letting the user discover it.
+
+Worth the designer's decision: that is a departure from "Cancel stops; one
+undo reverts" in BUILD-BRIEF.md.
+
 ### What this asks of the design
 
 Three things the designer should know, none of them blocking:

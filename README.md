@@ -21,6 +21,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `spikes/` | the spike suite |
 | `tools/` | dev checks, run with node |
 | `css/tokens.css` | design tokens, provisional until brand v1.2 |
+| `config/markets.json` | the markets Polyglot offers, and the groups |
 | `css/panel.css` | the panel's design layer, and the bundled brand faces |
 | `js/` | the panel: bridge, shell, and one file per step |
 | `host/store.jsx` | the XMP store, as Spike 0 settled it |
@@ -58,7 +59,15 @@ is built, and the first two Setup steps work against a real project:
   is applied to the comps here — these are the rules Localise and Content
   follow and Check measures against, and the arithmetic is `host/fit.jsx`.
 
-Localise is not built.
+- **Localise** — choose markets by search or by group, see the total
+  before anything is made, then watch the grid fill market by market.
+  Only precomps that hold a connected layer are copied, so a market gets
+  its own copies of what changes and shares the rest. Content, Check and
+  Export unlock once there are comps, and lock again if they are removed.
+
+Board D-07, adding and removing one market at a time and rebuilding from
+the master, is not built; until it is, Localise offers "Remove the
+localised comps" so there is a way back out.
 
 Two places the settings screen differs from board D-05, both deliberate:
 the board offers "Pick in comp" for a focus point, which needs a host

@@ -457,6 +457,42 @@ input.in::placeholder { color: var(--ink-3); }
 .picked .what { margin-top: 5px; font-family: var(--font-mono); font-size: 12px; color: var(--ink); }
 .picked .what em { font-style: normal; color: var(--ink-3); }
 
+/* ---------- the grid: markets across, outputs down ----------
+   One square per comp. The same grid shows the plan, the progress and
+   whatever failed, so the user learns it once. */
+
+.mx {
+  display: grid; grid-auto-flow: column;
+  grid-template-rows: repeat(var(--rows, 5), var(--cell, 14px));
+  grid-auto-columns: var(--cell, 14px);
+  gap: var(--cell-gap, 4px);
+}
+.mx i { display: block; border-radius: 2px; border: 1.5px solid var(--disabled); }
+.mx i.ok { background: var(--lime); border-color: var(--lime); }
+.mx i.now { background: var(--lime-a); border-color: var(--lime); }
+.mx i.bad { background: var(--coral); border-color: var(--coral); }
+
+.mxc {
+  display: grid; grid-auto-flow: column;
+  grid-auto-columns: var(--cell, 14px); gap: var(--cell-gap, 4px);
+  margin-top: 8px;
+  font: 500 9px/1 var(--font-mono); color: var(--ink-3); text-align: center;
+}
+
+.mx-wrap { overflow-x: auto; padding-bottom: 4px; }
+.mx-wrap::-webkit-scrollbar { height: 8px; }
+.mx-wrap::-webkit-scrollbar-thumb { background: var(--raised-2); border-radius: 4px; }
+
+/* the count before anything is made, and the count while it runs */
+.tally { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 14px 16px; }
+.tally .big { font: 600 28px/1 var(--font-sans); letter-spacing: -.03em; color: var(--ink); }
+.tally .big span { font: 500 13px/1 var(--font-sans); color: var(--ink-2); margin-left: 4px; }
+.figures { display: flex; gap: 32px; }
+.figures .big { font: 600 32px/1 var(--font-sans); letter-spacing: -.03em; }
+
+/* a group of markets, added in one go */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
 /* ---------- states ---------- */
 
 .msg { padding: 14px 16px; border-radius: var(--r-control); font-size: 13px; line-height: 1.45; }
