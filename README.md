@@ -45,7 +45,21 @@ is built, and the first two Setup steps work against a real project:
   rewrites every mark that names it and deleting clears them, each in one
   undo step. Both say how many layers they will touch first.
 
-Connect and Localise are not built. Content, Check
+- **Connect** — the variables with how many outputs each is connected in.
+  The one you pick opens underneath: its outputs, the layer selected in
+  After Effects, and the two ways to connect — the selected layer, or
+  every layer of a given name across all outputs, precomps included.
+
+Localise is not built, and neither is Connect's settings screen (D-05):
+the per-variable fit settings and per-layer exceptions.
+
+### One thing worth knowing about Connect
+
+Output comps share their precomps until Localise copies them per market.
+So a layer inside a shared precomp connects every output that uses it: one
+layer can read as "5 of 5", and disconnecting it from one output removes it
+from all of them. The panel says both — a note under the outputs, and the
+list of outputs a disconnect also took it from. Content, Check
 and Export stay locked until Localise has run, as the brief requires.
 
 Known gaps:

@@ -87,6 +87,37 @@ const Sample = (() => {
     return { id, name, kind: "comp", width, height, duration: 5, selectedInProject, children: [] };
   }
 
+  /* The Connect board: title/tagline/background in all five, cta in four,
+     scene and logo in none. */
+  const OUTPUTS = ["BlackFriday_16x9", "BlackFriday_9x16", "BlackFriday_1x1",
+                   "BlackFriday_4x5", "BlackFriday_1.91x1"];
+
+  function connectedIn(n, variable) {
+    return OUTPUTS.map((comp, i) => ({
+      comp,
+      id: 10 + i,
+      connected: i < n,
+      layers: i < n ? [{ layer: variable, index: 1, comp, inPrecomp: false, path: "" }] : []
+    }));
+  }
+
+  answers.connectState = {
+    outputs: OUTPUTS.length,
+    get variables() {
+      const howMany = { title: 5, tagline: 5, cta: 4, background: 5, scene: 0, logo: 0 };
+      return answers.getVariables.variables.map((v) => {
+        const n = howMany[v.name] ?? 0;
+        return { name: v.name, type: v.type, outputs: connectedIn(n, v.name), connected: n, total: OUTPUTS.length };
+      });
+    }
+  };
+
+  answers.selectedLayer = {
+    any: true,
+    comp: "BlackFriday_16x9",
+    layers: [{ name: "scene.mp4", index: 5, comp: "BlackFriday_16x9", label: 6, isText: false, mark: null }]
+  };
+
   function answer(name, args) {
     if (name === "setDefaultFont") {
       answers.fontSettings.defaultFont = args.family;
@@ -154,6 +185,24 @@ const Sample = (() => {
     if (name === "setOutputs") {
       answers.getOutputs.outputs = args.outputs;
       return { ok: true, data: { outputs: args.outputs, dropped: 0 } };
+    }
+    if (name === "connectSelected") {
+      return { ok: true, data: { connected: [{ layer: "scene.mp4", comp: "BlackFriday_16x9" }], replaced: [] } };
+    }
+    if (name === "connectByName") {
+      const found = args.layerName === "scene.mp4" ? OUTPUTS.length : 0;
+      return { ok: true, data: {
+        connected: found,
+        outputs: OUTPUTS.map((c) => ({ comp: c, found: found ? 1 : 0 })),
+        missedIn: found ? [] : OUTPUTS,
+        replaced: []
+      } };
+    }
+    if (name === "revealLayer") {
+      return { ok: true, data: { comp: args.comp, layer: "sample" } };
+    }
+    if (name === "disconnect") {
+      return { ok: true, data: { cleared: 1 } };
     }
     if (!(name in answers)) {
       return { ok: false, error: `No sample for "${name}".` };

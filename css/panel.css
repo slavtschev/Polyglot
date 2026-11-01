@@ -379,6 +379,29 @@ input.in::placeholder { color: var(--ink-3); }
 .tree .c { color: var(--ink-3); font-weight: 400; }
 .tree .c.k { color: var(--lime); }
 
+/* ---------- what is open under the selected variable ---------- */
+
+.expand { padding: 10px 12px 0; }
+.out-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; height: 24px; }
+.out-row .nm { font: 400 11.5px/1 var(--font-mono); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.out-row .st { font: 400 var(--text-s)/1 var(--font-mono); color: var(--disabled); white-space: nowrap; }
+.out-row .st.on { color: var(--lime); }
+.out-row button.st { border: 0; background: transparent; padding: 0; }
+.out-row button.st:hover { color: var(--ink); }
+
+/* the layer selected in After Effects, so Connect is never a guess */
+.picked {
+  margin-top: 10px; padding: 9px 12px;
+  display: flex; align-items: center; gap: 12px;
+  border: 1px dashed var(--lime-b); border-radius: 4px; background: var(--lime-a);
+}
+.picked.none { border-color: var(--line-2); background: transparent; }
+.picked .swatch { width: 9px; height: 20px; border-radius: 2px; flex: none; background: var(--ink-3); }
+.picked .l { font-size: 9.5px; color: var(--lime); }
+.picked.none .l { color: var(--ink-3); }
+.picked .what { margin-top: 5px; font-family: var(--font-mono); font-size: 12px; color: var(--ink); }
+.picked .what em { font-style: normal; color: var(--ink-3); }
+
 /* ---------- states ---------- */
 
 .msg { padding: 14px 16px; border-radius: var(--r-control); font-size: 13px; line-height: 1.45; }

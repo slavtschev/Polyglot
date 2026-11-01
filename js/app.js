@@ -24,7 +24,7 @@ const App = (() => {
     { id: "organise",  label: "Organise",  view: Organise },
     { id: "outputs",   label: "Outputs",   view: Outputs },
     { id: "variables", label: "Variables", view: Variables },
-    { id: "connect",   label: "Connect",   view: null },
+    { id: "connect",   label: "Connect",   view: Connect },
     { id: "localise",  label: "Localise",  view: null }
   ];
 
@@ -190,12 +190,19 @@ const App = (() => {
     paint();
   }
 
+  /* Which step is showing, so a step can tell whether an event is for it.
+     Named for the id it returns: currentStep() already returns the step
+     itself, and two functions of one name silently replace each other. */
+  function currentStepId() {
+    return state.tab === "setup" ? state.step : null;
+  }
+
   function repaint() {
     paintBody();
     paintFooter();
   }
 
-  return { start, refresh, goToStep, repaint };
+  return { start, refresh, goToStep, repaint, currentStepId };
 })();
 
 document.addEventListener("DOMContentLoaded", () => {
