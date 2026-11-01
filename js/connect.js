@@ -21,10 +21,20 @@ const Connect = (() => {
     picked: null,        /* the variable name that is open */
     selection: null,     /* what is selected in After Effects */
     byName: null,        /* {layerName} while connecting by name */
+    settingsFor: null,   /* a variable name while its settings are open */
     message: null
   };
 
+  /* Coming into the step from the rail leaves the settings behind. */
+  function onEnter() {
+    state.settingsFor = null;
+  }
+
   async function load() {
+    if (state.settingsFor) {
+      await Settings.load();
+      return;
+    }
     const [connect, selection] = await Promise.all([
       Bridge.call("connectState"),
       Bridge.call("selectedLayer")
@@ -73,6 +83,10 @@ const Connect = (() => {
   }
 
   function render(body) {
+    if (state.settingsFor) {
+      Settings.render(body);
+      return;
+    }
     clear(body);
 
     if (!state.variables) {
@@ -166,6 +180,13 @@ const Connect = (() => {
             state.byName = { variable: v.name, layerName: suggestion, error: null };
             App.repaint();
           }
+        }),
+        /* Fit settings are set in Connect, says the design board, and
+           this is the way through to them. */
+        button("Settings", {
+          small: true,
+          disabled: v.connected === 0,
+          onclick: () => openSettings(v.name)
         })
       ])
     ]);
@@ -272,6 +293,16 @@ const Connect = (() => {
     await reload();
   }
 
+  async function openSettings(name) {
+    state.settingsFor = name;
+    Settings.open(name, () => {
+      state.settingsFor = null;
+      reload();
+    });
+    await Settings.load();
+    App.repaint();
+  }
+
   async function reveal(layer) {
     const answer = await Bridge.call("revealLayer", { comp: layer.comp, index: layer.index });
     if (!answer.ok) { state.message = answer.error; App.repaint(); }
@@ -280,6 +311,7 @@ const Connect = (() => {
   /* ---------- footer ---------- */
 
   function footer() {
+    if (state.settingsFor) return Settings.footer();
     if (state.byName) {
       return {
         status: null,
@@ -310,5 +342,5 @@ const Connect = (() => {
     };
   }
 
-  return { load, render, footer, title: "Connect" };
+  return { load, render, footer, onEnter, title: "Connect" };
 })();

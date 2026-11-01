@@ -1,0 +1,284 @@
+/*
+    settings.js  -  the fit settings behind Connect.
+
+    Opened from a variable in Connect. What it shows depends on the type:
+
+      Text     one switch: scale down to fit the box. Only paragraph text
+               can be scaled, so a point text layer says so instead of
+               pretending.
+      Footage  fit and video length for every layer, with a focus point
+               per layer where one is wanted.
+      Logo     fit, never cropped, with a 3 x 3 position per layer.
+
+    A layer that differs from the rest wears a lime label, so the
+    exceptions are visible without opening anything.
+*/
+
+const Settings = (() => {
+
+  const { el, label, button, note, heading, hr, gap, problem, clear, selected, append } = UI;
+
+  let state = {
+    onClose: null,
+    data: null,
+    error: null,
+    openLayer: null,     /* ref of the layer whose exception is open */
+    variable: null
+  };
+
+  function open(variableName, onClose) {
+    state.variable = variableName;
+    state.onClose = onClose;
+    state.data = null;
+    state.error = null;
+    state.openLayer = null;
+  }
+
+  async function load() {
+    if (!state.variable) return;
+    const answer = await Bridge.call("variableSettings", { variable: state.variable });
+    state.error = answer.ok ? null : answer.error;
+    state.data = answer.ok ? answer.data : null;
+  }
+
+  async function reload() {
+    await load();
+    App.repaint();
+  }
+
+  function render(body) {
+    clear(body);
+    const d = state.data;
+
+    if (!d) {
+      append(body,
+        heading(state.variable || "Settings", ""),
+        gap(2),
+        state.error ? problem(state.error) : note("Reading the project…"));
+      return;
+    }
+
+    append(body,
+      el("div", {}, [
+        el("div", { style: "display:flex;align-items:center;gap:10px" }, [
+          el("h2", { class: "t", text: d.variable }),
+          el("span", { class: "tg", text: d.type })
+        ]),
+        el("p", { class: "s", text:
+          `${d.layerCount} layer${d.layerCount === 1 ? "" : "s"}, connected in ${d.connected} of ${d.total} output${d.total === 1 ? "" : "s"}` })
+      ]),
+      gap(2),
+      label("Settings for all layers"),
+      forAllSection(d),
+      hr(),
+      ...footnotesFor(d),
+      gap(2),
+      label("Layers"),
+      d.layers.length ? el("div", {}, d.layers.map((l) => layerRow(d, l))) : note("Not connected to any layer yet."),
+      gap(2),
+      ...tailNotesFor(d)
+    );
+  }
+
+  /* ---------- the settings that apply to every layer ---------- */
+
+  function forAllSection(d) {
+    if (d.type === "Text") {
+      return el("div", {}, [
+        el("div", { class: "set" }, [
+          el("button", {
+            class: `sw${d.forAll.autoScale ? " on" : ""}`,
+            type: "button",
+            role: "switch",
+            "aria-checked": d.forAll.autoScale ? "true" : "false",
+            "aria-label": "Scale text down to fit its box",
+            onclick: () => change({ autoScale: !d.forAll.autoScale })
+          }),
+          el("span", { text: "Scale text down to fit its box" })
+        ])
+      ]);
+    }
+
+    if (d.type === "Footage") {
+      return el("div", {}, [
+        settingRow("Fit", d.choices.fit, d.forAll.fit, (v) => change({ fit: v })),
+        settingRow("If a video is a different length", d.choices.length, d.forAll.length, (v) => change({ length: v }))
+      ]);
+    }
+
+    return el("div", {}, [
+      settingRow("Fit", d.choices.fit, d.forAll.fit, (v) => change({ fit: v }))
+    ]);
+  }
+
+  function settingRow(text, options, value, onPick) {
+    return el("div", { class: "set" }, [
+      el("span", { text }),
+      el("div", { class: "sg" }, options.map((o) =>
+        el("button", { class: o === value ? "on" : "", type: "button", text: o, onclick: () => onPick(o) })))
+    ]);
+  }
+
+  async function change(forAll) {
+    const answer = await Bridge.call("setVariableSettings", { variable: state.variable, forAll });
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    await reload();
+  }
+
+  /* ---------- the layers, and their exceptions ---------- */
+
+  function layerRow(d, l) {
+    const own = describeException(d, l);
+    const row = el("button", {
+      class: "r",
+      type: "button",
+      onclick: () => {
+        if (d.type === "Text") return;              /* nothing per layer for text */
+        state.openLayer = state.openLayer === l.ref ? null : l.ref;
+        App.repaint();
+      }
+    }, [
+      el("span", { class: "mn", style: "font-weight:600;min-width:46px", text: l.format }),
+      el("span", { class: "label", text: l.path ? `${l.path} › ${l.layer}` : l.layer }),
+      el("span", { class: `m${own.own ? " k" : ""}`, text: own.text })
+    ]);
+
+    if (state.openLayer !== l.ref) return row;
+    return el("div", {}, [selected(row), exceptionFor(d, l)]);
+  }
+
+  /* Text says what the layer is, because that decides whether scaling can
+     happen at all. Footage and logo say whether this layer differs. */
+  function describeException(d, l) {
+    if (d.type === "Text") {
+      if (l.kind === "paragraph") return { own: false, text: "Paragraph text" };
+      if (l.kind === "point") return { own: false, text: "Point text · cannot scale" };
+      if (l.kind === "not text") return { own: false, text: "Not a text layer" };
+      return { own: false, text: "Missing" };
+    }
+    if (d.type === "Footage") {
+      return l.exception && l.exception.focus
+        ? { own: true, text: "Own focus point" }
+        : { own: false, text: "Same as above" };
+    }
+    const position = (l.exception && l.exception.position) || "middle centre";
+    return { own: !!(l.exception && l.exception.position), text: `Position: ${shortPosition(position)}` };
+  }
+
+  function shortPosition(p) {
+    return p === "middle centre" ? "centre" : p.replace("middle ", "").replace(" centre", "");
+  }
+
+  function exceptionFor(d, l) {
+    if (d.type === "Footage") return focusPicker(l);
+    if (d.type === "Logo") return positionPicker(l);
+    return el("div");
+  }
+
+  /* The focus point: where in the footage the interesting part is. Click
+     the picture to put it somewhere. */
+  function focusPicker(l) {
+    const focus = (l.exception && l.exception.focus) || { x: 0.5, y: 0.5 };
+    const pic = el("button", {
+      class: "focus",
+      type: "button",
+      "aria-label": "Set the focus point",
+      onclick: (e) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        setException(l, { focus: {
+          x: round2((e.clientX - box.left) / box.width),
+          y: round2((e.clientY - box.top) / box.height)
+        } });
+      }
+    }, [el("i", { style: `left:${focus.x * 100}%; top:${focus.y * 100}%` })]);
+
+    return el("div", { class: "layer-open" }, [
+      el("div", { style: "display:flex;gap:14px;align-items:flex-start" }, [
+        pic,
+        el("div", {}, [
+          label("Focus point"),
+          el("div", { class: "mn", style: "margin-top:6px", text: `${Math.round(focus.x * 100)} %, ${Math.round(focus.y * 100)} %` }),
+          el("p", { class: "nt", style: "margin-top:8px", text: "Click the picture to move it." })
+        ])
+      ]),
+      l.exception
+        ? el("div", { style: "margin-top:12px" }, [
+            button("Reset to same as above", { small: true, kind: "gh", onclick: () => setException(l, null) })
+          ])
+        : null
+    ]);
+  }
+
+  function positionPicker(l) {
+    const positions = state.data.choices.positions;
+    const current = (l.exception && l.exception.position) || "middle centre";
+
+    return el("div", { class: "layer-open" }, [
+      el("div", { style: "display:flex;gap:14px;align-items:flex-start;justify-content:space-between" }, [
+        el("div", {}, [
+          label("Position in the layer"),
+          el("p", { class: "nt", style: "margin-top:8px;max-width:190px", text:
+            "Where a logo with a different shape is placed inside the layer's size." })
+        ]),
+        el("div", { class: "grid3" }, positions.map((p) =>
+          el("button", {
+            class: p === current ? "on" : "",
+            type: "button",
+            "aria-label": p,
+            "aria-pressed": p === current ? "true" : "false",
+            onclick: () => setException(l, { position: p })
+          })))
+      ]),
+      l.exception
+        ? el("div", { style: "margin-top:12px" }, [
+            button("Reset to same as above", { small: true, kind: "gh", onclick: () => setException(l, null) })
+          ])
+        : null
+    ]);
+  }
+
+  function round2(n) {
+    return Math.max(0, Math.min(1, Math.round(n * 100) / 100));
+  }
+
+  async function setException(l, exception) {
+    const answer = await Bridge.call("setLayerException", { variable: state.variable, ref: l.ref, exception });
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    await reload();
+  }
+
+  /* ---------- the notes, which carry the rules ---------- */
+
+  function footnotesFor(d) {
+    if (d.type === "Text") {
+      return [note("Text is scaled down until it fits its box. Check flags text scaled below 70%.")];
+    }
+    if (d.type === "Footage") {
+      return [note("Check flags footage enlarged above 120%.")];
+    }
+    return [note("A logo is never cropped. It stays inside the layer's current size.")];
+  }
+
+  function tailNotesFor(d) {
+    if (d.type === "Text") {
+      return [
+        note("Scaling needs paragraph text, because only a text box has a size to fit. Alignment and size stay as set in the comp. The font comes from Organise."),
+        gap(),
+        note("A layer inside a precomp is fine. Polyglot copies that precomp for each market.")
+      ];
+    }
+    if (d.type === "Footage") {
+      return [note("Files are chosen per market in Content: add a file or paste a link.")];
+    }
+    return [note("A variable can have more than one layer in an output.")];
+  }
+
+  function footer() {
+    return {
+      status: null,
+      actions: [button("Back to Connect", { onclick: () => { state.variable = null; if (state.onClose) state.onClose(); } })]
+    };
+  }
+
+  return { open, load, render, footer, title: "Settings" };
+})();

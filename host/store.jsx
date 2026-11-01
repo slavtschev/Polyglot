@@ -52,6 +52,8 @@ var PGStore = (function () {
             variables: [],
             outputs: [],
             markets: [],
+            /* fit settings per variable: {forAll, perLayer} */
+            settings: {},
             content: {}
         };
     }

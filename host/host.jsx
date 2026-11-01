@@ -147,6 +147,7 @@ var PGHost = (function () {
 #include "outputs.jsx"
 #include "variables.jsx"
 #include "connect.jsx"
+#include "settings.jsx"
 
 /* What the panel calls. */
 function pgCall(name, argsJson) {

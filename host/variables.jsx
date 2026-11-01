@@ -111,6 +111,11 @@
             var changed = PGMarks.rename(from, checked.name);
             var after = PGStore.update(function (d) {
                 d.variables[found].name = checked.name;
+                /* settings are keyed by name, so they move with it */
+                if (d.settings && d.settings[from]) {
+                    d.settings[checked.name] = d.settings[from];
+                    delete d.settings[from];
+                }
             });
             return PGHost.ok({ variables: after.variables, marksChanged: changed });
         });
@@ -129,6 +134,11 @@
             var cleared = PGMarks.clear(name);
             var after = PGStore.update(function (d) {
                 d.variables.splice(found, 1);
+                /* its fit settings go with it, or they sit in the store
+                   describing a variable that no longer exists */
+                if (d.settings && d.settings[name]) {
+                    delete d.settings[name];
+                }
             });
             return PGHost.ok({ variables: after.variables, marksCleared: cleared });
         });

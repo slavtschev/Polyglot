@@ -50,8 +50,21 @@ is built, and the first two Setup steps work against a real project:
   After Effects, and the two ways to connect — the selected layer, or
   every layer of a given name across all outputs, precomps included.
 
-Localise is not built, and neither is Connect's settings screen (D-05):
-the per-variable fit settings and per-layer exceptions.
+  Its **settings** open from a connected variable, and differ by type:
+  Text gets the scale-to-fit switch and says which layers are paragraph
+  text and so can be scaled at all; Footage gets fit and video length,
+  with a focus point per layer; Logo gets fit and a 3 x 3 position per
+  layer. A layer that differs from the rest wears a lime label. Nothing
+  is applied to the comps here — these are the rules Localise and Content
+  follow and Check measures against, and the arithmetic is `host/fit.jsx`.
+
+Localise is not built.
+
+Two places the settings screen differs from board D-05, both deliberate:
+the board offers "Pick in comp" for a focus point, which needs a host
+interaction that does not exist yet, so the picture is clickable instead;
+and the board groups unchanged layers as "3 more", where this lists them,
+which reads better once a layer can differ.
 
 ### One thing worth knowing about Connect
 

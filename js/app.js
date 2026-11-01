@@ -181,6 +181,9 @@ const App = (() => {
     const step = STEPS.find((s) => s.id === id);
     if (!step) return;
     state.step = id;
+    /* Entering a step closes anything it had drilled into, so the rail
+       always takes you to the step itself. */
+    if (step.view && step.view.onEnter) step.view.onEnter();
     if (step.view && step.view.load) {
       state.loading = true;
       paint();

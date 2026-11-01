@@ -104,7 +104,11 @@ const Sample = (() => {
   answers.connectState = {
     outputs: OUTPUTS.length,
     get variables() {
-      const howMany = { title: 5, tagline: 5, cta: 4, background: 5, scene: 0, logo: 0 };
+      /* scene stays at 0 so Connect still shows the hollow square and the
+         "not connected" column; logo is connected so its settings, which
+         are a third variant of that screen, can be reached in the
+         preview. */
+      const howMany = { title: 5, tagline: 5, cta: 4, background: 5, scene: 0, logo: 5 };
       return answers.getVariables.variables.map((v) => {
         const n = howMany[v.name] ?? 0;
         return { name: v.name, type: v.type, outputs: connectedIn(n, v.name), connected: n, total: OUTPUTS.length };
@@ -116,6 +120,42 @@ const Sample = (() => {
     any: true,
     comp: "BlackFriday_16x9",
     layers: [{ name: "scene.mp4", index: 5, comp: "BlackFriday_16x9", label: 6, isText: false, mark: null }]
+  };
+
+  /* Settings, as the D-05 board draws them: title is Text with five
+     layers one of which is point text and so cannot scale; background is
+     Footage with a focus point of its own on 9x16; logo is a Logo with
+     per-layer positions. */
+  const FORMATS = ["16x9", "9x16", "1x1", "4x5", "1.91x1"];
+
+  const SETTINGS = {
+    title: {
+      type: "Text",
+      forAll: { autoScale: true },
+      layers: FORMATS.map((f, i) => ({
+        ref: `1${i}:1`, output: `BlackFriday_${f}`, format: f,
+        layer: "TitleText", path: i === 3 ? "Titles" : "", inPrecomp: i === 3,
+        kind: i === 4 ? "point" : "paragraph", exception: null
+      }))
+    },
+    background: {
+      type: "Footage",
+      forAll: { fit: "Fill", length: "Trim" },
+      layers: FORMATS.map((f, i) => ({
+        ref: `2${i}:6`, output: `BlackFriday_${f}`, format: f,
+        layer: "background.png", path: "", inPrecomp: false, kind: "",
+        exception: i === 1 ? { focus: { x: 0.38, y: 0.42 } } : null
+      }))
+    },
+    logo: {
+      type: "Logo",
+      forAll: { fit: "Contain" },
+      layers: FORMATS.map((f, i) => ({
+        ref: `3${i}:4`, output: `BlackFriday_${f}`, format: f,
+        layer: "LogoMark", path: "", inPrecomp: false, kind: "",
+        exception: i === 0 ? { position: "middle left" } : null
+      }))
+    }
   };
 
   function answer(name, args) {
@@ -185,6 +225,40 @@ const Sample = (() => {
     if (name === "setOutputs") {
       answers.getOutputs.outputs = args.outputs;
       return { ok: true, data: { outputs: args.outputs, dropped: 0 } };
+    }
+    if (name === "variableSettings") {
+      const v = answers.getVariables.variables.find((x) => x.name === args.variable);
+      if (!v) return { ok: false, error: `There is no variable called '${args.variable}'.` };
+      const known = SETTINGS[args.variable];
+      const type = v.type;
+      const layers = known ? known.layers : [];
+      const defaults = { Text: { autoScale: true }, Footage: { fit: "Fill", length: "Trim" }, Logo: { fit: "Contain" } };
+      return { ok: true, data: {
+        variable: args.variable,
+        type,
+        connected: layers.length ? FORMATS.length : 0,
+        total: FORMATS.length,
+        layerCount: layers.length,
+        forAll: (known && known.forAll) || defaults[type] || {},
+        layers,
+        choices: {
+          fit: type === "Logo" ? ["Contain", "Width", "Height"] : ["Fill", "Fit", "Width", "Height", "None"],
+          length: ["Keep", "Trim", "Loop"],
+          positions: ["top left", "top centre", "top right", "middle left", "middle centre",
+                      "middle right", "bottom left", "bottom centre", "bottom right"]
+        }
+      } };
+    }
+    if (name === "setVariableSettings") {
+      const known = SETTINGS[args.variable];
+      if (known) Object.assign(known.forAll, args.forAll);
+      return { ok: true, data: { forAll: known ? known.forAll : args.forAll } };
+    }
+    if (name === "setLayerException") {
+      const known = SETTINGS[args.variable];
+      const l = known && known.layers.find((x) => x.ref === args.ref);
+      if (l) l.exception = args.exception;
+      return { ok: true, data: { perLayer: {} } };
     }
     if (name === "connectSelected") {
       return { ok: true, data: { connected: [{ layer: "scene.mp4", comp: "BlackFriday_16x9" }], replaced: [] } };
