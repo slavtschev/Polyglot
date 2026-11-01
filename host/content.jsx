@@ -1,0 +1,339 @@
+/*
+    content.jsx  -  the Content tab.
+
+    BUILD-BRIEF.md: "Table: markets down, variables across, Master row
+    read-only on top. Enter writes to the comps immediately. '= DE' means
+    a market uses another market's text."
+
+    "Immediately" is the important word. There is no build step: setting a
+    value finds every layer in that market's comps carrying the variable's
+    mark and writes the text into it, applies the market's font, and - if
+    the variable is set to scale - shrinks it until it fits its box, using
+    the same arithmetic as host/fit.jsx and the same measurement Spike 4
+    checked against After Effects.
+
+    What is stored is the text. What is in the comps is the result. The
+    store is the record so a value survives a rebuild from the master.
+
+    Footage and logo cells take a file; that is not built yet, and the
+    table says so rather than offering a cell that does nothing.
+
+    ES3 only.
+*/
+
+(function () {
+
+    var MIN_PERCENT = 10;
+
+    function marketComps(market) {
+        var data = PGStore.read();
+        var out = [];
+        var i, comp;
+        for (i = 0; i < data.outputs.length; i++) {
+            comp = compNamed(data.outputs[i].name + "_" + market);
+            if (comp) {
+                out.push(comp);
+            }
+        }
+        return out;
+    }
+
+    function compNamed(name) {
+        var proj = app.project;
+        var i;
+        for (i = 1; i <= proj.numItems; i++) {
+            if (proj.item(i) instanceof CompItem && proj.item(i).name === name) {
+                return proj.item(i);
+            }
+        }
+        return null;
+    }
+
+    function masterComps() {
+        var data = PGStore.read();
+        var out = [];
+        var i, item;
+        for (i = 0; i < data.outputs.length; i++) {
+            item = itemById(data.outputs[i].id);
+            if (item && item instanceof CompItem) {
+                out.push(item);
+            }
+        }
+        return out;
+    }
+
+    function itemById(id) {
+        var proj = app.project;
+        var i;
+        for (i = 1; i <= proj.numItems; i++) {
+            if (proj.item(i).id === id) {
+                return proj.item(i);
+            }
+        }
+        return null;
+    }
+
+    /* Every layer in a comp's tree carrying this mark. */
+    function markedLayers(comp, name, depth, seen, found) {
+        if (depth > 12) {
+            return found;
+        }
+        var i, layer;
+        for (i = 1; i <= comp.numLayers; i++) {
+            layer = comp.layer(i);
+            if (PGMarks.parse(layer.comment) === name) {
+                found.push(layer);
+            }
+            if (layer.source && layer.source instanceof CompItem && !seen[layer.source.id]) {
+                seen[layer.source.id] = true;
+                markedLayers(layer.source, name, depth + 1, seen, found);
+            }
+        }
+        return found;
+    }
+
+    /* What a variable currently says in the master, read off the comps
+       rather than stored, because the master is the customer's own work. */
+    function masterValue(name) {
+        var comps = masterComps();
+        var i, layers;
+        for (i = 0; i < comps.length; i++) {
+            layers = markedLayers(comps[i], name, 0, {}, []);
+            if (layers.length && layers[0] instanceof TextLayer) {
+                try {
+                    return String(layers[0].property("Source Text").value.text);
+                } catch (e) {
+                    return "";
+                }
+            }
+        }
+        return "";
+    }
+
+    /* Follow "= DE" to the text that will actually be used. */
+    function resolve(content, market, name, depth) {
+        if (depth > 8) {
+            return { text: "", from: null, loop: true };
+        }
+        var cell = (content[market] && content[market][name]) ? content[market][name] : null;
+        if (!cell) {
+            return { text: "", from: null };
+        }
+        if (cell.from) {
+            var next = resolve(content, cell.from, name, depth + 1);
+            return { text: next.text, from: cell.from, loop: next.loop };
+        }
+        return { text: cell.text || "", from: null };
+    }
+
+    PGHost.register("contentTable", function () {
+        var data = PGStore.read();
+        var content = data.content || {};
+        var rows = [];
+        var i, j, v, market, cells, resolved, flagged;
+
+        var variables = data.variables;
+
+        var master = { market: null, label: "Master", cells: [] };
+        for (j = 0; j < variables.length; j++) {
+            v = variables[j];
+            master.cells.push({
+                variable: v.name,
+                type: v.type,
+                text: v.type === "Text" ? masterValue(v.name) : "",
+                from: null,
+                set: true
+            });
+        }
+
+        for (i = 0; i < data.markets.length; i++) {
+            market = data.markets[i];
+            cells = [];
+            flagged = 0;
+
+            for (j = 0; j < variables.length; j++) {
+                v = variables[j];
+                resolved = resolve(content, market, v.name, 0);
+                if (v.type === "Text" && !resolved.text) {
+                    flagged++;
+                }
+                cells.push({
+                    variable: v.name,
+                    type: v.type,
+                    text: resolved.text,
+                    from: resolved.from,
+                    loop: !!resolved.loop,
+                    set: v.type === "Text" ? !!resolved.text : false
+                });
+            }
+            rows.push({ market: market, cells: cells, missing: flagged, comps: marketComps(market).length });
+        }
+
+        return PGHost.ok({
+            variables: variables,
+            master: master,
+            rows: rows,
+            marketsWithGaps: countGaps(rows)
+        });
+
+        function countGaps(list) {
+            var n = 0;
+            var k;
+            for (k = 0; k < list.length; k++) {
+                if (list[k].missing > 0) {
+                    n++;
+                }
+            }
+            return n;
+        }
+    });
+
+    /* Write a value, and put it into the comps straight away. */
+    PGHost.register("setContent", function (args) {
+        var market = args ? String(args.market) : "";
+        var name = args ? String(args.variable) : "";
+        var text = (args && typeof args.text === "string") ? args.text : null;
+        var from = (args && args.from) ? String(args.from) : null;
+
+        var data = PGStore.read();
+        var variable = variableNamed(data, name);
+
+        if (!variable) {
+            return PGHost.fail("There is no variable called '" + name + "'.");
+        }
+        if (!contains(data.markets, market)) {
+            return PGHost.fail("'" + market + "' has not been localised yet.");
+        }
+        if (from && from === market) {
+            return PGHost.fail("A market cannot take its text from itself.");
+        }
+        if (from && !contains(data.markets, from)) {
+            return PGHost.fail("'" + from + "' has not been localised yet.");
+        }
+        if (variable.type !== "Text") {
+            return PGHost.fail("Only text is typed here. " + variable.type + " takes a file, which is not built yet.");
+        }
+
+        return PGHost.undoGroup("Polyglot: " + name + " for " + market, function () {
+            var after = PGStore.update(function (d) {
+                if (!d.content) {
+                    d.content = {};
+                }
+                if (!d.content[market]) {
+                    d.content[market] = {};
+                }
+                if (from) {
+                    d.content[market][name] = { from: from };
+                } else if (text === null || text === "") {
+                    delete d.content[market][name];
+                } else {
+                    d.content[market][name] = { text: text };
+                }
+            });
+
+            /* and into the comps, now */
+            var resolved = resolve(after.content, market, name, 0);
+            if (resolved.loop) {
+                return PGHost.fail("That would make two markets take their text from each other.");
+            }
+            var applied = applyText(market, name, resolved.text, after);
+
+            return PGHost.ok({
+                market: market,
+                variable: name,
+                text: resolved.text,
+                from: resolved.from,
+                layers: applied.layers,
+                scaled: applied.scaled
+            });
+        });
+    });
+
+    /* Put the text on every marked layer in this market's comps: the
+       text itself, the market's font, and the scale that makes it fit. */
+    function applyText(market, name, text, data) {
+        var comps = marketComps(market);
+        var font = (data.marketFonts && data.marketFonts[market]) || data.defaultFont || null;
+        var settings = (data.settings && data.settings[name] && data.settings[name].forAll) || {};
+        var autoScale = settings.autoScale !== false;
+
+        var touched = 0;
+        var scaled = [];
+        var i, j, layers, layer;
+
+        for (i = 0; i < comps.length; i++) {
+            layers = markedLayers(comps[i], name, 0, {}, []);
+            for (j = 0; j < layers.length; j++) {
+                layer = layers[j];
+                if (!(layer instanceof TextLayer)) {
+                    continue;
+                }
+                touched++;
+                var result = writeOne(layer, text, font, autoScale);
+                if (result && result.percent < 100) {
+                    scaled.push({
+                        comp: comps[i].name,
+                        layer: layer.name,
+                        percent: PGRound(result.percent)
+                    });
+                }
+            }
+        }
+        return { layers: touched, scaled: scaled };
+    }
+
+    function writeOne(layer, text, font, autoScale) {
+        var prop = layer.property("Source Text");
+        var doc = prop.value;
+        var startSize = doc.fontSize;
+
+        doc.text = text;
+        if (font) {
+            doc.font = font;
+        }
+        prop.setValue(doc);
+
+        /* Only paragraph text has a box with a size to fit (Spike 4). */
+        var box = prop.value.boxText ? prop.value.boxTextSize : null;
+        if (!autoScale || !box) {
+            return { percent: 100 };
+        }
+
+        var result = PGFit.textToFit(startSize, { w: box[0], h: box[1] }, function (size) {
+            var d = prop.value;
+            d.fontSize = size;
+            prop.setValue(d);
+            var rect = layer.sourceRectAtTime(0, false);
+            return { w: rect.width, h: rect.height };
+        }, { minPercent: MIN_PERCENT, tolerance: 0.1 });
+
+        var d2 = prop.value;
+        d2.fontSize = result.fontSize;
+        prop.setValue(d2);
+        return result;
+    }
+
+    function PGRound(n) {
+        return Math.round(n * 10) / 10;
+    }
+
+    function variableNamed(data, name) {
+        var i;
+        for (i = 0; i < data.variables.length; i++) {
+            if (data.variables[i].name === name) {
+                return data.variables[i];
+            }
+        }
+        return null;
+    }
+
+    function contains(list, v) {
+        var i;
+        for (i = 0; i < list.length; i++) {
+            if (list[i] === v) {
+                return true;
+            }
+        }
+        return false;
+    }
+}());

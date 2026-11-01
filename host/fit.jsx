@@ -179,45 +179,73 @@ var PGFit = (function () {
     function textToFit(originalFontSize, box, measure, options) {
         var opt = options || {};
         var minPercent = typeof opt.minPercent === "number" ? opt.minPercent : 10;
-        var tolerance = typeof opt.tolerance === "number" ? opt.tolerance : 0.1;
-        var maxSteps = typeof opt.maxSteps === "number" ? opt.maxSteps : 24;
+        var tolerance = typeof opt.tolerance === "number" ? opt.tolerance : 0.5;
+        var maxSteps = typeof opt.maxSteps === "number" ? opt.maxSteps : 20;
 
-        var fits = function (size) {
-            var m = measure(size);
+        /* Each call to measure() is a round trip into After Effects -
+           set the size, read the rectangle back - and this runs for every
+           connected layer on every entry. So the count is the thing to
+           keep down, and nothing is measured twice. */
+        var calls = 0;
+
+        function sizeOf(size) {
+            calls++;
+            return measure(size);
+        }
+
+        function fitsBox(m) {
             return m.w <= box.w + 0.5 && m.h <= box.h + 0.5;
-        };
+        }
 
-        if (fits(originalFontSize)) {
+        var atOriginal = sizeOf(originalFontSize);
+        if (fitsBox(atOriginal)) {
             return {
                 fontSize: originalFontSize,
                 percent: 100,
                 scaled: false,
-                steps: 1,
+                steps: calls,
                 hitFloor: false
             };
         }
 
         var lo = originalFontSize * (minPercent / 100);
         var hi = originalFontSize;
-        var steps = 1;
 
-        if (!fits(lo)) {
-            /* Even the floor does not fit: the box is too small for this
-               text, and a person has to decide. */
+        /* One measurement already says how far over the text is, and size
+           and measured size move together closely enough to guess from.
+           Bracket the guess tightly: a wrong guess costs one measurement
+           before the full range is used instead. */
+        var ratio = Math.min(box.w / Math.max(atOriginal.w, 0.001),
+                             box.h / Math.max(atOriginal.h, 0.001));
+        var guessLo = Math.max(lo, originalFontSize * ratio * 0.8);
+        var guessHi = Math.min(hi, originalFontSize * ratio * 1.1);
+
+        var loFits = false;
+        if (guessLo > lo && guessHi > guessLo) {
+            if (fitsBox(sizeOf(guessLo))) {
+                lo = guessLo;
+                loFits = true;
+                if (guessHi < hi && !fitsBox(sizeOf(guessHi))) {
+                    hi = guessHi;
+                }
+            }
+        }
+
+        /* Even the floor may be too big for this box. */
+        if (!loFits && !fitsBox(sizeOf(lo))) {
             return {
                 fontSize: lo,
                 percent: minPercent,
                 scaled: true,
-                steps: 2,
+                steps: calls,
                 hitFloor: true
             };
         }
 
-        var mid = lo;
-        while (hi - lo > tolerance && steps < maxSteps) {
+        var mid;
+        while (hi - lo > tolerance && calls < maxSteps) {
             mid = (lo + hi) / 2;
-            steps++;
-            if (fits(mid)) {
+            if (fitsBox(sizeOf(mid))) {
                 lo = mid;
             } else {
                 hi = mid;
@@ -228,7 +256,7 @@ var PGFit = (function () {
             fontSize: lo,
             percent: (lo / originalFontSize) * 100,
             scaled: true,
-            steps: steps,
+            steps: calls,
             hitFloor: false
         };
     }

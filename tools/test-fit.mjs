@@ -156,7 +156,7 @@ console.log("Text: scale down to fit the box");
   // long text must come down, and must actually fit afterwards
   const long = "Up to fifty per cent off everything in store and online, today only";
   m = measurer(long, box.w);
-  r = F.textToFit(48, box, m);
+  r = F.textToFit(48, box, m, { tolerance: 0.05 });
   const got = m(r.fontSize);
   ok("long text scaled", r.scaled && r.percent < 100, r.percent);
   ok("long text fits after scaling", got.w <= box.w + 0.5 && got.h <= box.h + 0.5, got);
@@ -187,6 +187,25 @@ console.log("Text: scale down to fit the box");
   ok("69% flagged", F.textNeedsAPerson({ percent: 69, hitFloor: false }));
   ok("71% not flagged", !F.textNeedsAPerson({ percent: 71, hitFloor: false }));
   ok("exactly 70% not flagged", !F.textNeedsAPerson({ percent: 70, hitFloor: false }));
+}
+
+console.log("Measurement count: each one is a round trip into After Effects");
+{
+  const box = { w: 600, h: 200 };
+  const long = "Up to fifty per cent off everything in store and online, today only";
+  let calls = 0;
+  const counting = (fontSize) => {
+    calls++;
+    const charW = fontSize * 0.55;
+    const perLine = Math.max(1, Math.floor(box.w / charW));
+    const lines = Math.ceil(long.length / perLine);
+    return { w: Math.min(long.length, perLine) * charW, h: lines * fontSize * 1.25 };
+  };
+  const r = F.textToFit(48, box, counting);
+  const got = counting(r.fontSize);
+  ok("seeded search still fits", got.w <= box.w + 0.5 && got.h <= box.h + 0.5, got);
+  ok(`seeded search is cheap (${calls - 1} measurements)`, calls - 1 <= 8, calls - 1);
+  console.log(`  ${calls - 1} measurements to scale to ${Math.round(r.percent)}%`);
 }
 
 console.log(fails === 0 ? "\nfit.jsx: all assertions passed" : `\nfit.jsx: ${fails} assertion(s) failed`);

@@ -14,10 +14,10 @@ const App = (() => {
   const { el, button, clear } = UI;
 
   const TABS = [
-    { id: "setup",   n: "01", label: "Setup" },
-    { id: "content", n: "02", label: "Content" },
-    { id: "check",   n: "03", label: "Check" },
-    { id: "export",  n: "04", label: "Export" }
+    { id: "setup",   n: "01", label: "Setup",   view: null },
+    { id: "content", n: "02", label: "Content", view: Content },
+    { id: "check",   n: "03", label: "Check",   view: null },
+    { id: "export",  n: "04", label: "Export",  view: null }
   ];
 
   const STEPS = [
@@ -114,8 +114,7 @@ const App = (() => {
         title: locked ? "Unlocks once the comps are localised" : null,
         onclick: () => {
           if (locked) return;
-          state.tab = tab.id;
-          paint();
+          goToTab(tab.id);
         }
       }, [
         el("span", { class: "n", text: tab.n }),
@@ -151,7 +150,9 @@ const App = (() => {
 
   function paintBody() {
     if (state.tab !== "setup") {
-      clear(dom.body).appendChild(notBuiltYet(TABS.find((t) => t.id === state.tab).label));
+      const tab = TABS.find((t) => t.id === state.tab);
+      if (tab.view) { tab.view.render(dom.body); return; }
+      clear(dom.body).appendChild(notBuiltYet(tab.label));
       return;
     }
     const step = currentStep();
@@ -164,8 +165,8 @@ const App = (() => {
 
   function paintFooter() {
     clear(dom.foot);
-    const step = (state.tab === "setup") ? currentStep() : null;
-    const f = (step && step.view) ? step.view.footer() : { status: null, actions: [] };
+    const owner = (state.tab === "setup") ? currentStep() : TABS.find((t) => t.id === state.tab);
+    const f = (owner && owner.view) ? owner.view.footer() : { status: null, actions: [] };
 
     const left = el("span", { class: "st" });
     if (f.status) {
@@ -195,7 +196,12 @@ const App = (() => {
     if (!tab) return;
     if (tab.id !== "setup" && !state.localised) return;
     state.tab = id;
+    if (tab.view && tab.view.onEnter) tab.view.onEnter();
     paint();
+    if (tab.view && tab.view.load) {
+      await tab.view.load();
+      paint();
+    }
   }
 
   async function goToStep(id) {

@@ -159,6 +159,7 @@ const Sample = (() => {
   };
 
   answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
+  answers.content = {};
 
   function localiseOne(args) {
     if (!answers.localised.markets.includes(args.market)) {
@@ -274,6 +275,51 @@ const Sample = (() => {
       if (l) l.exception = args.exception;
       return { ok: true, data: { perLayer: {} } };
     }
+    if (name === "contentTable") {
+      const vars = answers.getVariables.variables;
+      const content = answers.content;
+      const master = { market: null, label: "Master", cells: vars.map((v) => ({
+        variable: v.name, type: v.type, from: null, set: true,
+        text: v.type === "Text" ? ({ title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" }[v.name] || "") : ""
+      })) };
+      const resolve = (market, name2, depth = 0) => {
+        const cell = content[market] && content[market][name2];
+        if (!cell || depth > 8) return { text: "", from: null };
+        if (cell.from) { const n = resolve(cell.from, name2, depth + 1); return { text: n.text, from: cell.from }; }
+        return { text: cell.text || "", from: null };
+      };
+      const rows = answers.localised.markets.map((m) => {
+        let missing = 0;
+        const cells = vars.map((v) => {
+          const r = resolve(m, v.name);
+          if (v.type === "Text" && !r.text) missing++;
+          return { variable: v.name, type: v.type, text: r.text, from: r.from, set: !!r.text };
+        });
+        return { market: m, cells, missing, comps: 5 };
+      });
+      return { ok: true, data: { variables: vars, master, rows, marketsWithGaps: rows.filter((r) => r.missing).length } };
+    }
+    if (name === "setContent") {
+      const v = answers.getVariables.variables.find((x) => x.name === args.variable);
+      if (!v) return { ok: false, error: `There is no variable called '${args.variable}'.` };
+      if (v.type !== "Text") {
+        return { ok: false, error: `Only text is typed here. ${v.type} takes a file, which is not built yet.` };
+      }
+      if (!answers.localised.markets.includes(args.market)) {
+        return { ok: false, error: `'${args.market}' has not been localised yet.` };
+      }
+      if (args.from === args.market) return { ok: false, error: "A market cannot take its text from itself." };
+      answers.content[args.market] = answers.content[args.market] || {};
+      if (args.from) answers.content[args.market][args.variable] = { from: args.from };
+      else if (!args.text) delete answers.content[args.market][args.variable];
+      else answers.content[args.market][args.variable] = { text: args.text };
+      const text = args.from ? "" : (args.text || "");
+      /* long text gets scaled, as the host would report */
+      const scaled = text.length > 40
+        ? [{ comp: "BlackFriday_16x9_" + args.market, layer: args.variable, percent: 64 }]
+        : [];
+      return { ok: true, data: { market: args.market, variable: args.variable, text, from: args.from || null, layers: 5, scaled } };
+    }
     if (name === "localisedState") {
       return { ok: true, data: answers.localised };
     }
@@ -295,6 +341,7 @@ const Sample = (() => {
     if (name === "removeLocalised") {
       const n = answers.localised.rows.reduce((t, r) => t + r.present, 0);
       answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
+  answers.content = {};
       return { ok: true, data: { removed: n, markets: [] } };
     }
     if (name === "connectSelected") {

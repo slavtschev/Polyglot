@@ -69,6 +69,24 @@ Board D-07, adding and removing one market at a time and rebuilding from
 the master, is not built; until it is, Localise offers "Remove the
 localised comps" so there is a way back out.
 
+## Content
+
+A list of markets, then one market as a form. Board D-08 draws a table,
+markets down and variables across, in a **1472px** panel; board D-09
+draws the same data in **460px**, which is what a docked panel is, so the
+form is what most people see and it is what is built. The table follows
+when the panel is wide.
+
+Text applies when you press Enter or leave the field — there is no save
+step. A market can take its text from another ("= DE"), and its footage
+and logo stay its own. Choosing files is **not built**, and the fields
+say so rather than offering a control that does nothing.
+
+**Not yet verified against After Effects.** Every other step was checked
+on a real project. The Content host is written and the panel is verified
+against the sample, but After Effects stopped accepting scripts partway
+through that check and the verification is outstanding.
+
 Two places the settings screen differs from board D-05, both deliberate:
 the board offers "Pick in comp" for a focus point, which needs a host
 interaction that does not exist yet, so the picture is clickable instead;
