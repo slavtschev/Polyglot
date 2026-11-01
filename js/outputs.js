@@ -14,7 +14,7 @@
 
 const Outputs = (() => {
 
-  const { el, label, button, note, heading, gap, problem, clear, svg } = UI;
+  const { el, label, button, note, heading, gap, problem, clear, svg, append } = UI;
 
   let state = {
     tree: null,
@@ -88,26 +88,26 @@ const Outputs = (() => {
     clear(body);
 
     if (!state.loaded) {
-      body.append(
+      append(body,
         heading("Select the output comps", "Shown as in the project. Tick a folder to select everything in it."),
         gap(2), note("Reading the project…"));
       return;
     }
     if (state.error) {
-      body.append(
+      append(body,
         heading("Select the output comps", "Shown as in the project."),
         gap(2), problem(state.error));
       return;
     }
     if (!state.tree.length) {
-      body.append(
+      append(body,
         heading("Select the output comps", "Shown as in the project."),
         gap(2),
         note("There are no comps in this project yet. Make the comps you deliver, then come back."));
       return;
     }
 
-    body.append(
+    append(body,
       heading("Select the output comps", "Shown as in the project. Tick a folder to select everything in it."),
       gap(2),
       el("div", {}, rows(state.tree, 0)),

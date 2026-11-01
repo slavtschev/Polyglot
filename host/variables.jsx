@@ -1,0 +1,175 @@
+/*
+    variables.jsx  -  Setup step 3.
+
+    BUILD-BRIEF.md: "Name and type. Drag to reorder, menu to rename or
+    delete." Type is Text, Footage or Logo. Fit settings belong to Connect,
+    not here.
+
+    A variable's name is not just a label: it is what the mark on a layer
+    says. So renaming one rewrites every mark that names it, and deleting
+    one clears them, both inside the caller's single undo group. Leaving
+    that out would quietly orphan every connection.
+
+    ES3 only.
+*/
+
+(function () {
+
+    var TYPES = ["Text", "Footage", "Logo"];
+
+    function validType(t) {
+        var i;
+        for (i = 0; i < TYPES.length; i++) {
+            if (TYPES[i] === t) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* A name has to survive being written into a layer comment and read
+       back out, so it cannot start with the mark character or be blank. */
+    function checkName(name, existing, allowSame) {
+        var n = String(name === undefined || name === null ? "" : name)
+            .replace(/^\s+/, "").replace(/\s+$/, "");
+        var i;
+
+        if (!n.length) {
+            return { ok: false, error: "A variable needs a name." };
+        }
+        if (n.indexOf(PGMarks.character) !== -1) {
+            return { ok: false, error: "A variable name cannot contain ◆, because that is how a mark starts." };
+        }
+        if (n.length > 64) {
+            return { ok: false, error: "That name is too long. Keep it under 64 characters." };
+        }
+        for (i = 0; i < existing.length; i++) {
+            if (existing[i].name === n && n !== allowSame) {
+                return { ok: false, error: "There is already a variable called '" + n + "'." };
+            }
+        }
+        return { ok: true, name: n };
+    }
+
+    PGHost.register("getVariables", function () {
+        var data = PGStore.read();
+        var counts = PGMarks.countAll();
+        var out = [];
+        var i, v;
+        for (i = 0; i < data.variables.length; i++) {
+            v = data.variables[i];
+            out.push({
+                name: v.name,
+                type: v.type,
+                /* how many layers already carry this mark, so the panel can
+                   warn before a delete throws connections away */
+                marks: counts[v.name] || 0
+            });
+        }
+        return PGHost.ok({ variables: out, types: TYPES });
+    });
+
+    PGHost.register("addVariable", function (args) {
+        var type = (args && args.type) ? String(args.type) : "Text";
+        if (!validType(type)) {
+            return PGHost.fail("'" + type + "' is not a variable type. Use Text, Footage or Logo.");
+        }
+
+        var data = PGStore.read();
+        var checked = checkName(args ? args.name : "", data.variables, null);
+        if (!checked.ok) {
+            return PGHost.fail(checked.error);
+        }
+
+        return PGHost.undoGroup("Polyglot: add the variable '" + checked.name + "'", function () {
+            var after = PGStore.update(function (d) {
+                d.variables.push({ name: checked.name, type: type });
+            });
+            return PGHost.ok({ variables: after.variables });
+        });
+    });
+
+    PGHost.register("renameVariable", function (args) {
+        var from = args ? String(args.from) : "";
+        var data = PGStore.read();
+        var found = indexOfName(data.variables, from);
+
+        if (found === -1) {
+            return PGHost.fail("There is no variable called '" + from + "'.");
+        }
+        var checked = checkName(args ? args.to : "", data.variables, from);
+        if (!checked.ok) {
+            return PGHost.fail(checked.error);
+        }
+        if (checked.name === from) {
+            return PGHost.ok({ variables: data.variables, marksChanged: 0 });
+        }
+
+        return PGHost.undoGroup("Polyglot: rename '" + from + "' to '" + checked.name + "'", function () {
+            /* the marks first: if that fails, the store is not left
+               describing a rename that did not happen */
+            var changed = PGMarks.rename(from, checked.name);
+            var after = PGStore.update(function (d) {
+                d.variables[found].name = checked.name;
+            });
+            return PGHost.ok({ variables: after.variables, marksChanged: changed });
+        });
+    });
+
+    PGHost.register("deleteVariable", function (args) {
+        var name = args ? String(args.name) : "";
+        var data = PGStore.read();
+        var found = indexOfName(data.variables, name);
+
+        if (found === -1) {
+            return PGHost.fail("There is no variable called '" + name + "'.");
+        }
+
+        return PGHost.undoGroup("Polyglot: delete the variable '" + name + "'", function () {
+            var cleared = PGMarks.clear(name);
+            var after = PGStore.update(function (d) {
+                d.variables.splice(found, 1);
+            });
+            return PGHost.ok({ variables: after.variables, marksCleared: cleared });
+        });
+    });
+
+    /* Reorder only: the names and types must match what is already stored,
+       so a stale panel cannot rename or retype anything by sending a list. */
+    PGHost.register("reorderVariables", function (args) {
+        var order = (args && args.order) ? args.order : [];
+        var data = PGStore.read();
+        var reordered = [];
+        var seen = {};
+        var i, at;
+
+        for (i = 0; i < order.length; i++) {
+            at = indexOfName(data.variables, String(order[i]));
+            if (at === -1 || seen[order[i]]) {
+                return PGHost.fail("Polyglot could not reorder the variables: the list it was given does not match the project.");
+            }
+            seen[order[i]] = true;
+            reordered.push(data.variables[at]);
+        }
+        if (reordered.length !== data.variables.length) {
+            return PGHost.fail("Polyglot could not reorder the variables: the list it was given is missing some.");
+        }
+
+        return PGHost.undoGroup("Polyglot: reorder the variables", function () {
+            var after = PGStore.update(function (d) {
+                d.variables = reordered;
+            });
+            return PGHost.ok({ variables: after.variables });
+        });
+    });
+
+    function indexOfName(list, name) {
+        var i;
+        for (i = 0; i < list.length; i++) {
+            if (list[i].name === name) {
+                return i;
+            }
+        }
+        return -1;
+    }
+}());

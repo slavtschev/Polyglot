@@ -265,6 +265,57 @@ input.in::placeholder { color: var(--ink-3); }
 .bx { background: var(--inset); border: 1px solid var(--line); border-radius: var(--r-control); }
 .hr { height: 1px; background: var(--line); border: 0; margin: 20px 0; }
 
+/* ---------- segmented control ---------- */
+
+.sg {
+  display: inline-flex; padding: 2px; gap: 2px;
+  background: var(--inset); border: 1px solid var(--line-2);
+  border-radius: var(--r-control);
+}
+.sg button {
+  padding: 5px 11px; border: 0; border-radius: 4px; background: transparent;
+  font: 500 12.5px/1.2 var(--font-sans); color: var(--ink-2); white-space: nowrap;
+}
+.sg button:hover { color: var(--ink); }
+.sg button.on {
+  background: var(--lime-a); color: var(--lime);
+  box-shadow: inset 0 0 0 1px var(--lime-b);
+}
+
+/* ---------- the row menu ---------- */
+
+.mnu {
+  position: absolute; z-index: 20; min-width: 160px;
+  background: var(--raised); border: 1px solid var(--line-3); border-radius: 8px;
+  padding: 8px; box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+}
+.mnu .it {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; height: 38px; padding: 0 12px;
+  border: 0; border-radius: 5px; background: transparent;
+  color: var(--ink); font: 400 var(--text)/1 var(--font-sans); text-align: left;
+}
+.mnu .it:hover { background: var(--lime-a); }
+.mnu .it.danger { color: var(--coral); }
+.mnu .it.danger:hover { background: var(--coral-a); }
+.mnu-scrim { position: fixed; inset: 0; z-index: 15; background: transparent; border: 0; }
+
+/* ---------- drag to reorder ---------- */
+
+.grip {
+  display: flex; align-items: center; flex: none;
+  color: var(--disabled); background: transparent; border: 0; padding: 0;
+  cursor: grab;
+}
+.grip:hover { color: var(--ink-3); }
+.r.dragging { opacity: .4; }
+.r.drop-above { box-shadow: inset 0 2px 0 0 var(--lime); }
+.r.drop-below { box-shadow: inset 0 -2px 0 0 var(--lime); }
+
+/* an icon-only control that is not a grip */
+.dots { display: flex; align-items: center; color: var(--ink-3); background: transparent; border: 0; padding: 4px; border-radius: 4px; }
+.dots:hover { color: var(--ink); background: rgba(255,255,255,.05); }
+
 /* ---------- checkbox ---------- */
 
 .ck {

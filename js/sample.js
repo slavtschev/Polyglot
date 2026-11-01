@@ -63,7 +63,20 @@ const Sample = (() => {
         ])
       ]
     },
-    getOutputs: { outputs: [] }
+    getOutputs: { outputs: [] },
+
+    /* The six on the design board, with the marks Connect would have made. */
+    getVariables: {
+      types: ["Text", "Footage", "Logo"],
+      variables: [
+        { name: "title",      type: "Text",    marks: 5 },
+        { name: "tagline",    type: "Text",    marks: 5 },
+        { name: "cta",        type: "Text",    marks: 4 },
+        { name: "background", type: "Footage", marks: 5 },
+        { name: "scene",      type: "Footage", marks: 0 },
+        { name: "logo",       type: "Logo",    marks: 0 }
+      ]
+    }
   };
 
   function folder(id, name, children) {
@@ -86,6 +99,57 @@ const Sample = (() => {
         delete answers.fontSettings.marketFonts[args.market];
       }
       return { ok: true, data: { marketFonts: answers.fontSettings.marketFonts } };
+    }
+    const vars = () => answers.getVariables.variables;
+
+    /* The same rules host/variables.jsx applies. A sample that accepts
+       what the host refuses is worse than no sample: the panel looks like
+       it works, then fails in After Effects. Verified against the host. */
+    function checkName(raw, allowSame) {
+      const n = String(raw ?? "").trim();
+      if (!n.length) return { ok: false, error: "A variable needs a name." };
+      if (n.includes("\u25c6")) {
+        return { ok: false, error: "A variable name cannot contain \u25c6, because that is how a mark starts." };
+      }
+      if (n.length > 64) return { ok: false, error: "That name is too long. Keep it under 64 characters." };
+      if (vars().some((v) => v.name === n && n !== allowSame)) {
+        return { ok: false, error: `There is already a variable called '${n}'.` };
+      }
+      return { ok: true, name: n };
+    }
+
+    if (name === "addVariable") {
+      if (!["Text", "Footage", "Logo"].includes(args.type)) {
+        return { ok: false, error: `'${args.type}' is not a variable type. Use Text, Footage or Logo.` };
+      }
+      const checked = checkName(args.name, null);
+      if (!checked.ok) return { ok: false, error: checked.error };
+      vars().push({ name: checked.name, type: args.type, marks: 0 });
+      return { ok: true, data: { variables: vars() } };
+    }
+    if (name === "renameVariable") {
+      const v = vars().find((x) => x.name === args.from);
+      if (!v) return { ok: false, error: `There is no variable called '${args.from}'.` };
+      const checked = checkName(args.to, args.from);
+      if (!checked.ok) return { ok: false, error: checked.error };
+      const marksChanged = checked.name === args.from ? 0 : v.marks;
+      v.name = checked.name;
+      return { ok: true, data: { variables: vars(), marksChanged } };
+    }
+    if (name === "deleteVariable") {
+      const i = vars().findIndex((x) => x.name === args.name);
+      if (i === -1) return { ok: false, error: `There is no variable called '${args.name}'.` };
+      const cleared = vars()[i].marks;
+      vars().splice(i, 1);
+      return { ok: true, data: { variables: vars(), marksCleared: cleared } };
+    }
+    if (name === "reorderVariables") {
+      const next = args.order.map((n) => vars().find((v) => v.name === n));
+      if (next.some((v) => !v) || next.length !== vars().length) {
+        return { ok: false, error: "Polyglot could not reorder the variables: the list it was given does not match the project." };
+      }
+      answers.getVariables.variables = next;
+      return { ok: true, data: { variables: next } };
     }
     if (name === "setOutputs") {
       answers.getOutputs.outputs = args.outputs;

@@ -133,10 +133,20 @@ const UI = (() => {
     ]);
   }
 
+  /* Element.append() renders null as the text "null". Everything here
+     builds children conditionally, so they get filtered first. */
+  function append(parent, ...children) {
+    for (const child of children.flat()) {
+      if (child === null || child === undefined || child === false) continue;
+      parent.append(child);
+    }
+    return parent;
+  }
+
   function clear(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
     return node;
   }
 
-  return { el, sq, label, row, button, select, search, chevron, tick, svg, note, heading, hr, gap, problem, selected, clear };
+  return { el, sq, label, row, button, select, search, chevron, tick, svg, note, heading, hr, gap, problem, selected, clear, append };
 })();

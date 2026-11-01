@@ -24,6 +24,8 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `css/panel.css` | the panel's design layer, and the bundled brand faces |
 | `js/` | the panel: bridge, shell, and one file per step |
 | `host/store.jsx` | the XMP store, as Spike 0 settled it |
+| `host/marks.jsx` | the `◆ name` a layer carries, as Spike 9 settled it |
+| `tools/serve.py` | static server for the browser preview, no-store |
 
 ## State
 
@@ -38,7 +40,12 @@ is built, and the first two Setup steps work against a real project:
   The chosen comps go to the store when the step is left, so a half-made
   choice is never written.
 
-Variables, Connect and Localise are not built. Content, Check
+- **Variables** — a name and a type, drag to reorder, a menu to rename or
+  delete. A variable's name is what the mark on a layer says, so renaming
+  rewrites every mark that names it and deleting clears them, each in one
+  undo step. Both say how many layers they will touch first.
+
+Connect and Localise are not built. Content, Check
 and Export stay locked until Localise has run, as the brief requires.
 
 Known gaps:
@@ -55,8 +62,16 @@ numbers from the design board, so the panel can be opened in a browser to
 review the design:
 
 ```
-python3 -m http.server 8777    # then open http://127.0.0.1:8777/index.html
+python3 tools/serve.py          # then open http://127.0.0.1:8777/index.html
 ```
+
+It sends `no-store`, because plain `http.server` sends no cache headers at
+all and the browser then serves an edited file from cache — which costs
+more time than the server saves.
+
+The sample enforces exactly the rules the host enforces. A sample that
+accepts what After Effects refuses is worse than none: the panel looks
+like it works, then fails in the host.
 
 A coral strip across the top says it is sample data, so it can never be
 mistaken for the real thing.

@@ -17,6 +17,7 @@
 #include "json2.jsx"
 #include "fit.jsx"
 #include "store.jsx"
+#include "marks.jsx"
 
 var PGHost = (function () {
 
@@ -144,6 +145,7 @@ var PGHost = (function () {
 /* The steps register their own functions, after PGHost exists. */
 #include "organise.jsx"
 #include "outputs.jsx"
+#include "variables.jsx"
 
 /* What the panel calls. */
 function pgCall(name, argsJson) {
