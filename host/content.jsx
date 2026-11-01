@@ -24,6 +24,8 @@
 (function () {
 
     var MIN_PERCENT = 10;
+    var MEASURE_AT = 100;      /* the size the probe layer is measured at */
+    var MARGIN = 0.04;         /* how much of the box to hold back, since the fit is computed */
 
     function marketComps(market) {
         var data = PGStore.read();
@@ -266,6 +268,13 @@
         var scaled = [];
         var i, j, layers, layer;
 
+        /* One measurement for the whole write. The width of a string at a
+           given size depends on the font and the characters, not on which
+           comp the layer sits in, so measuring per layer would make five
+           throwaway layers where one will do. */
+        var measured = null;
+        var measuredFor = null;
+
         for (i = 0; i < comps.length; i++) {
             layers = markedLayers(comps[i], name, 0, {}, []);
             for (j = 0; j < layers.length; j++) {
@@ -274,7 +283,11 @@
                     continue;
                 }
                 touched++;
-                var result = writeOne(layer, text, font, autoScale);
+                if (autoScale && text && measuredFor !== text) {
+                    measured = measurePointText(layer, text, font);
+                    measuredFor = text;
+                }
+                var result = writeOne(layer, text, font, autoScale, measured);
                 if (result && result.percent < 100) {
                     scaled.push({
                         comp: comps[i].name,
@@ -298,7 +311,7 @@
         return null;
     }
 
-    function writeOne(layer, text, font, autoScale) {
+    function writeOne(layer, text, font, autoScale, measured) {
         var prop = layer.property("Source Text");
         var doc = prop.value;
         var startSize = doc.fontSize;
@@ -319,22 +332,81 @@
             }
         }
 
-        /* Scaling is off until the designer rules on Spike 4a.
+        /* Spike 4a: paragraph text cannot be measured, so the fit is
+           computed from one measurement of the same string as point
+           text, which is never hidden. */
+        var box = prop.value.boxText ? prop.value.boxTextSize : null;
+        if (!autoScale || !box || !text) {
+            return { percent: 100 };
+        }
 
-           After Effects hides paragraph text that overflows its box and
-           sourceRectAtTime reports only what is drawn, so every font size
-           measures as fitting - at 255pt in a 1190x238 box, 83 characters
-           reported 638x186. There is no measurement to bisect on, and
-           boxText is read-only so the layer cannot be flipped to point
-           text to measure it.
+        if (!measured) {
+            return { percent: 100, couldNotMeasure: true };
+        }
 
-           A separate point-text layer does measure the real string, and
-           the width is exactly linear in font size, so the fit can be
-           computed with a margin. That is a different promise from the
-           one the setting makes, so it waits for a decision rather than
-           being slipped in. */
-        return { percent: 100, notScaled: true };
+        var doc3 = prop.value;
+        var result = PGFit.textToFitComputed(startSize, { w: box[0], h: box[1] }, measured, {
+            text: text,
+            minPercent: MIN_PERCENT,
+            margin: MARGIN
+        });
+
+        if (result.scaled) {
+            doc3.fontSize = result.fontSize;
+            prop.setValue(doc3);
+        }
+        return result;
     }
+
+    /* One measurement, on a throwaway point-text layer with the same font
+       and string. Point text is never hidden, and its width is exactly
+       linear in font size, so this gives the width of one unwrapped line
+       at any size. The layer is removed again; the caller's undo group
+       covers it either way. */
+    function measurePointText(layer, text, font) {
+        var comp = layer.containingComp;
+        var probe = null;
+        try {
+            probe = comp.layers.addText(text);
+            var prop = probe.property("Source Text");
+            var doc = prop.value;
+            doc.fontSize = MEASURE_AT;
+            if (font) {
+                try {
+                    doc.font = font;
+                } catch (e) {
+                    /* the face is not the point of the measurement */
+                }
+            }
+            prop.setValue(doc);
+
+            var rect = probe.sourceRectAtTime(0, false);
+            var source = layer.property("Source Text").value;
+            var leading = source.autoLeading === false && source.leading
+                ? source.leading / Math.max(1, source.fontSize)
+                : 1.2;
+
+            probe.remove();
+            probe = null;
+
+            if (!rect || rect.width <= 0) {
+                return null;
+            }
+            return {
+                widthPerPoint: rect.width / MEASURE_AT,
+                lineHeightPerPoint: rect.height / MEASURE_AT,
+                leadingPerPoint: leading,
+                characters: Math.max(1, String(text).length)
+            };
+        } catch (e2) {
+            if (probe) {
+                try { probe.remove(); } catch (e3) { /* nothing more to do */ }
+            }
+            return null;
+        }
+    }
+
+
 
     function PGRound(n) {
         return Math.round(n * 10) / 10;

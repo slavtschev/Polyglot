@@ -261,6 +261,153 @@ var PGFit = (function () {
         };
     }
 
+    /* ---------- fitting paragraph text, computed ----------
+
+       Spike 4a: paragraph text cannot be measured. After Effects hides
+       what overflows the box and sourceRectAtTime reports only what is
+       drawn, so every size measures as fitting.
+
+       What can be measured is a point-text layer with the same font and
+       string: it is never hidden, and its width is exactly linear in font
+       size - 35.46px per point, identical at every size tested. So one
+       measurement gives the width of one unwrapped line at any size, and
+       the rest is arithmetic: wrap it, count the lines, compare the block
+       against the box.
+
+       The wrap is greedy on spaces, which is what After Effects does. It
+       is still an estimate - kerning across a break, and hyphenation,
+       are not modelled - so everything is held to a margin, and the
+       answer errs small. A figure from this is a calculation, not a
+       measurement, and the panel says so. */
+
+    /* Greedy wrap on spaces. charWidth is the average width of one
+       character at the size in question; a word is measured by its
+       length, which is what makes this an estimate. */
+    function wrapLines(text, charWidth, boxWidth) {
+        var words = String(text).split(/\s+/);
+        var lines = 1;
+        var used = 0;
+        var i, w, space;
+
+        if (boxWidth <= 0 || charWidth <= 0) {
+            return { lines: 1, longestWord: 0 };
+        }
+
+        var longestWord = 0;
+        space = charWidth;
+
+        for (i = 0; i < words.length; i++) {
+            if (!words[i].length) {
+                continue;
+            }
+            w = words[i].length * charWidth;
+            if (w > longestWord) {
+                longestWord = w;
+            }
+            if (used === 0) {
+                used = w;
+            } else if (used + space + w <= boxWidth) {
+                used += space + w;
+            } else {
+                lines++;
+                used = w;
+            }
+            /* a word longer than the box is broken by After Effects */
+            while (used > boxWidth) {
+                lines++;
+                used -= boxWidth;
+            }
+        }
+        return { lines: lines, longestWord: longestWord };
+    }
+
+    /* The largest font size at which the text fits the box, worked out
+       rather than measured.
+
+       measured: {widthPerPoint, lineHeightPerPoint, characters} from one
+       point-text measurement. margin: how much of the box to hold back,
+       0.04 being four per cent. */
+    function textToFitComputed(originalFontSize, box, measured, options) {
+        var opt = options || {};
+        var minPercent = typeof opt.minPercent === "number" ? opt.minPercent : 10;
+        var margin = typeof opt.margin === "number" ? opt.margin : 0.04;
+        var text = opt.text || "";
+
+        var usableW = box.w * (1 - margin);
+        var usableH = box.h * (1 - margin);
+        var chars = Math.max(1, measured.characters);
+
+        /* Lines are spaced by the leading, not by the height of the
+           glyphs. Using the glyph height would under-count a multi-line
+           block and let text overflow - the one direction this must never
+           err in. After Effects' auto leading is 1.2x the font size. */
+        var leadingPerPoint = typeof measured.leadingPerPoint === "number"
+            ? measured.leadingPerPoint
+            : 1.2;
+
+        function fitsAt(size) {
+            var charWidth = (measured.widthPerPoint * size) / chars;
+            var wrapped = wrapLines(text, charWidth, usableW);
+            /* the first line takes its glyph height, each one after it a
+               full leading */
+            var height = (measured.lineHeightPerPoint * size) +
+                ((wrapped.lines - 1) * leadingPerPoint * size);
+            return {
+                ok: height <= usableH && wrapped.longestWord <= usableW,
+                lines: wrapped.lines,
+                height: height
+            };
+        }
+
+        var at = fitsAt(originalFontSize);
+        if (at.ok) {
+            return {
+                fontSize: originalFontSize,
+                percent: 100,
+                scaled: false,
+                lines: at.lines,
+                hitFloor: false,
+                computed: true
+            };
+        }
+
+        var lo = originalFontSize * (minPercent / 100);
+        var hi = originalFontSize;
+
+        if (!fitsAt(lo).ok) {
+            return {
+                fontSize: lo,
+                percent: minPercent,
+                scaled: true,
+                lines: fitsAt(lo).lines,
+                hitFloor: true,
+                computed: true
+            };
+        }
+
+        /* Free now: no round trips, so search finely. */
+        var mid, steps = 0;
+        while (hi - lo > 0.05 && steps < 60) {
+            steps++;
+            mid = (lo + hi) / 2;
+            if (fitsAt(mid).ok) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+
+        var final = fitsAt(lo);
+        return {
+            fontSize: lo,
+            percent: (lo / originalFontSize) * 100,
+            scaled: true,
+            lines: final.lines,
+            hitFloor: false,
+            computed: true
+        };
+    }
+
     /* Check flags below 70%. */
     function textNeedsAPerson(result, limitPercent) {
         var limit = limitPercent || 70;
@@ -272,6 +419,8 @@ var PGFit = (function () {
         logo: logo,
         gridFocus: gridFocus,
         textToFit: textToFit,
+        textToFitComputed: textToFitComputed,
+        wrapLines: wrapLines,
         footageNeedsAPerson: footageNeedsAPerson,
         textNeedsAPerson: textNeedsAPerson
     };

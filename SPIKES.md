@@ -95,8 +95,21 @@ exceed the box on its own. Any figure Polyglot shows — "Scaled to 64%" —
 becomes a calculation with a safety margin, not a measurement, and
 Check's "below 70%" threshold measures that calculation.
 
-**For the designer.** Three ways out, and this is a decision, not an
-implementation detail:
+**Decided: option 1** — compute the fit, with a margin. Built as
+`PGFit.textToFitComputed`, driven by one measurement of a throwaway
+point-text layer per write (not per layer: width depends on the font and
+the string, not on the comp). Lines are spaced by the leading, not by the
+glyph height, because under-counting a block is the one direction this
+must never err in. Held to a 4% margin, and a word that cannot fit the
+box width is refused rather than accepted. `tools/test-wrap.mjs` checks
+the wrap against an independently written reference over 96 combinations,
+and checks that the chosen size fits while 8% larger does not.
+
+**Still to confirm in After Effects**: that the computed size really does
+make the text fit a real box. The arithmetic is tested; the round trip is
+not.
+
+**The three ways out, for the record:**
 
 1. Compute the fit from a point-layer measurement, with a margin. Fast
    and automatic; the percentage is an estimate and can occasionally be

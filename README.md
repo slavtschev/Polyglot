@@ -86,11 +86,12 @@ Verified on a real project: the text and the font reach every connected
 layer in that market's comps, the master is untouched, inheritance and
 its refusals behave, and a write across five comps takes about 650ms.
 
-**Text is not scaled to fit.** Spike 4a: After Effects hides paragraph
-text that overflows its box and reports only the visible extents, so
-every font size measures as fitting and there is nothing to bisect on.
-The setting is kept and the screen says so. It needs a decision — see
-SPIKES.md.
+**Text fitting is computed, not measured.** Spike 4a: After Effects hides
+paragraph text that overflows its box, so every font size measures as
+fitting. The fit is worked out instead, from one measurement of the same
+string as point text, wrapped in arithmetic and held to a 4% margin. The
+maths is covered by `tools/test-wrap.mjs`; the round trip through After
+Effects is **not yet confirmed**.
 
 Two places the settings screen differs from board D-05, both deliberate:
 the board offers "Pick in comp" for a focus point, which needs a host

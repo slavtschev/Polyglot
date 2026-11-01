@@ -257,10 +257,7 @@ const Settings = (() => {
         /* Spike 4a: there is no measurement to scale against yet, so the
            switch records the intent and nothing scales. Saying so beats a
            setting that quietly does nothing. */
-        el("div", { class: "msg bad" }, [
-          el("b", { text: "Not scaling yet. " }),
-          "After Effects hides paragraph text that overflows its box and reports only what is visible, so there is nothing to measure against. The setting is kept; see Spike 4a."
-        ])
+        note("The size shown is worked out, not measured: After Effects hides paragraph text that overflows its box, so it cannot be measured directly. Polyglot leaves a small margin, so text errs on the small side.")
       ];
     }
     if (d.type === "Footage") {
