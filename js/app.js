@@ -1,0 +1,209 @@
+/*
+    app.js  -  the panel shell.
+
+    Four tabs, five steps in the Setup rail. Content, Check and Export
+    unlock after Localise (BUILD-BRIEF.md), so until then they are off and
+    say why rather than failing when pressed.
+
+    Each step owns its body and its footer, so the shell does not need to
+    know what any step contains.
+*/
+
+const App = (() => {
+
+  const { el, button, clear } = UI;
+
+  const TABS = [
+    { id: "setup",   n: "01", label: "Setup" },
+    { id: "content", n: "02", label: "Content" },
+    { id: "check",   n: "03", label: "Check" },
+    { id: "export",  n: "04", label: "Export" }
+  ];
+
+  const STEPS = [
+    { id: "organise",  label: "Organise",  view: Organise },
+    { id: "outputs",   label: "Outputs",   view: null },
+    { id: "variables", label: "Variables", view: null },
+    { id: "connect",   label: "Connect",   view: null },
+    { id: "localise",  label: "Localise",  view: null }
+  ];
+
+  let state = {
+    tab: "setup",
+    step: "organise",
+    project: null,
+    projectError: null,
+    localised: false,          /* until Localise has run, three tabs stay off */
+    loading: true
+  };
+
+  const dom = {};
+
+  async function start() {
+    dom.file = document.getElementById("file");
+    dom.refresh = document.getElementById("refresh");
+    dom.tabs = document.getElementById("tabs");
+    dom.steps = document.getElementById("steps");
+    dom.body = document.getElementById("body");
+    dom.foot = document.getElementById("foot");
+
+    dom.refresh.addEventListener("click", refresh);
+    Bridge.onProjectChange(refresh);
+
+    await refresh();
+  }
+
+  async function refresh() {
+    state.loading = true;
+    paint();
+
+    const info = await Bridge.call("projectInfo");
+    state.project = info.ok ? info.data : null;
+    state.projectError = info.ok ? null : info.error;
+
+    const view = currentStep().view;
+    if (view) {
+      await view.load();
+    }
+    state.loading = false;
+    paint();
+  }
+
+  function currentStep() {
+    return STEPS.find((s) => s.id === state.step) || STEPS[0];
+  }
+
+  function paint() {
+    paintHeader();
+    paintTabs();
+    paintSteps();
+    paintBody();
+    paintFooter();
+  }
+
+  function paintHeader() {
+    clear(dom.file);
+    if (state.projectError) {
+      dom.file.append(UI.sq("warn"), el("span", { class: "name", text: "no project" }));
+      return;
+    }
+    const p = state.project;
+    if (!p) {
+      dom.file.append(UI.sq("todo"), el("span", { class: "name", text: "…" }));
+      return;
+    }
+    dom.file.append(
+      UI.sq(p.saved ? "ok" : "todo"),
+      el("span", { class: "name", text: p.file || "unsaved" })
+    );
+    dom.refresh.disabled = state.loading;
+  }
+
+  function paintTabs() {
+    clear(dom.tabs);
+    for (const tab of TABS) {
+      const locked = tab.id !== "setup" && !state.localised;
+      dom.tabs.appendChild(el("button", {
+        class: `p-tab${state.tab === tab.id ? " on" : ""}${locked ? " off" : ""}`,
+        type: "button",
+        title: locked ? "Unlocks once the comps are localised" : null,
+        onclick: () => {
+          if (locked) return;
+          state.tab = tab.id;
+          paint();
+        }
+      }, [
+        el("span", { class: "n", text: tab.n }),
+        el("span", { class: "label", text: tab.label })
+      ]));
+    }
+  }
+
+  function paintSteps() {
+    clear(dom.steps);
+    if (state.tab !== "setup") {
+      dom.steps.style.display = "none";
+      return;
+    }
+    dom.steps.style.display = "";
+
+    const atIndex = STEPS.findIndex((s) => s.id === state.step);
+    STEPS.forEach((step, i) => {
+      const done = i < atIndex;
+      const node = el("button", {
+        class: `stp${done ? " done" : ""}${i === atIndex ? " on" : ""}`,
+        type: "button",
+        onclick: () => goToStep(step.id)
+      }, [el("i")]);
+
+      const text = el("span", {});
+      if (done) text.appendChild(UI.tick());
+      text.appendChild(document.createTextNode(step.label));
+      node.appendChild(text);
+      dom.steps.appendChild(node);
+    });
+  }
+
+  function paintBody() {
+    if (state.tab !== "setup") {
+      clear(dom.body).appendChild(notBuiltYet(TABS.find((t) => t.id === state.tab).label));
+      return;
+    }
+    const step = currentStep();
+    if (!step.view) {
+      clear(dom.body).appendChild(notBuiltYet(step.label));
+      return;
+    }
+    step.view.render(dom.body);
+  }
+
+  function paintFooter() {
+    clear(dom.foot);
+    const step = (state.tab === "setup") ? currentStep() : null;
+    const f = (step && step.view) ? step.view.footer() : { status: null, actions: [] };
+
+    const left = el("span", { class: "st" });
+    if (f.status) {
+      left.append(UI.sq(f.status.state), el("span", { text: f.status.text }));
+    }
+    dom.foot.append(left, el("span", { class: "row-end", style: "margin-top:0" }, f.actions || []));
+  }
+
+  function notBuiltYet(label) {
+    return el("div", {}, [
+      UI.heading(label, "Not built yet."),
+      UI.gap(2),
+      UI.note("The spikes are reported in SPIKES.md. This step comes next.")
+    ]);
+  }
+
+  async function goToStep(id) {
+    const step = STEPS.find((s) => s.id === id);
+    if (!step) return;
+    state.step = id;
+    if (step.view && step.view.load) {
+      state.loading = true;
+      paint();
+      await step.view.load();
+      state.loading = false;
+    }
+    paint();
+  }
+
+  function repaint() {
+    paintBody();
+    paintFooter();
+  }
+
+  return { start, refresh, goToStep, repaint };
+})();
+
+document.addEventListener("DOMContentLoaded", () => {
+  App.start();
+  if (!Bridge.inHost) {
+    document.body.insertAdjacentHTML("afterbegin",
+      '<div style="padding:7px 20px;background:var(--coral-a);border-bottom:1px solid var(--coral-b);' +
+      'font:500 11px/1 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--coral)">' +
+      'Sample data · not connected to After Effects</div>');
+  }
+});

@@ -1,0 +1,304 @@
+/* The brand faces, bundled.
+
+   Measured on the build machine: Archivo, Martian Mono and Manrope are NOT
+   installed, so without these the panel silently renders in Inter and the
+   system monospace - close enough to look fine and wrong enough to miss.
+   Both files come from the design system the board is built on.
+
+   Manrope, which the wordmark asks for, is not in the design system's
+   files. Rather than make the panel fetch it over the network, the
+   wordmark falls back to Archivo at 800. Worth a decision with the
+   designer. */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/Archivo-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Martian Mono";
+  src: url("fonts/MartianMono-Variable.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+/* Polyglot panel, design layer.
+
+   Loaded after tokens.css. The ground is After Effects' own charcoal so the
+   panel looks docked rather than designed around the host. Brand colour is
+   accent only, and each one means one thing:
+
+     lime    the system did it. Also the primary action, and the selection.
+     coral   it is waiting for a person.
+     ink     a person looked and accepted.
+     hollow  queued, not done yet.
+
+   Mono is the system voice: codes, counts, names of things in the project.
+   Radius 6 on controls, 3 on tags, 0 on the panel. No gradients, no glass,
+   no pills, no cards inside cards.
+
+   Values that tokens.css does not carry yet are derived here rather than
+   edited into it, since it is provisional until brand v1.2. */
+
+:root {
+  --lime-a: rgba(210, 242, 95, .10);
+  --lime-b: rgba(210, 242, 95, .40);
+  --coral-a: rgba(255, 107, 74, .11);
+  --coral-b: rgba(255, 107, 74, .50);
+  --raised-2: #373735;
+  --disabled: #4b4b47;          /* borders only; never text */
+  --serif: "Source Serif 4", Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  color: var(--ink);
+  font: 400 var(--text)/1.4 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* ---------- header ---------- */
+
+.p-hd {
+  flex: none;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px;
+}
+.wm {
+  display: inline-flex;
+  align-items: center;
+  font: 800 20px/1 Manrope, var(--font-sans);
+  letter-spacing: -.025em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.wm i { width: 2.5px; height: 19px; margin-left: 3px; background: var(--coral); border-radius: 1px; }
+.p-hd .rt { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.p-hd .file {
+  display: flex; align-items: center; gap: 8px;
+  font: 500 var(--text-s)/1 var(--font-mono);
+  color: var(--ink-3);
+  min-width: 0;
+}
+.p-hd .file span.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.rf {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 26px; padding: 0 10px;
+  border: 1px solid var(--line-2); border-radius: 5px;
+  background: transparent;
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: .1em; text-transform: uppercase;
+  color: var(--ink-2);
+}
+.rf:hover { border-color: var(--line-3); color: var(--ink); }
+.rf:disabled { color: var(--ink-3); border-color: var(--line); }
+
+/* ---------- tabs ---------- */
+
+.p-tabs { flex: none; height: 42px; display: flex; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.p-tab {
+  flex: 1; position: relative;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; background: transparent;
+  font: 600 13.5px/1 var(--font-sans);
+  color: var(--ink-3);
+  min-width: 0; padding: 0 4px;
+  white-space: nowrap;
+}
+.p-tab .n { font: 500 10px/1 var(--font-mono); color: var(--disabled); }
+.p-tab:hover:not(.off):not(.on) { color: var(--ink-2); }
+.p-tab.on { color: var(--ink); }
+.p-tab.on .n { color: var(--lime); }
+.p-tab.on::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px;
+  height: 2px; background: var(--lime); border-radius: 2px 2px 0 0;
+}
+.p-tab.off { color: var(--disabled); }
+.p-tab.off .label { text-decoration: none; }
+
+/* ---------- step rail ---------- */
+
+.p-steps {
+  flex: none;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+  padding: 16px 20px 0;
+}
+.stp { border: 0; background: transparent; padding: 0; text-align: left; min-width: 0; }
+.stp i { display: block; height: 3px; border-radius: 2px; background: var(--line-2); }
+.stp span {
+  display: block; margin-top: 8px;
+  font: 500 9.5px/1 var(--font-mono);
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stp.done i { background: var(--lime-b); }
+.stp.done span { color: var(--ink-2); }
+.stp.on i { background: var(--lime); }
+.stp.on span { color: var(--ink); }
+.stp .tick { margin-right: 4px; vertical-align: -1px; }
+
+/* ---------- body and footer ---------- */
+
+.p-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 22px 20px 16px; }
+.p-body::-webkit-scrollbar { width: 10px; }
+.p-body::-webkit-scrollbar-thumb { background: var(--raised-2); border-radius: 5px; border: 3px solid var(--panel); }
+
+.p-foot {
+  flex: none; min-height: 66px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 20px;
+  background: var(--inset);
+  border-top: 1px solid var(--line);
+  font-size: 12.5px; color: var(--ink-2);
+}
+.p-foot .st { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.p-foot .st span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- type ---------- */
+
+h2.t { margin: 0; font: 600 21px/1.15 var(--font-sans); letter-spacing: -.02em; color: var(--ink); }
+p.s { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+.l { font: 500 var(--text-s)/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.mn { font-family: var(--font-mono); font-size: 12px; }
+.nt { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
+.sf { font-family: var(--serif); }
+
+/* ---------- controls ---------- */
+
+.b {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 36px; padding: 0 16px;
+  border: 1px solid var(--line-3); border-radius: var(--r-control);
+  background: transparent; color: var(--ink);
+  font: 600 13.5px/1 var(--font-sans);
+  white-space: nowrap;
+}
+.b:hover { border-color: var(--ink-3); }
+.b.pri { background: var(--lime); border-color: var(--lime); color: var(--forest); }
+.b.pri:hover { background: #dbf77a; border-color: #dbf77a; }
+.b.dg { background: var(--coral); border-color: var(--coral); color: var(--forest); }
+.b.gh { border-color: transparent; color: var(--ink-2); }
+.b.gh:hover { color: var(--ink); border-color: transparent; }
+.b.sm { height: 28px; padding: 0 11px; border-radius: 5px; font-size: 12.5px; }
+.b:disabled { color: var(--ink-3); border-color: var(--line); background: transparent; }
+.b.pri:disabled { background: var(--line-2); border-color: transparent; color: var(--ink-3); }
+.b .ar { font-weight: 500; }
+
+.in {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; height: 36px; padding: 0 12px;
+  background: var(--inset); border: 1px solid var(--line-2); border-radius: 5px;
+  color: var(--ink-3);
+  font: 400 var(--text)/1 var(--font-sans);
+  text-align: left;
+}
+.in.v { color: var(--ink); }
+.in.f, .in:focus { outline: 0; border-color: var(--lime); box-shadow: 0 0 0 3px var(--lime-a); }
+.in svg { flex: none; }
+.in .val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input.in::placeholder { color: var(--ink-3); }
+
+.sq { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.sq.ok { background: var(--lime); }
+.sq.todo { border: 1.5px solid var(--ink-3); }
+.sq.warn { background: var(--coral); }
+.sq.ink { background: var(--ink); }
+
+.tg {
+  flex: none; padding: 3px 6px;
+  border: 1px solid var(--line-2); border-radius: var(--r-tag);
+  font: 500 9.5px/1 var(--font-mono);
+  letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+}
+.tg.lm { color: var(--lime); border-color: var(--lime-b); }
+.tg.cr { color: var(--coral); border-color: var(--coral-b); }
+
+/* ---------- rows ---------- */
+
+.r {
+  position: relative;
+  display: flex; align-items: center; gap: 12px;
+  min-height: 40px; padding: 6px 0;
+  /* A row is hairline-separated, never a box. These are often <button>,
+     which arrives with a border on all four sides and reads as a card. */
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  width: 100%; background: transparent; text-align: left;
+  color: var(--ink); font: 400 var(--text)/1.35 var(--font-sans);
+}
+.r > .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.r .m { margin-left: auto; font: 500 var(--text-s)/1.2 var(--font-mono); color: var(--ink-3); text-align: right; white-space: nowrap; }
+.r .m.c { color: var(--coral); }
+.r .m.k { color: var(--lime); }
+.r.hd { border-top: 0; }
+.r.last { border-bottom: 1px solid var(--line); }
+.r.pick { padding: 0 12px; border-radius: 4px; }
+.r.pick:hover { background: rgba(255,255,255,.03); }
+
+/* the selection frame: After Effects' own, lime with four square handles */
+.sel { position: relative; background: rgba(210,242,95,.06); box-shadow: inset 0 0 0 1px var(--lime); border-radius: 1px; }
+.sel > i { position: absolute; width: 6px; height: 6px; background: var(--panel); border: 1.5px solid var(--lime); z-index: 3; }
+.sel > i:nth-last-child(4) { left: -3px; top: -3px; }
+.sel > i:nth-last-child(3) { right: -3px; top: -3px; }
+.sel > i:nth-last-child(2) { left: -3px; bottom: -3px; }
+.sel > i:nth-last-child(1) { right: -3px; bottom: -3px; }
+
+.bx { background: var(--inset); border: 1px solid var(--line); border-radius: var(--r-control); }
+.hr { height: 1px; background: var(--line); border: 0; margin: 20px 0; }
+
+/* the suggested structure: a listing, mono because these are names of
+   things in the project */
+/* Long lines scroll inside the box rather than dragging the panel
+   sideways. At 300px the folder notes do not fit, and a horizontal
+   scrollbar on the whole panel is not an answer. */
+.tree { padding: 14px 16px; overflow-x: auto; }
+.tree::-webkit-scrollbar { height: 8px; }
+.tree::-webkit-scrollbar-thumb { background: var(--raised-2); border-radius: 4px; border: 2px solid var(--inset); }
+.tree div { font: 400 12px/23px var(--font-mono); white-space: nowrap; color: var(--ink-3); }
+.tree div.f { color: var(--ink); font-weight: 600; }
+.tree div.i { padding-left: 18px; }
+.tree .c { color: var(--ink-3); font-weight: 400; }
+.tree .c.k { color: var(--lime); }
+
+/* ---------- states ---------- */
+
+.msg { padding: 14px 16px; border-radius: var(--r-control); font-size: 13px; line-height: 1.45; }
+.msg.bad { border: 1px dashed var(--coral-b); color: var(--ink-2); background: var(--coral-a); }
+.msg.bad b { color: var(--coral); font-weight: 600; }
+.stack { display: flex; flex-direction: column; }
+.gap { height: var(--gap); }
+.gap-2 { height: calc(var(--gap) * 2); }
+.gap-3 { height: calc(var(--gap) * 3); }
+.row-end { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+
+/* ---------- narrow ---------- */
+
+@media (max-width: 380px) {
+  .p-hd { padding: 0 14px; min-height: 48px; }
+  .p-hd .file { display: none; }
+  .p-body { padding: 18px 14px 14px; }
+  .p-foot { padding: 10px 14px; }
+  .p-steps { padding: 14px 14px 0; gap: 6px; }
+  .stp span { font-size: 9px; letter-spacing: -.02em; }
+  .p-tab { font-size: 12.5px; gap: 5px; }
+  .p-tab .n { display: none; }
+}

@@ -16,6 +16,7 @@
 
 #include "json2.jsx"
 #include "fit.jsx"
+#include "store.jsx"
 
 var PGHost = (function () {
 
@@ -139,6 +140,9 @@ var PGHost = (function () {
         undoGroup: undoGroup
     };
 }());
+
+/* The steps register their own functions, after PGHost exists. */
+#include "organise.jsx"
 
 /* What the panel calls. */
 function pgCall(name, argsJson) {

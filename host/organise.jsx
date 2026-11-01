@@ -1,0 +1,240 @@
+/*
+    organise.jsx  -  Setup step 1.
+
+    Two checks and the fonts, as BUILD-BRIEF.md describes them:
+      "Two checks (items inside folders, clear comp names). A suggested
+       folder structure, shown only as a suggestion. Fonts: one default
+       font, plus a font per market that needs one (installed fonts only).
+       Fonts are not a variable."
+
+    The checks only report. Nothing here changes the project except setting
+    a font, and that goes in an undo group.
+
+    ES3 only.
+*/
+
+(function () {
+
+    /* Names After Effects gives a comp when nobody has named it, plus the
+       other ways a comp ends up unnamed in practice. */
+    function looksUnnamed(name) {
+        var n = String(name);
+        if (/^Comp\s*\d*$/i.test(n)) {
+            return true;
+        }
+        if (/^Untitled\s*\d*$/i.test(n)) {
+            return true;
+        }
+        if (/^(comp|composition)$/i.test(n)) {
+            return true;
+        }
+        if (/^\d+$/.test(n)) {
+            return true;
+        }
+        return false;
+    }
+
+    PGHost.register("organiseChecks", function () {
+        var proj = app.project;
+        if (!proj) {
+            return PGHost.fail("No project is open in After Effects.");
+        }
+
+        var topLevel = [];
+        var unnamed = [];
+        var i, it;
+
+        for (i = 1; i <= proj.numItems; i++) {
+            it = proj.item(i);
+
+            /* parentFolder is the project root for anything not in a folder.
+               The root is itself an item, so compare by name. */
+            if (it.parentFolder === proj.rootFolder) {
+                topLevel.push({ name: it.name, kind: kindOf(it) });
+            }
+            if (it instanceof CompItem && looksUnnamed(it.name)) {
+                unnamed.push(it.name);
+            }
+        }
+
+        return PGHost.ok({
+            inFolders: {
+                /* A project whose items all sit in folders passes. Folders
+                   at the top level are the structure, not loose items. */
+                passed: countLoose(topLevel) === 0,
+                loose: countLoose(topLevel),
+                items: firstFew(looseNames(topLevel), 6)
+            },
+            clearNames: {
+                passed: unnamed.length === 0,
+                count: unnamed.length,
+                items: firstFew(unnamed, 6)
+            }
+        });
+
+        function kindOf(item) {
+            if (item instanceof CompItem) {
+                return "comp";
+            }
+            if (item instanceof FolderItem) {
+                return "folder";
+            }
+            return "footage";
+        }
+
+        function looseNames(list) {
+            var out = [];
+            var j;
+            for (j = 0; j < list.length; j++) {
+                if (list[j].kind !== "folder") {
+                    out.push(list[j].name);
+                }
+            }
+            return out;
+        }
+
+        function countLoose(list) {
+            return looseNames(list).length;
+        }
+
+        function firstFew(list, n) {
+            var out = [];
+            var j;
+            for (j = 0; j < list.length && j < n; j++) {
+                out.push(list[j]);
+            }
+            return out;
+        }
+    });
+
+
+    /* Installed fonts, as families.
+
+       Spike 8: app.fonts.allFonts is a list of FAMILIES, each holding its
+       styles. Reading allFonts[i].postScriptName gives undefined with no
+       error, which is why this walks both levels. app.fonts arrived in
+       After Effects 24.0; below that there is no list, and the panel has to
+       say so rather than show an empty one. */
+    PGHost.register("installedFonts", function () {
+        if (!app.fonts || !app.fonts.allFonts) {
+            return PGHost.ok({
+                available: false,
+                why: "After Effects " + app.version + " cannot list installed fonts from a script. " +
+                    "That arrived in After Effects 24.0.",
+                families: []
+            });
+        }
+
+        var all = app.fonts.allFonts;
+        var seen = {};
+        var families = [];
+        var i, j, family, font, name;
+
+        for (i = 0; i < all.length; i++) {
+            family = all[i];
+            if (!family) {
+                continue;
+            }
+            if (typeof family.length === "number" && family.length > 0) {
+                for (j = 0; j < family.length; j++) {
+                    font = family[j];
+                    name = font ? String(font.familyName) : "undefined";
+                    if (name && name !== "undefined" && !seen[name]) {
+                        seen[name] = true;
+                        families.push({
+                            family: name,
+                            postScriptName: String(font.postScriptName),
+                            style: String(font.styleName)
+                        });
+                    }
+                }
+            }
+        }
+
+        families.sort(byFamily);
+        return PGHost.ok({ available: true, why: "", families: families });
+
+        function byFamily(a, b) {
+            if (a.family === b.family) {
+                return 0;
+            }
+            return a.family < b.family ? -1 : 1;
+        }
+    });
+
+
+    /* Is a family actually installed?
+
+       Spike 8: a family the project has never referenced comes back as no
+       match at all; one it has referenced but which is gone comes back with
+       isSubstitute true. Either means it is not there. Applying a missing
+       name is otherwise accepted in silence, with a fontLocation pointing
+       at a real file, so neither the name nor the location can be trusted. */
+    PGHost.register("fontInstalled", function (args) {
+        var family = args && args.family ? String(args.family) : "";
+        var style = (args && args.style) ? String(args.style) : "Regular";
+
+        if (!family) {
+            return PGHost.fail("Polyglot was not told which font to look for.");
+        }
+        if (!app.fonts || typeof app.fonts.getFontsByFamilyNameAndStyleName !== "function") {
+            return PGHost.ok({ known: false, installed: null, why: "This version of After Effects cannot check a font." });
+        }
+
+        var found = app.fonts.getFontsByFamilyNameAndStyleName(family, style);
+        if (!found || found.length === 0) {
+            return PGHost.ok({ known: true, installed: false, why: "Not installed on this computer." });
+        }
+        if (found[0].isSubstitute === true) {
+            return PGHost.ok({ known: true, installed: false, why: "Missing: After Effects is standing in another font." });
+        }
+        return PGHost.ok({
+            known: true,
+            installed: true,
+            why: "",
+            postScriptName: String(found[0].postScriptName),
+            location: String(found[0].location)
+        });
+    });
+
+
+    /* The fonts Polyglot has been told to use. */
+    PGHost.register("fontSettings", function () {
+        var data = PGStore.read();
+        return PGHost.ok({
+            defaultFont: data.defaultFont,
+            marketFonts: data.marketFonts
+        });
+    });
+
+    PGHost.register("setDefaultFont", function (args) {
+        var family = args && args.family ? String(args.family) : null;
+        if (!family) {
+            return PGHost.fail("Polyglot was not told which font to use.");
+        }
+        return PGHost.undoGroup("Polyglot: set the default font", function () {
+            var data = PGStore.update(function (d) {
+                d.defaultFont = family;
+            });
+            return PGHost.ok({ defaultFont: data.defaultFont });
+        });
+    });
+
+    PGHost.register("setMarketFont", function (args) {
+        var market = args && args.market ? String(args.market) : null;
+        var family = (args && args.family) ? String(args.family) : null;
+        if (!market) {
+            return PGHost.fail("Polyglot was not told which market this font is for.");
+        }
+        return PGHost.undoGroup("Polyglot: set a market font", function () {
+            var data = PGStore.update(function (d) {
+                if (family) {
+                    d.marketFonts[market] = family;
+                } else {
+                    delete d.marketFonts[market];
+                }
+            });
+            return PGHost.ok({ marketFonts: data.marketFonts });
+        });
+    });
+}());

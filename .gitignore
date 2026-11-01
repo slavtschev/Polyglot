@@ -2,3 +2,4 @@
 spikes/out/*
 !spikes/out/.gitkeep
 spikes/test-project/
+.claude/

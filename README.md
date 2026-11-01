@@ -21,12 +21,39 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `spikes/` | the spike suite |
 | `tools/` | dev checks, run with node |
 | `css/tokens.css` | design tokens, provisional until brand v1.2 |
+| `css/panel.css` | the panel's design layer, and the bundled brand faces |
+| `js/` | the panel: bridge, shell, and one file per step |
+| `host/store.jsx` | the XMP store, as Spike 0 settled it |
 
 ## State
 
-Scaffold and spikes. **No UI** — `SPIKES.md` says the spikes are run and
-reported before any interface is built, and if one fails the design
-adapts rather than the build working around it.
+All ten spikes pass on After Effects 2026 (`SPIKES.md`). The panel shell
+is built, and **Setup step 1, Organise**, works against a real project:
+the two checks, the suggested structure, and the fonts, with the default
+and per-market font saved into the project's XMP.
+
+Outputs, Variables, Connect and Localise are not built. Content, Check
+and Export stay locked until Localise has run, as the brief requires.
+
+Known gaps:
+
+- The spikes have only been run on 2026. The agreed floor is 2023, and
+  spike 8 is expected to differ there — `app.fonts` arrived in 24.0.
+- The wordmark asks for Manrope, which the design system does not ship.
+  It falls back to Archivo 800 rather than fetching over the network.
+
+## Looking at the panel without After Effects
+
+`js/host-detect.js` notices there is no host and `js/sample.js` serves the
+numbers from the design board, so the panel can be opened in a browser to
+review the design:
+
+```
+python3 -m http.server 8777    # then open http://127.0.0.1:8777/index.html
+```
+
+A coral strip across the top says it is sample data, so it can never be
+mistaken for the real thing.
 
 ## Dev setup (macOS)
 
