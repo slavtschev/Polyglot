@@ -39,15 +39,17 @@ anything older.
 Fill this in from `spikes/out/spike-results-*.md` after each run. One row
 per spike per AE version tested.
 
-**These results are After Effects 2026 (26.0x67) only.** The agreed floor is
-2023, and 2023 has not been run yet. Spike 8 is the one expected to differ:
-`app.fonts` arrived in After Effects 24.0.
+**All ten spikes pass on After Effects 2026 (26.0x67).**
+
+**These results are 2026 only.** The agreed floor is 2023, and 2023 has not
+been run yet. Spike 8 is the one expected to differ: `app.fonts` arrived in
+After Effects 24.0.
 
 | # | AE version | Result | What we learned |
 |---|---|---|---|
 | 0 | 2026 (26.0x67) | **PASS** | Store it in **project XMP, through the XMP API**. 60KB round-tripped intact, non-ASCII included, inside the .aep — so Save As and Collect Files carry it and there is no second file. Writing markers into the raw `xmpPacket` string does **not** work: After Effects regenerates the packet on save and a 4,679-byte block vanished. Layer and item comments survive but cap at **15,999 bytes**, too small for content across many markets. A sidecar survives but is the second file CLAUDE.md rules out. |
 | 1 | 2026 (26.0x67) | **PASS** | 10 markets × (1 output + 2 precomps) = 30 comps, no precomp shared between two markets, master untouched, and one undo put it all back. `duplicate()` then `replaceSource` on nested layers, depth-first, handles precomps inside precomps. |
-| 2 | — | **NOT RUN** | Needs permission to open Media Encoder, which cannot be undone. Everything else is in place. |
+| 2 | 2026 (26.0x67) | **PASS** | 5 items sent to Media Encoder, all reaching status QUEUED, and the queue left exactly as found. Two rules this gave Export, both learned the hard way: `queueInAME` sends **every** item whose render flag is on, so Polyglot must clear that flag on items it does not own **and put it back afterwards** — clearing and walking away is itself the damage; and an item with templates applied but **no output file** sits at `NEEDS_OUTPUT`, where `queueInAME` returns without error, does nothing, and does not even launch Media Encoder. Templates on this machine: `Best Settings` / `H.264 - Match Render Settings - 15 Mbps`. |
 | 3 | 2026 (26.0x67) | **PASS** | One undo group covering 10 items across 3 markets, folders included, is restored exactly by a single Edit > Undo. Caveat for the build: `app.findMenuCommandId("Undo")` returns **2371, which does not undo**. Undo is command id **16**. Because 2371 is truthy, a "use the looked-up id if we got one" fallback always picks the wrong command and fails silently. |
 | 4 | 2026 (26.0x67) | **PASS** | `sourceRectAtTime` against `boxTextSize` agrees with the fitting maths: the percentage shown is the real font-size ratio, scaling lands on the largest size that fits (+0.6pt does not), and smaller always fits — so bisection is safe. Paragraph text only, via `addBoxText`. |
 | 5 | 2026 (26.0x67) | **PASS** | 300 placements — 5 formats × 4 source aspect ratios × 5 modes × 3 focus points — land within 0.6px of what `host/fit.jsx` predicts. Fill covers, Fit stays inside and touches one axis, Width and Height match their axis, None leaves the size alone. The focus point moves the layer only where there is slack, and never pulls an edge inside the frame. |
@@ -80,10 +82,15 @@ Three things the designer should know, none of them blocking:
 write and verify phases. The headless runner refuses any project but
 `polyglot-test.aep`.
 
-Four of the first run's failures were faults in the spikes, not in After
+Five of the first runs' failures were faults in the spikes, not in After
 Effects: the wrong undo command, `enabled` instead of `timeRemapEnabled`,
-checking for an async file synchronously, and a flat read of a nested font
-list. Each was diagnosed against the host before anything was recorded here.
+checking for an async file synchronously, a flat read of a nested font list,
+and a render-queue comparison that flagged the spike's own deliberate change
+as damage. Each was diagnosed against the host before anything was recorded
+here, because a false failure would send the design the wrong way.
+
+Spike 2 leaves items in Media Encoder's own queue. Clear them by hand; its
+render files go to `spikes/out/ame/`.
 
 ### Answered before After Effects
 
