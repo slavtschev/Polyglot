@@ -117,10 +117,16 @@ const UI = (() => {
     return el("div", { class: size === 1 ? "gap" : `gap-${size}` });
   }
 
-  /* An error from the host is content, not a crash. */
-  function problem(sentence) {
+  /* An error from the host is content, not a crash.
+
+     The host already answers with a plain sentence, so this shows that
+     sentence and nothing else. It used to prepend "Polyglot could not
+     read the project", which turned every refusal into a lie: a blank
+     preset name read as "Polyglot could not read the project. A preset
+     needs a name." Pass a lead-in only where one is true. */
+  function problem(sentence, lead) {
     return el("div", { class: "msg bad" }, [
-      el("b", { text: "Polyglot could not read the project. " }),
+      lead ? el("b", { text: lead + " " }) : null,
       sentence
     ]);
   }

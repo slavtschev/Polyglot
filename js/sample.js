@@ -161,6 +161,15 @@ const Sample = (() => {
   answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
   answers.content = {};
   answers.accepted = {};
+  answers.presets = [
+    { name: "Digital", render: "Best Settings", output: "H.264 - Match Render Settings - 15 Mbps" },
+    { name: "TVC", render: "Best Settings", output: "ProRes 422 HQ" },
+    { name: "Social", render: "Draft Settings", output: "H.264 - Match Render Settings - 15 Mbps" }
+  ];
+  answers.folderPresets = { Digital: "Digital", TVC: "TVC" };
+  answers.compPresets = {};
+  answers.saveTo = "";
+  answers.matchFolders = true;
 
   function localiseOne(args) {
     if (!answers.localised.markets.includes(args.market)) {
@@ -328,6 +337,75 @@ const Sample = (() => {
       }
       return { ok: true, data: { market: args.market, variable: args.variable, text, from: args.from || null, layers: 5, scaled } };
     }
+    if (name === "exportTree") {
+      const outs = OUTPUTS.map((c, i) => ({ comp: c, id: 10 + i, folder: i < 3 ? "Digital" : "TVC", market: null }));
+      const loc = [];
+      for (const m of answers.localised.markets) {
+        OUTPUTS.forEach((c, i) => loc.push({ comp: `${c}_${m}`, id: 1000 + loc.length, folder: i < 3 ? "Digital" : "TVC", market: m }));
+      }
+      const open = (answers.checkCache || []).length;
+      return { ok: true, data: {
+        master: outs, localised: loc, markets: answers.localised.markets,
+        folders: ["Digital", "TVC"],
+        presets: answers.presets, folderPresets: answers.folderPresets, compPresets: answers.compPresets,
+        saveTo: answers.saveTo, matchFolders: answers.matchFolders,
+        /* the host asks Check for this, so the two tabs agree; the
+           sample does the same rather than inventing a number */
+        notReviewed: (() => {
+          const c = answer("checkItems", {});
+          return c.ok ? c.data.items.filter((i) => !i.accepted).length : 0;
+        })()
+      } };
+    }
+    if (name === "renderTemplates") {
+      return { ok: true, data: {
+        render: ["Best Settings", "Current Settings", "Draft Settings", "DV Settings"],
+        output: ["H.264 - Match Render Settings - 15 Mbps", "Lossless", "ProRes 422 HQ", "High Quality", "Photoshop"]
+      } };
+    }
+    if (name === "savePreset") {
+      const n = String(args.name || "").trim();
+      if (!n) return { ok: false, error: "A preset needs a name." };
+      if (!args.render || !args.output) {
+        return { ok: false, error: "A preset needs a render settings template and an output module template." };
+      }
+      if (answers.presets.some((p) => p.name === n && n !== args.was)) {
+        return { ok: false, error: `There is already a preset called '${n}'.` };
+      }
+      const at = answers.presets.findIndex((p) => p.name === args.was);
+      const entry = { name: n, render: args.render, output: args.output };
+      if (at === -1) answers.presets.push(entry); else answers.presets[at] = entry;
+      return { ok: true, data: { presets: answers.presets } };
+    }
+    if (name === "deletePreset") {
+      answers.presets = answers.presets.filter((p) => p.name !== args.name);
+      for (const k of Object.keys(answers.folderPresets)) if (answers.folderPresets[k] === args.name) delete answers.folderPresets[k];
+      for (const k of Object.keys(answers.compPresets)) if (answers.compPresets[k] === args.name) delete answers.compPresets[k];
+      return { ok: true, data: { presets: answers.presets } };
+    }
+    if (name === "setExportChoice") {
+      const { what, key, value } = args;
+      if (what === "folder") { if (value) answers.folderPresets[key] = value; else delete answers.folderPresets[key]; }
+      if (what === "comp") { if (value) answers.compPresets[key] = value; else delete answers.compPresets[key]; }
+      if (what === "saveTo") answers.saveTo = value || "";
+      if (what === "matchFolders") answers.matchFolders = value === "true";
+      return { ok: true, data: { folderPresets: answers.folderPresets, compPresets: answers.compPresets,
+        saveTo: answers.saveTo, matchFolders: answers.matchFolders } };
+    }
+    if (name === "chooseSaveFolder") {
+      answers.saveTo = "~/BlackFriday/Exports";
+      return { ok: true, data: { saveTo: answers.saveTo } };
+    }
+    if (name === "sendToMediaEncoder") {
+      if (!args.comps.length) return { ok: false, error: "Nothing is ticked to export." };
+      if (!answers.saveTo) return { ok: false, error: "Choose a folder to save the exports into first." };
+      if (!answers.presets.length) return { ok: false, error: "No preset is set for it" };
+      const used = [...new Set(args.comps.map((c) =>
+        answers.compPresets[c.comp] || answers.folderPresets[c.folder] || answers.folderPresets["*"] || answers.presets[0].name))];
+      return { ok: true, data: { queued: args.comps.length, comps: args.comps, presets: used,
+        saveTo: answers.saveTo, matchFolders: answers.matchFolders, problems: [], existingLeftAlone: 2 } };
+    }
+    if (name === "openMediaEncoder") return { ok: true, data: { opened: true } };
     if (name === "checkItems") {
       const vars = answers.getVariables.variables;
       const content = answers.content;
@@ -418,6 +496,15 @@ const Sample = (() => {
       answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
   answers.content = {};
   answers.accepted = {};
+  answers.presets = [
+    { name: "Digital", render: "Best Settings", output: "H.264 - Match Render Settings - 15 Mbps" },
+    { name: "TVC", render: "Best Settings", output: "ProRes 422 HQ" },
+    { name: "Social", render: "Draft Settings", output: "H.264 - Match Render Settings - 15 Mbps" }
+  ];
+  answers.folderPresets = { Digital: "Digital", TVC: "TVC" };
+  answers.compPresets = {};
+  answers.saveTo = "";
+  answers.matchFolders = true;
       return { ok: true, data: { removed: n, markets: [] } };
     }
     if (name === "connectSelected") {

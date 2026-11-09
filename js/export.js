@@ -1,0 +1,493 @@
+/*
+    export.js  -  the Export tab.
+
+    Four screens, as boards D-12 and D-13 draw them, all at 460px:
+    choose what to export, the presets, a new preset, and what was sent.
+
+    The tree shows Master beside Localised and carries each row's preset
+    on the right. A preset shown in lime is a choice made for that one
+    comp rather than inherited from its folder.
+
+    "N items not reviewed" is a warning and never a block: the brief is
+    explicit, so Send stays enabled and the warning links to Check.
+*/
+
+const Export = (() => {
+
+  const { el, label, button, note, heading, hr, gap, problem, clear, svg, append } = UI;
+
+  let state = {
+    data: null,
+    error: null,
+    screen: "choose",      /* choose | presets | preset | sent */
+    editing: null,         /* the preset being written */
+    templates: null,
+    ticked: new Set(),
+    open: new Set(["Master", "Localised"]),
+    menuFor: null,
+    sent: null,
+    busy: false
+  };
+
+  async function load() {
+    const answer = await Bridge.call("exportTree");
+    state.error = answer.ok ? null : answer.error;
+    state.data = answer.ok ? answer.data : null;
+    if (!state.data) return;
+
+    /* Everything is ticked to begin with, the master included. */
+    if (!state.ticked.size) {
+      for (const row of allComps()) state.ticked.add(row.comp);
+    }
+  }
+
+  async function reload() {
+    await load();
+    App.repaint();
+  }
+
+  function onEnter() {
+    if (state.screen !== "sent") state.screen = "choose";
+  }
+
+  function allComps() {
+    if (!state.data) return [];
+    return state.data.master.concat(state.data.localised);
+  }
+
+  function render(body) {
+    clear(body);
+    if (!state.data) {
+      append(body, heading("Export", ""), gap(2),
+        state.error ? problem(state.error) : note("Reading the project…"));
+      return;
+    }
+    if (state.screen === "sent") { body.appendChild(sent()); return; }
+    if (state.screen === "presets") { body.appendChild(presets()); return; }
+    if (state.screen === "preset") { body.appendChild(presetForm()); return; }
+    body.appendChild(choose());
+  }
+
+  /* ---------- choose what to export ---------- */
+
+  function choose() {
+    const d = state.data;
+    if (!allComps().length) {
+      return el("div", {}, [
+        heading("Choose what to export", "Nothing to export yet."),
+        gap(2),
+        note("Pick the output comps in Setup › Outputs, and localise them, before exporting.")
+      ]);
+    }
+
+    return el("div", {}, [
+      heading("Choose what to export", "Each folder uses its own preset. A single comp can use another."),
+      gap(2),
+      el("div", { style: "display:flex;justify-content:space-between;gap:12px" }, [
+        el("div", { style: "display:flex;gap:8px" }, [
+          button("All", { small: true, onclick: () => tickAll(true) }),
+          button("None", { small: true, onclick: () => tickAll(false) })
+        ]),
+        button("Presets", { small: true, onclick: () => { state.screen = "presets"; App.repaint(); } })
+      ]),
+      gap(),
+      el("div", { class: "bx", style: "padding:10px 14px" }, treeRows()),
+      gap(3),
+      label("Save to"),
+      gap(),
+      el("div", { style: "display:flex;gap:8px" }, [
+        el("div", { class: `in mn${d.saveTo ? " v" : ""}`, style: "flex:1;font-size:12px" }, [
+          el("span", { class: "val", text: d.saveTo || "No folder chosen" })
+        ]),
+        button("Choose", { onclick: chooseFolder })
+      ]),
+      el("div", { class: "r", style: "margin-top:14px" }, [
+        el("button", {
+          class: `sw${d.matchFolders ? " on" : ""}`, type: "button", role: "switch",
+          "aria-checked": d.matchFolders ? "true" : "false",
+          "aria-label": "Match the project's folders",
+          onclick: () => setChoice("matchFolders", "", d.matchFolders ? "false" : "true")
+        }),
+        el("span", { class: "label", text: "Match the project's folders" })
+      ]),
+      d.notReviewed
+        ? el("div", { class: "r last" }, [
+            el("span", { class: "sq warn" }),
+            el("span", { class: "label", text: `${d.notReviewed} item${d.notReviewed === 1 ? "" : "s"} not reviewed` }),
+            el("button", {
+              class: "m k", style: "text-decoration:underline;text-underline-offset:3px;border:0;background:transparent",
+              type: "button", text: "Review",
+              onclick: () => App.goToTab("check")
+            })
+          ])
+        : null
+    ]);
+  }
+
+  /* Master and Localised, with each row's preset on the right. */
+  function treeRows() {
+    const d = state.data;
+    const rows = [];
+
+    rows.push(groupRow("Master", d.master));
+    if (state.open.has("Master")) {
+      for (const folder of foldersOf(d.master)) {
+        rows.push(folderRow(folder, d.master.filter((r) => r.folder === folder), 1));
+        if (state.open.has("Master/" + folder)) {
+          for (const row of d.master.filter((r) => r.folder === folder)) rows.push(compRow(row, 2));
+        }
+      }
+    }
+
+    if (d.localised.length) {
+      rows.push(groupRow("Localised", d.localised));
+      if (state.open.has("Localised")) {
+        for (const market of d.markets) {
+          const mine = d.localised.filter((r) => r.market === market);
+          if (!mine.length) continue;
+          rows.push(marketRow(market, mine));
+          if (state.open.has("Localised/" + market)) {
+            for (const folder of foldersOf(mine)) {
+              rows.push(folderRow(folder, mine.filter((r) => r.folder === folder), 2, "Localised/" + market + "/"));
+              if (state.open.has("Localised/" + market + "/" + folder)) {
+                for (const row of mine.filter((r) => r.folder === folder)) rows.push(compRow(row, 3));
+              }
+            }
+          }
+        }
+      }
+    }
+    return rows;
+  }
+
+  function foldersOf(list) {
+    const seen = [];
+    for (const r of list) if (!seen.includes(r.folder)) seen.push(r.folder);
+    return seen;
+  }
+
+  function row(depth, caret, mark, name, right, onTick) {
+    const guides = [];
+    for (let i = 0; i < depth; i++) guides.push(el("span", { class: "g", style: `left:${6 + i * 18}px` }));
+    return el("div", { class: "tr", style: `padding-left:${depth * 18}px;height:30px` }, [
+      ...guides,
+      caret,
+      el("button", { class: `ck ${mark}`.trim(), type: "button", role: "checkbox",
+        "aria-checked": mark === "on" ? "true" : (mark === "part" ? "mixed" : "false"),
+        "aria-label": name, onclick: onTick }),
+      el("span", { class: "nm comp", style: "color:var(--ink)", text: name }),
+      right
+    ]);
+  }
+
+  function caretFor(key) {
+    const open = state.open.has(key);
+    return el("button", { class: "cv", type: "button", "aria-label": open ? "Collapse" : "Expand",
+      onclick: () => { if (open) state.open.delete(key); else state.open.add(key); App.repaint(); } },
+      [svg(9, 9, open ? '<path d="M1 2.5h7L4.5 7z" fill="currentColor"/>' : '<path d="M2.5 1v7L7 4.5z" fill="currentColor"/>')]);
+  }
+
+  function markFor(list) {
+    const on = list.filter((r) => state.ticked.has(r.comp)).length;
+    return on === 0 ? "" : (on === list.length ? "on" : "part");
+  }
+
+  function groupRow(name, list) {
+    return row(0, caretFor(name), markFor(list), name + " /", null, () => toggleMany(list));
+  }
+
+  function marketRow(market, list) {
+    return row(1, caretFor("Localised/" + market), markFor(list), market + " /", null, () => toggleMany(list));
+  }
+
+  function folderRow(folder, list, depth, prefix = "Master/") {
+    const name = folder || "Output";
+    const preset = state.data.folderPresets[folder] || defaultPreset();
+    return row(depth, caretFor(prefix + folder), markFor(list), name + " /",
+      preset ? el("span", { class: "m", text: preset }) : null,
+      () => toggleMany(list));
+  }
+
+  function compRow(r, depth) {
+    const own = state.data.compPresets[r.comp];
+    const preset = own || state.data.folderPresets[r.folder] || defaultPreset();
+    return row(depth, el("span", { class: "cv" }), state.ticked.has(r.comp) ? "on" : "", r.comp,
+      el("button", {
+        class: `m${own ? " k" : ""}`, type: "button",
+        style: "border:0;background:transparent;display:flex;align-items:center;gap:6px",
+        onclick: (e) => { e.stopPropagation(); openPresetMenu(r, e.currentTarget); }
+      }, [preset || "No preset", svg(10, 10, '<path d="M2 3.5l3 3 3-3"/>', { stroke: true })]),
+      () => toggleOne(r));
+  }
+
+  function defaultPreset() {
+    const d = state.data;
+    return d.folderPresets["*"] || (d.presets.length ? d.presets[0].name : null);
+  }
+
+  function toggleOne(r) {
+    if (state.ticked.has(r.comp)) state.ticked.delete(r.comp);
+    else state.ticked.add(r.comp);
+    App.repaint();
+  }
+
+  function toggleMany(list) {
+    const allOn = list.every((r) => state.ticked.has(r.comp));
+    for (const r of list) {
+      if (allOn) state.ticked.delete(r.comp);
+      else state.ticked.add(r.comp);
+    }
+    App.repaint();
+  }
+
+  function tickAll(on) {
+    state.ticked = on ? new Set(allComps().map((r) => r.comp)) : new Set();
+    App.repaint();
+  }
+
+  /* The per-comp override, as a menu of the presets plus the folder's. */
+  function openPresetMenu(r, anchor) {
+    closeMenu();
+    const box = anchor.getBoundingClientRect();
+    const own = state.data.compPresets[r.comp];
+    const inherited = state.data.folderPresets[r.folder] || defaultPreset();
+
+    const choice = (text, on, value) => el("button", { class: `it${on ? " on" : ""}`, type: "button",
+      onclick: () => { closeMenu(); setChoice("comp", r.comp, value); } }, [
+      el("span", { class: `rd${on ? " on" : ""}` }), text
+    ]);
+
+    const menu = el("div", { class: "mnu", style: `top:${box.bottom + 6}px; right:${window.innerWidth - box.right}px` }, [
+      el("div", { class: "l", style: "padding:6px 12px 10px", text: "Preset for this comp" }),
+      choice(`Same as the folder · ${inherited || "none"}`, !own, null),
+      ...state.data.presets.map((p) => choice(p.name, own === p.name, p.name))
+    ]);
+    const scrim = el("button", { class: "mnu-scrim", type: "button", "aria-label": "Close menu", onclick: closeMenu });
+    document.body.append(scrim, menu);
+    state.menuFor = { menu, scrim };
+  }
+
+  function closeMenu() {
+    if (!state.menuFor) return;
+    state.menuFor.menu.remove();
+    state.menuFor.scrim.remove();
+    state.menuFor = null;
+  }
+
+  async function setChoice(what, key, value) {
+    const answer = await Bridge.call("setExportChoice", { what, key, value });
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    await reload();
+  }
+
+  async function chooseFolder() {
+    const answer = await Bridge.call("chooseSaveFolder");
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    if (answer.data.cancelled) return;
+    await reload();
+  }
+
+  /* ---------- presets ---------- */
+
+  function presets() {
+    const d = state.data;
+    const folders = d.folders.slice();
+
+    return el("div", {}, [
+      el("button", { class: "back", type: "button",
+        onclick: () => { state.screen = "choose"; App.repaint(); } }, ["‹ Export"]),
+      heading("Presets", "Each one is a name and its Render Queue settings."),
+      gap(2),
+      label("Presets"),
+      gap(),
+      d.presets.length
+        ? el("div", {}, d.presets.map((p) =>
+            el("button", { class: "r", type: "button", onclick: () => editPreset(p) }, [
+              el("span", { class: "label", text: p.name, style: "font-weight:600" }),
+              el("span", { class: "m", text: `${p.render} · ${p.output}` })
+            ])))
+        : note("No presets yet. One is needed before anything can be exported."),
+      gap(2),
+      button("+ New preset", { small: true, onclick: () => editPreset(null) }),
+      gap(3),
+      label("Used for each folder"),
+      gap(),
+      ...folders.map((folder) => presetPicker(folder || "Output", folder)),
+      presetPicker("Other folders", "*"),
+      hr(),
+      note("The folder names come from your Output folder. They apply in every market.")
+    ]);
+  }
+
+  function presetPicker(labelText, key) {
+    const current = state.data.folderPresets[key] || "";
+    const select = el("select", { class: "in v", style: "height:32px;width:100%",
+      onchange: (e) => setChoice("folder", key, e.target.value || null) }, [
+      el("option", { value: "", text: key === "*" ? "First preset" : "Same as other folders" }),
+      ...state.data.presets.map((p) => el("option", { value: p.name, text: p.name, selected: p.name === current || undefined }))
+    ]);
+    select.value = current;
+    return el("div", { class: "r" }, [
+      el("span", { class: "mn", style: "font-size:12.5px", text: labelText + (key === "*" ? "" : " /") }),
+      el("span", { style: "margin-left:auto;width:190px" }, [select])
+    ]);
+  }
+
+  function editPreset(p) {
+    state.editing = p
+      ? { was: p.name, name: p.name, render: p.render, output: p.output, error: null }
+      : { was: null, name: "", render: "", output: "", error: null };
+    state.screen = "preset";
+    App.repaint();
+    loadTemplates();
+  }
+
+  async function loadTemplates() {
+    if (state.templates) return;
+    const answer = await Bridge.call("renderTemplates");
+    state.templates = answer.ok ? answer.data : { render: [], output: [] };
+    if (!answer.ok && state.editing) state.editing.error = answer.error;
+    App.repaint();
+  }
+
+  function presetForm() {
+    const e = state.editing;
+    const t = state.templates;
+
+    const pick = (labelText, key, options) => el("div", {}, [
+      label(labelText), gap(),
+      options && options.length
+        ? (() => {
+            const sel = el("select", { class: "in v", onchange: (ev) => { e[key] = ev.target.value; } },
+              [el("option", { value: "", text: "Choose" }),
+               ...options.map((o) => el("option", { value: o, text: o }))]);
+            sel.value = e[key] || "";
+            return sel;
+          })()
+        : note("Reading the templates from After Effects…"),
+      gap(2)
+    ]);
+
+    const name = el("input", { class: "in v f", type: "text", value: e.name, placeholder: "Name",
+      "aria-label": "Preset name", oninput: (ev) => { e.name = ev.target.value; } });
+
+    return el("div", {}, [
+      el("button", { class: "back", type: "button",
+        onclick: () => { state.screen = "presets"; App.repaint(); } }, ["‹ Presets"]),
+      heading(e.was ? "Edit preset" : "New preset", "The settings used when exporting."),
+      gap(2),
+      e.error ? problem(e.error) : null,
+      e.error ? gap(2) : null,
+      label("Name"), gap(), name, gap(2),
+      pick("Render settings", "render", t && t.render),
+      pick("Output module", "output", t && t.output),
+      note("Export adds each comp to the Render Queue with these settings, then sends the queue to Media Encoder."),
+      e.was ? gap(3) : null,
+      e.was ? button("Delete this preset", { small: true, kind: "gh", onclick: () => removePreset(e.was) }) : null
+    ]);
+  }
+
+  async function savePreset() {
+    const e = state.editing;
+    const answer = await Bridge.call("savePreset", { name: e.name, render: e.render, output: e.output, was: e.was });
+    if (!answer.ok) { e.error = answer.error; App.repaint(); return; }
+    state.screen = "presets";
+    await reload();
+  }
+
+  async function removePreset(name) {
+    const answer = await Bridge.call("deletePreset", { name });
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    state.screen = "presets";
+    await reload();
+  }
+
+  /* ---------- sending ---------- */
+
+  async function send() {
+    const chosen = allComps().filter((r) => state.ticked.has(r.comp));
+    state.busy = true;
+    App.repaint();
+    const answer = await Bridge.call("sendToMediaEncoder", { comps: chosen });
+    state.busy = false;
+
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    state.error = null;
+    state.sent = answer.data;
+    state.screen = "sent";
+    App.repaint();
+  }
+
+  function sent() {
+    const s = state.sent;
+    return el("div", {}, [
+      heading("Sent", `${s.queued} comp${s.queued === 1 ? "" : "s"} added to the Media Encoder queue.`),
+      gap(3),
+      el("div", { class: "r" }, [
+        el("span", { class: "sq ok" }),
+        el("span", { class: "label", text: "Presets" }),
+        el("span", { class: "m", text: s.presets.join(", ") || "—" })
+      ]),
+      el("div", { class: "r" }, [
+        el("span", { class: "sq ok" }),
+        el("span", { class: "label", text: "Folder structure" }),
+        el("span", { class: "m", text: s.matchFolders ? "Same as project" : "All in one folder" })
+      ]),
+      el("div", { class: "r last" }, [
+        el("span", { class: "sq ok" }),
+        el("span", { class: "label", text: "Save to" }),
+        el("span", { class: "m", text: s.saveTo })
+      ]),
+      s.problems && s.problems.length ? gap(2) : null,
+      s.problems && s.problems.length
+        ? el("div", { class: "msg bad" }, [
+            el("b", { text: `${s.problems.length} did not go. ` }), s.problems.slice(0, 3).join("; ")
+          ])
+        : null,
+      gap(2),
+      note("Media Encoder renders in the background. After Effects is free to use."),
+      s.existingLeftAlone
+        ? note(`${s.existingLeftAlone} item${s.existingLeftAlone === 1 ? "" : "s"} already in the Render Queue were left as they were.`)
+        : null
+    ]);
+  }
+
+  /* ---------- footer ---------- */
+
+  function footer() {
+    if (!state.data) return { status: null, actions: [] };
+
+    if (state.screen === "sent") {
+      return {
+        status: { state: "ok", text: `${state.sent.queued} comps queued` },
+        actions: [
+          button("Open Media Encoder", { onclick: () => Bridge.call("openMediaEncoder") }),
+          button("Export again", { kind: "pri", onclick: () => { state.screen = "choose"; App.repaint(); } })
+        ]
+      };
+    }
+    if (state.screen === "presets") {
+      return { status: null, actions: [button("Done", { kind: "pri", onclick: () => { state.screen = "choose"; App.repaint(); } })] };
+    }
+    if (state.screen === "preset") {
+      return {
+        status: null,
+        actions: [
+          button("Cancel", { onclick: () => { state.screen = "presets"; App.repaint(); } }),
+          button("Save preset", { kind: "pri", onclick: savePreset })
+        ]
+      };
+    }
+
+    const n = state.ticked.size;
+    const ready = n > 0 && state.data.presets.length > 0 && state.data.saveTo;
+    return {
+      status: { state: n ? "ok" : "todo", text: n ? `${n} comp${n === 1 ? "" : "s"}` : "Nothing ticked" },
+      actions: [button(state.busy ? "Sending…" : "Send to Media Encoder", {
+        kind: "pri", disabled: !ready || state.busy, onclick: send
+      })]
+    };
+  }
+
+  return { load, render, footer, onEnter, title: "Export" };
+})();

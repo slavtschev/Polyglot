@@ -93,7 +93,7 @@ const Connect = (() => {
       append(body,
         heading("Connect layers", "Choose a variable, select its layer in After Effects, then connect it."),
         gap(2),
-        state.error ? problem(state.error) : note("Reading the project…"));
+        state.error ? problem(state.error, "Polyglot could not read the project.") : note("Reading the project…"));
       return;
     }
     if (state.byName) { body.appendChild(byNameForm()); return; }

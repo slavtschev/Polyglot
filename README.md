@@ -135,6 +135,32 @@ Two things it does not do yet: footage enlarged above 120%, since files
 cannot be chosen; and the frames show each format's shape rather than a
 rendered still, which needs the preview work.
 
+## Export
+
+The tree with Master beside Localised, each row carrying the preset it
+will use; a preset shown in lime is a choice made for that one comp
+rather than inherited from its folder. Presets are made once — a name
+and two Render Queue templates — and assigned to folders. A save-to
+folder, and "match the project's folders", which mirrors the Output
+folder's shape under each market.
+
+"N items not reviewed" is a warning and never a block, as the brief
+says: Send stays enabled and the warning links to Check.
+
+Sending is where Spike 2 earns its keep, because both of its findings
+fail silently:
+
+- `queueInAME` sends **every** item whose render flag is on, so anything
+  already in the queue has its flag cleared first and **restored
+  afterwards**, in a finally path. The Sent screen says how many were
+  left alone.
+- An item with templates but **no output file** sits at `NEEDS_OUTPUT`
+  and the send does nothing at all, without even launching Media
+  Encoder. So every item gets a file, under the mirrored folders.
+
+If no item reaches `QUEUED`, nothing is sent and it says so rather than
+reporting a success that did not happen.
+
 ## Looking at the panel without After Effects
 
 `js/host-detect.js` notices there is no host and `js/sample.js` serves the

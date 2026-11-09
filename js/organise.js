@@ -64,7 +64,7 @@ const Organise = (() => {
       heading("Organise the project",
               "A tidy project makes the next steps easier. Organise it before you continue."),
       state.error ? gap(2) : null,
-      state.error ? problem(state.error) : null,
+      state.error ? problem(state.error, "Polyglot could not read the project.") : null,
       gap(2),
       state.checks ? checksSection() : null,
       hr(),

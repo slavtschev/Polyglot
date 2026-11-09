@@ -61,7 +61,13 @@ var PGStore = (function () {
             content: {},
             /* what a person has looked at and accepted, keyed to the
                content it was accepted against */
-            accepted: {}
+            accepted: {},
+            /* export: the presets, what uses them, and where it goes */
+            presets: [],
+            folderPresets: {},
+            compPresets: {},
+            saveTo: "",
+            matchFolders: true
         };
     }
 

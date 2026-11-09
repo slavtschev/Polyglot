@@ -17,7 +17,7 @@ const App = (() => {
     { id: "setup",   n: "01", label: "Setup",   view: null },
     { id: "content", n: "02", label: "Content", view: Content },
     { id: "check",   n: "03", label: "Check",   view: Check },
-    { id: "export",  n: "04", label: "Export",  view: null }
+    { id: "export",  n: "04", label: "Export",  view: Export }
   ];
 
   const STEPS = [

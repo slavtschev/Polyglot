@@ -151,6 +151,7 @@ var PGHost = (function () {
 #include "localise.jsx"
 #include "content.jsx"
 #include "check.jsx"
+#include "export.jsx"
 
 /* What the panel calls. */
 function pgCall(name, argsJson) {
