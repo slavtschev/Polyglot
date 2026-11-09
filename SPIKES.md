@@ -273,3 +273,68 @@ store under `designed`, keyed `"<comp>\u0000<layer>"`, the first time
 Polyglot touches that layer, and `removeLocalised` drops the entries for
 comps it deletes. Verified in After Effects: long string -> 77.7pt,
 short string -> back to 255pt, long string again -> 77.7pt.
+
+## ExtendScript gives every object operator methods, and they are truthy
+
+The panel sat on "no project" while After Effects plainly had one open.
+`projectInfo` was returning *"Polyglot could not package its answer."* -
+`JSON.stringify` was throwing.
+
+The trigger turned out to be a hyphen. `JSON.stringify({v: "a-b"})`
+failed; `{v: "test.aep"}` was fine. In `json2.jsx`, `quote()` tested its
+escape table with truthiness:
+
+```javascript
+if (ESC[c]) { out += ESC[c]; }
+```
+
+ExtendScript supports operator overloading, and it implements it by
+putting methods named after the operators on `Object.prototype`. So
+every object, including a plain literal, answers to `"-"`, `"+"`, `"*"`
+and `"/"` with a native function - which is truthy. Measured in After
+Effects:
+
+```
+typeof ({})["-"]   ->  function
+truthy on {}       ->  [-+*/]
+```
+
+Four ordinary characters therefore took the escape branch. Every file
+path contains `/`, so *every* project made the panel fail, and a project
+named with a hyphen failed twice over.
+
+The fix is `Object.prototype.hasOwnProperty.call(ESC, c)`.
+
+**Never test an object-as-map with truthiness in ExtendScript. Use
+hasOwnProperty.** Only single-character keys collide, so maps keyed by
+names are safe; maps keyed by one character are not.
+
+`tools/test-json.mjs` guards this. Node has no such methods, so the test
+puts them on the sandbox realm's `Object.prototype` first - they have to
+go on the realm the literal is created in, or the test proves nothing.
+
+## The ExtendScript engine is persistent, and json2 only installs once
+
+After fixing the above, the bug appeared to survive the fix. It had not:
+`json2.jsx` installs itself only when `JSON.stringify` is missing, and
+the broken one from an earlier run was still resident in the engine,
+which lives as long as After Effects does.
+
+To load changed host code without restarting After Effects:
+
+```javascript
+JSON = undefined; PGHost = undefined;
+$.evalFile(new File("/path/to/host/host.jsx"));
+```
+
+Worth remembering before concluding that a fix did not work.
+
+## The panel can be inspected while it runs inside After Effects
+
+With `PlayerDebugMode` set, CEP exposes a remote debugger on the port in
+`.debug` (8099 here). `http://127.0.0.1:8099/json` lists the page, and a
+WebSocket to it speaks the usual DevTools protocol: `Runtime.evaluate`
+to call `Bridge.call(...)` or click a control, `Page.captureScreenshot`
+to see the panel, `Emulation.setDeviceMetricsOverride` to check it at the
+460px docked width. This is how the "no project" bug was traced from the
+panel through the bridge to the host without touching the UI by hand.

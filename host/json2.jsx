@@ -33,7 +33,13 @@ if (typeof JSON.stringify !== "function") {
             var i, c, code;
             for (i = 0; i < s.length; i++) {
                 c = s.charAt(i);
-                if (ESC[c]) {
+                /* hasOwnProperty, never truthiness: ExtendScript gives
+                   every object inherited operator-overloading methods
+                   named "-", "+", "*" and "/", so ESC["-"] is a native
+                   function and a plain truthiness test escapes four
+                   ordinary characters. Every file path contains "/", so
+                   this made projectInfo fail on any real project. */
+                if (Object.prototype.hasOwnProperty.call(ESC, c)) {
                     out += ESC[c];
                 } else {
                     code = s.charCodeAt(i);
