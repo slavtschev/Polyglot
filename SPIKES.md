@@ -373,9 +373,13 @@ With the preset bug fixed, `sendToMediaEncoder` was run against
   created by "match the project's folders";
 - `problems` was empty and `existingLeftAlone` 0.
 
-`queueInAME(false)` returned without error. What is *not* verified is
-that Media Encoder's own queue received it: AME keeps its queue in
-memory and only flushes `batch.xml` later, and this machine has not
-granted Screen Recording, so its window cannot be read. Media Encoder
-was already running - six days - so its being up proves nothing either
-way. Confirming that last hop needs a person to glance at AME.
+`queueInAME(false)` returned without error, and the comp was confirmed
+present in Media Encoder's queue. The whole chain works: panel ->
+bridge -> host -> After Effects render queue -> Media Encoder.
+
+Confirming that last hop took a person looking at AME. Nothing on disk
+shows it: AME keeps its queue in memory and only flushes `batch.xml`
+later, and Screen Recording is not granted on this machine, so its
+window cannot be read from here. Note also that Media Encoder being
+*running* proves nothing - it had been up for six days before the send,
+so launching is not a signal that the handoff happened.
