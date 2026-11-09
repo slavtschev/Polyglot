@@ -229,3 +229,47 @@ do not need the host are already settled by `node tools/test-fit.mjs`:
 Spikes 4 and 5 are what turn that into an answer about After Effects: they
 apply those numbers to real layers and read back what the host actually
 did.
+
+## Leading is absolute, and it does not follow the font size
+
+Found while verifying the Content tab against the test project, not by a
+spike - which is the point of writing it down.
+
+Fitting shrank `fontSize` from 255pt to 77.7pt and reported that the text
+fitted. It did not. Only the first of three lines rendered; the rest was
+clipped away.
+
+`TextDocument.leading` is a value in pixels, not a ratio. Setting a
+smaller `fontSize` leaves it exactly where it was, so a block designed at
+255pt keeps 255px between its lines however small the type gets. In a
+238px box that leaves room for one line.
+
+Two things made it hard to see:
+
+- `sourceRectAtTime` reports only the *visible* part of paragraph text,
+  so the overflow does not appear in any measurement. This is the same
+  trap as Spike 4, now sprung on the computed path: the layer measured
+  1134x73 inside a 1190x238 box and looked comfortable.
+- The arithmetic was right. `textToFitComputed` was handed
+  `leadingPerPoint` and assumed the leading would scale with the type.
+  Nothing scaled it.
+
+The fix is in `writeOne`: scale `leading` by the same ratio as the font
+size whenever `autoLeading` is off. A render is the only honest check -
+the number the panel reports and the pixels After Effects draws were in
+disagreement, and only one of them is the product.
+
+**Check a fit by rendering a frame, never by measuring the layer.**
+
+## Fit from the designed size, not the current one
+
+`writeOne` took its starting size from the layer, which is the size the
+*last* write left behind. Writing twice fitted the second string against
+the first string's shrink, so text could only ever get smaller and a
+short string could never come back to full size.
+
+The size and leading a layer was designed at are now remembered in the
+store under `designed`, keyed `"<comp>\u0000<layer>"`, the first time
+Polyglot touches that layer, and `removeLocalised` drops the entries for
+comps it deletes. Verified in After Effects: long string -> 77.7pt,
+short string -> back to 255pt, long string again -> 77.7pt.

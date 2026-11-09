@@ -252,6 +252,16 @@
                     d.content[market][name] = {};
                 }
                 d.content[market][name].fit = applied.fit;
+
+                if (!d.designed) {
+                    d.designed = {};
+                }
+                var k;
+                for (k in applied.learned) {
+                    if (applied.learned.hasOwnProperty(k)) {
+                        d.designed[k] = applied.learned[k];
+                    }
+                }
             });
 
             return PGHost.ok({
@@ -285,6 +295,12 @@
         var fit = {};
         var i, j, layers, layer;
 
+        /* What each marked layer was designed at, remembered the first
+           time Polyglot touches it so that every later write fits from
+           the design rather than from the last shrink. */
+        var designed = data.designed || {};
+        var learned = {};
+
         /* One measurement for the whole write. The width of a string at a
            given size depends on the font and the characters, not on which
            comp the layer sits in, so measuring per layer would make five
@@ -306,8 +322,21 @@
                     measuredFor = text;
                     PGHost.trace("  measured: " + (measured ? measured.widthPerPoint + " per point" : "failed"));
                 }
+                var key = comps[i].name + "\u0000" + layer.name;
+                var base = designed[key];
+                if (!base) {
+                    var asDesigned = layer.property("Source Text").value;
+                    base = {
+                        size: asDesigned.fontSize,
+                        leading: asDesigned.leading,
+                        autoLeading: asDesigned.autoLeading
+                    };
+                    designed[key] = base;
+                    learned[key] = base;
+                }
+
                 PGHost.trace("  writeOne " + comps[i].name + " / " + layer.name);
-                var result = writeOne(layer, text, font, autoScale, measured);
+                var result = writeOne(layer, text, font, autoScale, measured, base);
                 PGHost.trace("  wrote: " + (result ? result.percent : "nothing"));
                 if (result) {
                     fit[comps[i].name] = PGRound(result.percent);
@@ -321,7 +350,14 @@
                 }
             }
         }
-        return { layers: touched, scaled: scaled, fit: fit };
+        return { layers: touched, scaled: scaled, fit: fit, learned: learned };
+    }
+
+    /* A layer with its own leading, rather than After Effects' automatic
+       1.2x which already follows the font size. */
+    function hasOwnLeading(base) {
+        return !!base && base.autoLeading === false &&
+            isFinite(base.leading) && base.leading > 0;
     }
 
     function resolvePostScript(family) {
@@ -335,10 +371,16 @@
         return null;
     }
 
-    function writeOne(layer, text, font, autoScale, measured) {
+    function writeOne(layer, text, font, autoScale, measured, base) {
         var prop = layer.property("Source Text");
         var doc = prop.value;
-        var startSize = doc.fontSize;
+        /* The size this layer was designed at, not the size it happens to
+           be now: fitting shrinks the type, and fitting again from the
+           shrunken size would ratchet the text down a little further on
+           every write and never let a shorter string come back up. */
+        var startSize = (base && isFinite(base.size) && base.size > 0)
+            ? base.size
+            : doc.fontSize;
 
         doc.text = text;
         prop.setValue(doc);
@@ -369,19 +411,49 @@
         }
 
         var doc3 = prop.value;
+
+        /* The leading belongs to the layer, while one measurement is
+           shared by every layer this write touches, so it is put back
+           here rather than in the probe. */
+        var usable = measured;
+        if (hasOwnLeading(base) && startSize > 0) {
+            usable = {
+                widthPerPoint: measured.widthPerPoint,
+                lineHeightPerPoint: measured.lineHeightPerPoint,
+                leadingPerPoint: base.leading / startSize,
+                characters: measured.characters
+            };
+        }
+
         PGHost.trace("    fitting " + startSize + "pt into " + box[0] + "x" + box[1]);
-        var result = PGFit.textToFitComputed(startSize, { w: box[0], h: box[1] }, measured, {
+        var result = PGFit.textToFitComputed(startSize, { w: box[0], h: box[1] }, usable, {
             text: text,
             minPercent: MIN_PERCENT,
             margin: MARGIN
         });
 
         PGHost.trace("    fitted to " + result.fontSize);
-        if (result.scaled) {
-            doc3.fontSize = result.fontSize;
-            prop.setValue(doc3);
-            PGHost.trace("    applied");
+
+        /* Written even when nothing was scaled: the layer may be carrying
+           a shrink from an earlier, longer string, and a string that fits
+           at full size has to put the design back. */
+        var ratio = result.fontSize / startSize;
+        doc3.fontSize = result.fontSize;
+
+        /* Leading is absolute pixels in After Effects, not a ratio.
+           Setting a smaller fontSize leaves the lines exactly as far
+           apart as they were, so a block designed at 255pt keeps 255px
+           between its lines however small the type gets: in a 238px box
+           every line but the first is clipped away, and sourceRectAtTime
+           reports only the visible line, so the overflow does not even
+           show up in a measurement. The fit model assumes the leading
+           shrinks with the type, so make that true. */
+        if (hasOwnLeading(base)) {
+            doc3.leading = base.leading * ratio;
+            PGHost.trace("    leading " + doc3.leading);
         }
+        prop.setValue(doc3);
+        PGHost.trace("    applied");
         return result;
     }
 

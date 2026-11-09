@@ -59,6 +59,11 @@ var PGStore = (function () {
             /* fit settings per variable: {forAll, perLayer} */
             settings: {},
             content: {},
+            /* the size and leading a marked layer was designed at, keyed
+               "<comp>\u0000<layer>". Fitting shrinks the type, so without
+               this the next write would fit against the shrunken size and
+               the text could only ever get smaller. */
+            designed: {},
             /* what a person has looked at and accepted, keyed to the
                content it was accepted against */
             accepted: {},

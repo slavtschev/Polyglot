@@ -384,11 +384,36 @@
                     }
                 }
                 d.markets = kept;
+
+                /* The designed sizes belonged to comps that no longer
+                   exist. Leaving them would hand a stale size to the next
+                   localise, which rebuilds those comps from the source. */
+                var key, comp;
+                if (!d.designed) {
+                    d.designed = {};
+                }
+                for (key in d.designed) {
+                    if (!d.designed.hasOwnProperty(key)) {
+                        continue;
+                    }
+                    comp = key.split("\u0000")[0];
+                    for (k = 0; k < markets.length; k++) {
+                        if (endsWith(comp, "_" + markets[k])) {
+                            delete d.designed[key];
+                            break;
+                        }
+                    }
+                }
             });
 
             return PGHost.ok({ removed: removed, markets: markets });
         });
     });
+
+    function endsWith(text, tail) {
+        return String(text).length >= String(tail).length &&
+            String(text).substring(String(text).length - String(tail).length) === String(tail);
+    }
 
     function folderAt(path) {
         var parts = String(path).split("/");
