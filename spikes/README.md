@@ -54,6 +54,30 @@ where the maths said.
 no `let`/`const`, no arrow functions, no template literals, no trailing
 commas.
 
+## Never run against whatever happens to be open
+
+After Effects reopens the last project on launch. Twice in development
+that was a client project, and a setup script written for the test
+project ran against it — writing Polyglot settings into its XMP. Nothing
+was saved and it was cleaned out, but the near miss is the point.
+
+`spikes/run-headless.jsx` refuses any project but `polyglot-test.aep`.
+**Anything else driven at the host should open with the same check**,
+including a throwaway script written to answer one question — those are
+exactly the ones that get fired without thinking:
+
+```javascript
+var path = (app.project && app.project.file) ? app.project.file.fsName : "";
+if (path.indexOf("polyglot-test.aep") === -1) {
+    // say so in the log and return; touch nothing
+}
+```
+
+Checking the project is *saved* is not enough. Writing to the XMP of an
+unsaved-but-open client project still modifies it in memory, and the
+person then has to decide what to do about a dirty project they did not
+dirty.
+
 ## If a spike fails
 
 `SPIKES.md`: stop, write what failed and why, and send it to the designer.
