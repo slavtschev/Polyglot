@@ -58,6 +58,27 @@ After Effects 24.0.
 | 8 | 2026 (26.0x67) | **PASS** | 1,137 styles across 371 families via `app.fonts.allFonts` — which is **nested**: families, each holding its styles (`allFonts[0][0].postScriptName`). Reading `allFonts[i].postScriptName` gives `undefined` with no error. A font applies and reads back. A missing font **is** detectable, two ways: a family the project never referenced returns **no match at all**, and one it has referenced returns a match with **`isSubstitute: true`**. Checking only `isSubstitute` misses the common case. Applying a missing name is otherwise accepted silently, with a `fontLocation` pointing at a real CoreSync file — so never trust the name or the location. |
 | 9 | 2026 (26.0x67) | **PASS** | All 5 marks survived save, close and reopen: `◆ name` in the layer comment came through with the ◆ intact, label colours held, and the variable name parses back out of every comment. Marks need no second file. |
 
+### A note on loops inside After Effects
+
+Two bugs in the fitting code wedged After Effects so completely that it
+stopped answering scripts at all, and both looked from outside like a
+busy or crashed host rather than a bug:
+
+- `var final` — a future-reserved word in ES3. ExtendScript refuses the
+  whole file, so every script that included `host.jsx` silently did
+  nothing. `tools/check-es3.mjs` now catches reserved words.
+- a word-breaking loop that subtracted a box width at a time, so its cost
+  was the ratio between them. A narrow box or a wide character ran for
+  billions of iterations: measured at 7.5 billion steps for a character
+  width of 108 into a box 0.000001 wide. Counted with division now, and
+  `tools/test-wrap.mjs` asserts the arithmetic is bounded for extreme and
+  nonsensical inputs, not merely plausible ones.
+
+The lesson for anything else that runs in the host: a loop that is merely
+slow in a browser is fatal here, because the script engine is the only
+way in. Once it is wedged, nothing can be read back out — not even to
+find out what went wrong.
+
 ### Spike 4a — paragraph text cannot be measured, so it cannot be fitted
 
 Found while building Content, and it overturns Spike 4.

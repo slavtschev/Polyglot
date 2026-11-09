@@ -287,9 +287,11 @@ var PGFit = (function () {
         var words = String(text).split(/\s+/);
         var lines = 1;
         var used = 0;
-        var i, w, space;
+        var i, w, space, over;
 
-        if (boxWidth <= 0 || charWidth <= 0) {
+        /* Anything not a sane positive number means there is nothing to
+           wrap against, and guessing would be worse than saying one line. */
+        if (!isFinite(boxWidth) || !isFinite(charWidth) || boxWidth <= 0 || charWidth <= 0) {
             return { lines: 1, longestWord: 0 };
         }
 
@@ -312,10 +314,18 @@ var PGFit = (function () {
                 lines++;
                 used = w;
             }
-            /* a word longer than the box is broken by After Effects */
-            while (used > boxWidth) {
-                lines++;
-                used -= boxWidth;
+            /* A word longer than the box is broken by After Effects.
+
+               Counted, not stepped: subtracting a box width at a time
+               costs one iteration per line, so a narrow box or a wide
+               character runs for billions of iterations and wedges the
+               host - After Effects stops answering entirely, which looks
+               exactly like a crash. Measured: charWidth 108 into a box
+               0.000001 wide took 7.5 billion steps. */
+            if (used > boxWidth) {
+                over = Math.floor(used / boxWidth);
+                lines += over;
+                used -= over * boxWidth;
             }
         }
         return { lines: lines, longestWord: longestWord };

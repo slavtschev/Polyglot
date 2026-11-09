@@ -152,5 +152,41 @@ console.log("The margin errs small, never large");
   ok("a bigger margin gives a smaller size", safe.fontSize < tight.fontSize, { safe: safe.fontSize, tight: tight.fontSize });
 }
 
+/* The fit arithmetic runs inside After Effects, where a long loop does
+   not slow things down - it wedges the host, which stops answering
+   scripts entirely and is indistinguishable from a crash. So the work has
+   to be bounded for any input, not just plausible ones. */
+console.log("Bounded for every input, however daft");
+{
+  const text = "Bis zu fuenfzig Prozent Rabatt auf absolut alles im Geschaeft und online, nur heute";
+  const nasty = [
+    ["tiny box", 108, 1e-6], ["huge charWidth", 1e9, 0.5], ["both extreme", 1e9, 1e-9],
+    ["infinite width", Infinity, 100], ["NaN width", NaN, 100],
+    ["negative box", 108, -5], ["zero box", 108, 0], ["zero width", 0, 1142]
+  ];
+  for (const [label, cw, bw] of nasty) {
+    const t0 = Date.now();
+    F.wrapLines(text, cw, bw);
+    const ms = Date.now() - t0;
+    ok(`wrapLines returns at once: ${label} (${ms}ms)`, ms < 50, ms);
+  }
+
+  const sizes = [255, 1, 0, 1e6];
+  const measures = [
+    { widthPerPoint: 1e9, lineHeightPerPoint: 1e-9, leadingPerPoint: 1.2, characters: 83 },
+    { widthPerPoint: 1e-9, lineHeightPerPoint: 1e9, leadingPerPoint: 1.2, characters: 83 },
+    { widthPerPoint: 35.46, lineHeightPerPoint: 0.94, leadingPerPoint: 1.2, characters: 1 }
+  ];
+  const boxes = [{ w: 1e-6, h: 1e-6 }, { w: 1190, h: 0 }, { w: 0, h: 238 }, { w: 1190, h: 238 }];
+  let slowest = 0;
+  for (const m of measures) for (const b of boxes) for (const s of sizes) {
+    const t0 = Date.now();
+    F.textToFitComputed(s, b, m, { text });
+    slowest = Math.max(slowest, Date.now() - t0);
+  }
+  ok(`textToFitComputed is bounded across ${measures.length * boxes.length * sizes.length} extreme inputs (slowest ${slowest}ms)`,
+    slowest < 100, slowest);
+}
+
 console.log(fails === 0 ? "\ncomputed fit: all assertions passed" : `\ncomputed fit: ${fails} assertion(s) failed`);
 process.exit(fails === 0 ? 0 : 1);
