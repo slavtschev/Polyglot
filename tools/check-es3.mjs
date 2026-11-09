@@ -78,6 +78,20 @@ const RULES = [
   { name: "spread/rest", re: /\.\.\./g, why: "ES3 has no spread" },
 ];
 
+/* ES3 reserved and future-reserved words. ExtendScript refuses a whole
+   file that uses one as a name - "Illegal use of reserved word" - and the
+   message names the line but not the word, and the failure surfaces as a
+   script that simply never runs. `var final = ...` cost an afternoon. */
+const RESERVED = [
+  "abstract", "boolean", "byte", "char", "class", "const", "debugger",
+  "double", "enum", "export", "extends", "final", "float", "goto",
+  "implements", "import", "int", "interface", "long", "native", "package",
+  "private", "protected", "public", "short", "static", "super",
+  "synchronized", "throws", "transient", "volatile"
+];
+const RESERVED_RE = new RegExp(
+  "(^|[^.\\w$])(?:var\\s+|function\\s+)?(" + RESERVED.join("|") + ")\\s*(?=[=;,)(]|$)", "gm");
+
 let problems = 0;
 let checked = 0;
 
@@ -102,6 +116,18 @@ for (const file of targets) {
 
   // 2. Banned ES5+ forms, in code only.
   const code = stripNonCode(parseable);
+
+  // 2a. A reserved word used as a name.
+  RESERVED_RE.lastIndex = 0;
+  let r;
+  while ((r = RESERVED_RE.exec(code))) {
+    const lead = r[0].match(/^\s*/)[0].length;
+    const line = code.slice(0, r.index + lead).split("\n").length;
+    console.log(`${rel}:${line}: reserved word "${r[2]}" used as a name - ` +
+      `ExtendScript refuses the whole file, and the script then never runs`);
+    problems++;
+  }
+
   for (const rule of RULES) {
     rule.re.lastIndex = 0;
     let m;

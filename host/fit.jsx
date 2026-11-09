@@ -397,12 +397,14 @@ var PGFit = (function () {
             }
         }
 
-        var final = fitsAt(lo);
+        /* not "final": a reserved word in ES3, and ExtendScript refuses
+           the whole file for it without saying which word */
+        var settled = fitsAt(lo);
         return {
             fontSize: lo,
             percent: (lo / originalFontSize) * 100,
             scaled: true,
-            lines: final.lines,
+            lines: settled.lines,
             hitFloor: false,
             computed: true
         };
