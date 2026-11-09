@@ -268,7 +268,9 @@
     /* Put the text on every marked layer in this market's comps: the
        text itself, the market's font, and the scale that makes it fit. */
     function applyText(market, name, text, data) {
+        PGHost.trace("applyText " + market + "/" + name);
         var comps = marketComps(market);
+        PGHost.trace("  comps: " + comps.length);
         /* The PostScript name, not the family. Older stores kept only the
            family, so fall back to resolving it here. */
         var font = (data.marketFontsPS && data.marketFontsPS[market]) || data.defaultFontPS || null;
@@ -299,10 +301,14 @@
                 }
                 touched++;
                 if (autoScale && text && measuredFor !== text) {
+                    PGHost.trace("  measuring");
                     measured = measurePointText(layer, text, font);
                     measuredFor = text;
+                    PGHost.trace("  measured: " + (measured ? measured.widthPerPoint + " per point" : "failed"));
                 }
+                PGHost.trace("  writeOne " + comps[i].name + " / " + layer.name);
                 var result = writeOne(layer, text, font, autoScale, measured);
+                PGHost.trace("  wrote: " + (result ? result.percent : "nothing"));
                 if (result) {
                     fit[comps[i].name] = PGRound(result.percent);
                     if (result.percent < 100) {
@@ -363,15 +369,18 @@
         }
 
         var doc3 = prop.value;
+        PGHost.trace("    fitting " + startSize + "pt into " + box[0] + "x" + box[1]);
         var result = PGFit.textToFitComputed(startSize, { w: box[0], h: box[1] }, measured, {
             text: text,
             minPercent: MIN_PERCENT,
             margin: MARGIN
         });
 
+        PGHost.trace("    fitted to " + result.fontSize);
         if (result.scaled) {
             doc3.fontSize = result.fontSize;
             prop.setValue(doc3);
+            PGHost.trace("    applied");
         }
         return result;
     }

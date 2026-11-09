@@ -85,6 +85,29 @@ var PGHost = (function () {
         }
     }
 
+    /* A breadcrumb trail for when the host stops answering.
+
+       A hung script takes the whole script engine with it, so nothing can
+       be read back afterwards - not the error, not how far it got. This
+       writes a line at a time, flushed, when $.global.PG_TRACE names a
+       file. Off unless something sets it, and costs nothing when off. */
+    function trace(message) {
+        if (!$.global.PG_TRACE) {
+            return;
+        }
+        try {
+            var f = new File($.global.PG_TRACE);
+            f.encoding = "UTF-8";
+            f.lineFeed = "Unix";
+            if (f.open("a")) {
+                f.write(new Date().getTime() + "  " + message + "\n");
+                f.close();
+            }
+        } catch (e) {
+            /* tracing must never be the thing that breaks a run */
+        }
+    }
+
     /* One user action, one undo group, closed in a finally path. */
     function undoGroup(name, fn) {
         app.beginUndoGroup(name);
@@ -135,6 +158,7 @@ var PGHost = (function () {
 
     return {
         call: call,
+        trace: trace,
         ok: ok,
         fail: fail,
         register: register,
