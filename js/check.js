@@ -1,0 +1,340 @@
+/*
+    check.js  -  the Check tab.
+
+    "Only exceptions" is the whole design. This lists what needs a person
+    and nothing else, with the quiet checks - fonts, files, comp names -
+    underneath, lifted above only when one of them has failed.
+
+    Board D-10 draws list and review side by side in a 1472px panel;
+    D-11 draws them as two screens in 460px, which is what a docked panel
+    is. These are the two screens.
+
+    The actions depend on the issue, as the board says: scaled text offers
+    Accept, Edit text, Change settings and Open comp; a missing file
+    leads with Add file.
+*/
+
+const Check = (() => {
+
+  const { el, label, button, note, heading, hr, gap, problem, clear, svg, append } = UI;
+
+  let state = {
+    data: null,
+    error: null,
+    item: null,      /* the key of the item being reviewed */
+    group: "issue",  /* issue | market */
+    busy: false
+  };
+
+  async function load() {
+    const answer = await Bridge.call("checkItems");
+    state.error = answer.ok ? null : answer.error;
+    state.data = answer.ok ? answer.data : null;
+  }
+
+  async function reload() {
+    await load();
+    App.repaint();
+  }
+
+  function onEnter() {
+    state.item = null;
+  }
+
+  /* what the shell puts on the tab */
+  function flagCount() {
+    if (!state.data) return 0;
+    return state.data.items.filter((i) => !i.accepted).length;
+  }
+
+  function render(body) {
+    clear(body);
+    if (!state.data) {
+      append(body, heading("Check", ""), gap(2),
+        state.error ? problem(state.error) : note("Reading the project…"));
+      return;
+    }
+    body.appendChild(state.item ? review() : list());
+  }
+
+  /* ---------- the list ---------- */
+
+  function list() {
+    const open = state.data.items.filter((i) => !i.accepted);
+    const failed = state.data.passed.filter((p) => !p.passed);
+    const ordered = state.group === "market" ? byMarket(state.data.items) : state.data.items;
+
+    return el("div", {}, [
+      heading(
+        open.length ? `${open.length} item${open.length === 1 ? "" : "s"} to review` : "Nothing to review",
+        open.length
+          ? "Missing content, text scaled too small or outside the frame, footage enlarged too much."
+          : "Every market is filled in and nothing was scaled too far."),
+      gap(2),
+
+      /* a failed quiet check is lifted above the list */
+      ...failed.map((p) => el("div", { class: "msg bad", style: "margin-bottom:10px" }, [
+        el("b", { text: `${p.name}: ` }), p.says
+      ])),
+
+      state.data.items.length
+        ? el("div", { class: "sg", style: "margin-bottom:8px" }, [
+            el("button", { class: state.group === "issue" ? "on" : "", type: "button", text: "By issue",
+              onclick: () => { state.group = "issue"; App.repaint(); } }),
+            el("button", { class: state.group === "market" ? "on" : "", type: "button", text: "By market",
+              onclick: () => { state.group = "market"; App.repaint(); } })
+          ])
+        : null,
+
+      state.data.items.length
+        ? el("div", {}, ordered.map(itemRow))
+        : note("Nothing is missing and nothing was scaled too far."),
+
+      gap(3),
+      label("Passed"),
+      gap(),
+      ...state.data.passed.map((p) => el("div", { class: "r" }, [
+        el("span", { class: `sq ${p.passed ? "ok" : "warn"}` }),
+        el("span", { class: "label", text: p.name }),
+        el("span", { class: `m${p.passed ? "" : " c"}`, text: p.says })
+      ]))
+    ]);
+  }
+
+  function byMarket(items) {
+    return items.slice().sort((a, b) =>
+      a.market === b.market ? 0 : (a.market < b.market ? -1 : 1));
+  }
+
+  function itemRow(item) {
+    return el("button", {
+      class: `item${item.accepted ? " done" : ""}`,
+      type: "button",
+      onclick: () => { state.item = item.key; App.repaint(); }
+    }, [
+      el("span", { class: `sq ${item.accepted ? "ink" : "warn"}` }),
+      el("div", { class: "what" }, [
+        el("div", { class: "who" }, [
+          el("span", { class: "mn", text: item.market }),
+          el("span", { class: "dot", text: "·" }),
+          item.variable
+        ]),
+        el("div", { class: "says", text: item.accepted ? `${item.says} Accepted.` : item.says })
+      ]),
+      el("span", { class: "chev" }, [svg(8, 12, '<path d="M1.5 1.5L6 6l-4.5 4.5"/>', { stroke: true })])
+    ]);
+  }
+
+  /* ---------- reviewing one ---------- */
+
+  function current() {
+    return state.data.items.find((i) => i.key === state.item) || null;
+  }
+
+  function review() {
+    const item = current();
+    if (!item) { state.item = null; return list(); }
+
+    return el("div", {}, [
+      el("button", { class: "back", type: "button", onclick: () => { state.item = null; App.repaint(); } },
+        ["‹ Items"]),
+      label(`${item.market} · ${item.variable}`),
+      el("h2", { class: "t", style: "margin-top:10px;font-size:26px", text: headlineFor(item) }),
+      el("p", { class: "s", text: explainFor(item) }),
+      gap(3),
+      ...bodyFor(item),
+      gap(3),
+      el("div", { class: "actions-2" }, actionsFor(item)),
+      gap(2),
+      note(footnoteFor(item))
+    ]);
+  }
+
+  function headlineFor(item) {
+    if (item.issue === "scaled") return `Text scaled to ${Math.round(item.percent)}%`;
+    if (item.issue === "missing-file") return "No file added";
+    return "No text entered";
+  }
+
+  function explainFor(item) {
+    if (item.issue === "scaled") {
+      return `Text scaled below ${state.data.thresholds.text}% is flagged.`;
+    }
+    if (item.issue === "missing-file") {
+      return `The master file is used in ${item.market}.`;
+    }
+    return `The master text is used in ${item.market}.`;
+  }
+
+  function bodyFor(item) {
+    if (item.issue === "scaled") {
+      return [formatsFor(item), gap(2), compare(item)];
+    }
+    if (item.issue === "missing-file") {
+      return [el("div", { style: "display:flex;gap:16px" }, [
+        el("div", { style: "flex:1" }, [
+          label("Master"), gap(),
+          el("div", { class: "th", style: "width:100%;height:96px;border-radius:4px" })
+        ]),
+        el("div", { style: "flex:1" }, [
+          el("div", { class: "l", style: "color:var(--coral)", text: item.market }), gap(),
+          el("div", { class: "th no", style: "width:100%;height:96px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:var(--coral);font:500 22px/1 var(--font-mono);background:var(--coral-a)", text: "+" })
+        ])
+      ])];
+    }
+    return [compare(item)];
+  }
+
+  /* Each format with what the text came out at there. The one that
+     failed is outlined in coral. */
+  function formatsFor(item) {
+    const fit = item.fit || {};
+    const names = Object.keys(fit).sort();
+    if (!names.length) return note("No per-format figures recorded yet.");
+
+    return el("div", { class: "formats" }, names.map((comp) => {
+      const percent = fit[comp];
+      const bad = percent < state.data.thresholds.text;
+      const shape = shapeOf(comp);
+      return el("div", { class: `format${bad ? " bad" : ""}` }, [
+        el("div", { class: "frame", style: `width:${shape.w}px;height:${shape.h}px` }),
+        el("div", { class: "cap" }, [
+          el("b", { text: formatName(comp) }),
+          el("span", { class: "mn", text: `${Math.round(percent)}%` })
+        ])
+      ]);
+    }));
+  }
+
+  /* The format suffix tells us the shape, so the frames are drawn in
+     proportion without rendering anything. */
+  function shapeOf(comp) {
+    const name = formatName(comp);
+    const m = name.match(/^([\d.]+)[x:]([\d.]+)$/);
+    const h = 64;
+    if (!m) return { w: 64, h };
+    const ratio = parseFloat(m[1]) / parseFloat(m[2]);
+    return { w: Math.max(18, Math.round(h * ratio)), h };
+  }
+
+  /* A localised comp is <comp>_<FORMAT>_<MARKET>, so the format sits in
+     the middle; taking the last segment gives the market instead. */
+  function formatName(comp) {
+    const m = String(comp).match(/_([\d.]+x[\d.]+)(?:_|$)/);
+    return m ? m[1] : String(comp);
+  }
+
+  function compare(item) {
+    const master = state.data.masterText && state.data.masterText[item.variable];
+    return el("div", { class: "bx compare" }, [
+      label("Master"),
+      el("div", { class: "l", text: item.market }),
+      el("span", { class: "sf was", text: master || "—" }),
+      el("span", { class: "sf", text: item.text || "—" })
+    ]);
+  }
+
+  /* The board: the buttons depend on the issue. */
+  function actionsFor(item) {
+    const accept = button(item.accepted ? "Accepted" : "Accept", {
+      kind: item.accepted ? "" : "pri",
+      onclick: () => toggleAccept(item)
+    });
+    const openComp = button("Open comp", {
+      onclick: () => openComp_(item.worstComp || firstComp(item))
+    });
+
+    if (item.issue === "missing-file") {
+      return [
+        button("Add file", { kind: "pri", disabled: true }),
+        accept,
+        openComp
+      ];
+    }
+    if (item.issue === "scaled") {
+      return [
+        accept,
+        button("Edit text", { onclick: () => goEdit(item) }),
+        button("Change settings", { onclick: () => goSettings(item) }),
+        openComp
+      ];
+    }
+    return [
+      button("Edit text", { kind: "pri", onclick: () => goEdit(item) }),
+      accept,
+      openComp
+    ];
+  }
+
+  function footnoteFor(item) {
+    if (item.issue === "missing-file") {
+      return `Accept keeps the master file for ${item.market}. It comes back if the content changes. Choosing files is not built yet.`;
+    }
+    if (item.issue === "scaled") {
+      return "Accept hides the item until the text changes. Edit text opens the cell in Content. Change settings opens this variable in Connect. The percentage is worked out, not measured — see Spike 4a.";
+    }
+    return `Accept keeps the master text for ${item.market}. It comes back if the content changes.`;
+  }
+
+  function firstComp(item) {
+    const fit = item.fit || {};
+    const names = Object.keys(fit);
+    return names.length ? names[0] : null;
+  }
+
+  async function toggleAccept(item) {
+    const answer = await Bridge.call("acceptCheckItem", {
+      key: item.key, against: item.against || "", undo: item.accepted === true
+    });
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    await reload();
+  }
+
+  async function openComp_(comp) {
+    if (!comp) return;
+    const answer = await Bridge.call("openComp", { comp });
+    if (!answer.ok) { state.error = answer.error; App.repaint(); }
+  }
+
+  function goEdit(item) {
+    state.item = null;
+    App.goToTab("content");
+  }
+
+  function goSettings(item) {
+    state.item = null;
+    App.goToTab("setup");
+    App.goToStep("connect");
+  }
+
+  /* ---------- footer ---------- */
+
+  function footer() {
+    if (!state.data) return { status: null, actions: [] };
+
+    if (state.item) {
+      const items = state.data.items;
+      const at = items.findIndex((i) => i.key === state.item);
+      return {
+        status: { state: "ink", text: `${at + 1} of ${items.length}` },
+        actions: [
+          button("Previous", { small: true, disabled: at <= 0,
+            onclick: () => { state.item = items[at - 1].key; App.repaint(); } }),
+          button("Next item", { small: true, disabled: at >= items.length - 1,
+            onclick: () => { state.item = items[at + 1].key; App.repaint(); } })
+        ]
+      };
+    }
+
+    const total = state.data.items.length;
+    const accepted = state.data.counts.accepted;
+    return {
+      status: total
+        ? { state: accepted === total ? "ok" : "warn", text: `${accepted} of ${total} accepted` }
+        : { state: "ok", text: "Nothing to review" },
+      actions: [button("Next: Export", { kind: "pri", arrow: true, onclick: () => App.goToTab("export") })]
+    };
+  }
+
+  return { load, render, footer, onEnter, flagCount, title: "Check" };
+})();

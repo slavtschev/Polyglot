@@ -16,7 +16,7 @@ const App = (() => {
   const TABS = [
     { id: "setup",   n: "01", label: "Setup",   view: null },
     { id: "content", n: "02", label: "Content", view: Content },
-    { id: "check",   n: "03", label: "Check",   view: null },
+    { id: "check",   n: "03", label: "Check",   view: Check },
     { id: "export",  n: "04", label: "Export",  view: null }
   ];
 
@@ -118,9 +118,18 @@ const App = (() => {
         }
       }, [
         el("span", { class: "n", text: tab.n }),
-        el("span", { class: "label", text: tab.label })
+        el("span", { class: "label", text: tab.label }),
+        /* a tab says how many things there need a person */
+        flagFor(tab)
       ]));
     }
+  }
+
+  /* The count a tab carries, when its view keeps one. */
+  function flagFor(tab) {
+    if (!tab.view || !tab.view.flagCount) return null;
+    const n = tab.view.flagCount();
+    return n ? el("span", { class: "fl", text: String(n) }) : null;
   }
 
   function paintSteps() {
@@ -228,6 +237,10 @@ const App = (() => {
   }
 
   function repaint() {
+    /* The tabs carry counts that come from the views, so they are part of
+       a repaint: accepting an item in Check has to change the number on
+       the Check tab. */
+    paintTabs();
     paintBody();
     paintFooter();
   }

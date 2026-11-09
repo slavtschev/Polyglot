@@ -534,6 +534,59 @@ textarea.in.inherited { color: var(--ink-3); }
 .th.no { background: transparent; border: 1px dashed var(--coral-b); }
 .th.no::before, .th.no::after { display: none; }
 
+/* ---------- check: an item that needs a person ---------- */
+
+.item {
+  display: flex; align-items: flex-start; gap: 12px;
+  width: 100%; min-height: 60px; padding: 12px;
+  border: 0; border-top: 1px solid var(--line); border-radius: 0;
+  background: transparent; text-align: left;
+  color: var(--ink); font: 400 var(--text)/1.35 var(--font-sans);
+}
+.item:hover { background: rgba(255,255,255,.03); }
+.item .sq { margin-top: 6px; }
+.item .what { min-width: 0; flex: 1; }
+.item .who { font-weight: 600; }
+.item .who .mn { font-weight: 600; margin-right: 2px; }
+.item .who .dot { color: var(--ink-3); margin: 0 6px; }
+.item .says { margin-top: 3px; font-size: 13px; color: var(--ink-2); }
+.item .chev { align-self: center; color: var(--disabled); flex: none; }
+.item.done .who, .item.done .says { color: var(--ink-3); }
+
+/* the formats a variable appears in, with what it came out at */
+/* One row, always: the formats are there to be compared with each other,
+   and a wrapped second row breaks that. Narrow panels scroll instead. */
+.formats {
+  display: flex; gap: 8px; align-items: flex-end; flex-wrap: nowrap;
+  overflow-x: auto; padding-bottom: 4px;
+}
+.formats::-webkit-scrollbar { height: 8px; }
+.formats::-webkit-scrollbar-thumb { background: var(--raised-2); border-radius: 4px; }
+.format { flex: none; }
+.format .frame {
+  border-radius: 2px; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line-2);
+  /* A frame stands for the comp at that format. Drawing what is actually
+     in it needs rendered stills, which are not built yet, so it shows the
+     shape and the figure and does not pretend otherwise. */
+  background: var(--inset);
+}
+.format.bad .frame { box-shadow: 0 0 0 1.5px var(--coral); }
+.format .cap { margin-top: 7px; font-size: 11px; }
+.format .cap b { font-weight: 600; }
+.format .cap .mn { font-size: 10px; color: var(--ink-3); margin-left: 4px; }
+.format.bad .cap .mn { color: var(--coral); }
+
+/* master beside this market, so the difference is visible */
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; padding: 14px 16px; }
+.compare .sf { font-size: 16px; }
+.compare .sf.was { color: var(--ink-2); }
+
+.actions-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* the count on a tab, when something there needs a person */
+.p-tab .fl { font: 600 10.5px/1 var(--font-mono); color: var(--coral); }
+
 /* ---------- states ---------- */
 
 .msg { padding: 14px 16px; border-radius: var(--r-control); font-size: 13px; line-height: 1.45; }

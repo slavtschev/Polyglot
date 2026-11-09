@@ -240,6 +240,20 @@
             }
             var applied = applyText(market, name, resolved.text, after);
 
+            /* Keep what the fit came out at, per comp. Check needs it to
+               flag anything below 70%, and recomputing there would mean
+               measuring the whole project again for a number that was
+               just worked out. */
+            PGStore.update(function (d) {
+                if (!d.content[market]) {
+                    d.content[market] = {};
+                }
+                if (!d.content[market][name]) {
+                    d.content[market][name] = {};
+                }
+                d.content[market][name].fit = applied.fit;
+            });
+
             return PGHost.ok({
                 market: market,
                 variable: name,
@@ -266,6 +280,7 @@
 
         var touched = 0;
         var scaled = [];
+        var fit = {};
         var i, j, layers, layer;
 
         /* One measurement for the whole write. The width of a string at a
@@ -288,16 +303,19 @@
                     measuredFor = text;
                 }
                 var result = writeOne(layer, text, font, autoScale, measured);
-                if (result && result.percent < 100) {
-                    scaled.push({
-                        comp: comps[i].name,
-                        layer: layer.name,
-                        percent: PGRound(result.percent)
-                    });
+                if (result) {
+                    fit[comps[i].name] = PGRound(result.percent);
+                    if (result.percent < 100) {
+                        scaled.push({
+                            comp: comps[i].name,
+                            layer: layer.name,
+                            percent: PGRound(result.percent)
+                        });
+                    }
                 }
             }
         }
-        return { layers: touched, scaled: scaled };
+        return { layers: touched, scaled: scaled, fit: fit };
     }
 
     function resolvePostScript(family) {

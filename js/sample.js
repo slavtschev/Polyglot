@@ -160,6 +160,7 @@ const Sample = (() => {
 
   answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
   answers.content = {};
+  answers.accepted = {};
 
   function localiseOne(args) {
     if (!answers.localised.markets.includes(args.market)) {
@@ -318,7 +319,81 @@ const Sample = (() => {
       const scaled = text.length > 40
         ? [{ comp: "BlackFriday_16x9_" + args.market, layer: args.variable, percent: 64 }]
         : [];
+      /* the host records what the fit came out at, per comp */
+      if (!args.from && text) {
+        const base = text.length > 40 ? 64 : 100;
+        const cell = answers.content[args.market][args.variable];
+        cell.fit = {};
+        OUTPUTS.forEach((c, i) => { cell.fit[c + "_" + args.market] = Math.min(100, base + i * 7); });
+      }
       return { ok: true, data: { market: args.market, variable: args.variable, text, from: args.from || null, layers: 5, scaled } };
+    }
+    if (name === "checkItems") {
+      const vars = answers.getVariables.variables;
+      const content = answers.content;
+      const accepted = answers.accepted;
+      const items = [];
+      const resolve = (m, n, d = 0) => {
+        const cell = content[m] && content[m][n];
+        if (!cell || d > 8) return { text: "", from: null };
+        if (cell.from) { const x = resolve(cell.from, n, d + 1); return { text: x.text, from: cell.from }; }
+        return { text: cell.text || "", from: null };
+      };
+      for (const market of answers.localised.markets) {
+        for (const v of vars) {
+          const key = `${market}/${v.name}`;
+          const cell = (content[market] && content[market][v.name]) || null;
+          if (v.type !== "Text") {
+            items.push({ key, market, variable: v.name, type: v.type, issue: "missing-file",
+              says: "No file added. The master file is used.", against: "",
+              accepted: accepted[key] === "" });
+            continue;
+          }
+          const r = resolve(market, v.name);
+          if (!r.text) {
+            items.push({ key, market, variable: v.name, type: v.type, issue: "missing",
+              says: "No text entered. The master text is used.", against: "",
+              accepted: accepted[key] === "" });
+            continue;
+          }
+          const fit = (cell && cell.fit) || null;
+          if (fit) {
+            const worst = Object.entries(fit).sort((a, b) => a[1] - b[1])[0];
+            if (worst && worst[1] < 70) {
+              items.push({ key, market, variable: v.name, type: v.type, issue: "scaled",
+                says: `Scaled to ${Math.round(worst[1])}%.`, percent: worst[1],
+                worstComp: worst[0], fit, text: r.text, from: r.from,
+                against: r.text, accepted: accepted[key] === r.text });
+            }
+          }
+        }
+      }
+      const order = { missing: 0, "missing-file": 1, scaled: 2 };
+      items.sort((a, b) => order[a.issue] - order[b.issue]);
+      return { ok: true, data: {
+        items,
+        masterText: { title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" },
+        counts: {
+          missing: items.filter((i) => i.issue !== "scaled").length,
+          scaled: items.filter((i) => i.issue === "scaled").length,
+          enlarged: 0,
+          accepted: items.filter((i) => i.accepted).length
+        },
+        passed: [
+          { name: "Fonts", passed: true, says: "All installed" },
+          { name: "Comp names", passed: true, says: "No duplicates" },
+          { name: "Files", passed: true, says: "All found" }
+        ],
+        thresholds: { text: 70, footage: 120 }
+      } };
+    }
+    if (name === "acceptCheckItem") {
+      if (args.undo) delete answers.accepted[args.key];
+      else answers.accepted[args.key] = args.against || "";
+      return { ok: true, data: { accepted: answers.accepted } };
+    }
+    if (name === "openComp") {
+      return { ok: true, data: { comp: args.comp } };
     }
     if (name === "localisedState") {
       return { ok: true, data: answers.localised };
@@ -342,6 +417,7 @@ const Sample = (() => {
       const n = answers.localised.rows.reduce((t, r) => t + r.present, 0);
       answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
   answers.content = {};
+  answers.accepted = {};
       return { ok: true, data: { removed: n, markets: [] } };
     }
     if (name === "connectSelected") {

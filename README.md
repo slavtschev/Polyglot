@@ -115,6 +115,26 @@ Known gaps:
 - The wordmark asks for Manrope, which the design system does not ship.
   It falls back to Archivo 800 rather than fetching over the network.
 
+## Check
+
+Only exceptions, as the brief says: missing content, and text scaled
+below 70%. The quiet checks — fonts, files, comp names — sit underneath,
+and are lifted above the list when one of them fails. The Check tab
+carries the number of items still needing a person.
+
+Picking an item opens it: the formats it appears in with what the text
+came out at in each, the one that failed outlined in coral, and the
+master text beside the market's. The actions depend on the issue, as
+board D-11 has them — scaled text offers Accept, Edit text, Change
+settings and Open comp; a missing file leads with Add file.
+
+Accept is stored against the content it was accepted for, so changing
+the text brings the item back rather than leaving it hidden.
+
+Two things it does not do yet: footage enlarged above 120%, since files
+cannot be chosen; and the frames show each format's shape rather than a
+rendered still, which needs the preview work.
+
 ## Looking at the panel without After Effects
 
 `js/host-detect.js` notices there is no host and `js/sample.js` serves the

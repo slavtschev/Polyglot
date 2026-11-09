@@ -1,0 +1,341 @@
+/*
+    check.jsx  -  the Check tab.
+
+    BUILD-BRIEF.md: "Only exceptions: missing content, text scaled below
+    70% or outside the frame, footage enlarged above 120%. Group by issue
+    or by market. Passed checks (fonts, files, comp names) listed below,
+    shown above if there is a problem."
+
+    Only exceptions is the rule, and it decides the whole shape: this
+    returns what needs a person, in the order the board lists it -
+    missing content first, then text that does not fit, then footage
+    enlarged too far - and separately the handful of things that passed,
+    which sit quietly underneath unless one of them has failed.
+
+    Nothing is measured here. The scale a text write came out at was
+    recorded when it was written, because recomputing it would mean
+    measuring the project again for a number already known.
+
+    Accepting an item hides it until the content changes, so what is
+    accepted is stored against the text it was accepted for.
+
+    ES3 only.
+*/
+
+(function () {
+
+    var TEXT_FLOOR = 70;        /* below this, a person should look */
+    var FOOTAGE_CEILING = 120;  /* above this, enlargement shows */
+
+    PGHost.register("checkItems", function () {
+        var data = PGStore.read();
+        var content = data.content || {};
+        var accepted = data.accepted || {};
+
+        var missing = [];
+        var scaled = [];
+        var enlarged = [];
+
+        var i, j, market, v, cell, resolved, key;
+
+        for (i = 0; i < data.markets.length; i++) {
+            market = data.markets[i];
+
+            for (j = 0; j < data.variables.length; j++) {
+                v = data.variables[j];
+                cell = (content[market] && content[market][v.name]) ? content[market][v.name] : null;
+                key = market + "/" + v.name;
+
+                if (v.type === "Text") {
+                    resolved = resolveText(content, market, v.name, 0);
+
+                    if (!resolved.text) {
+                        push(missing, {
+                            market: market, variable: v.name, type: v.type,
+                            issue: "missing",
+                            says: "No text entered. The master text is used.",
+                            against: ""
+                        }, accepted, key, "");
+                        continue;
+                    }
+
+                    /* the lowest scale across this market's comps */
+                    var worst = lowestFit(cell);
+                    if (worst && worst.percent < TEXT_FLOOR) {
+                        push(scaled, {
+                            market: market, variable: v.name, type: v.type,
+                            issue: "scaled",
+                            says: "Scaled to " + Math.round(worst.percent) + "%.",
+                            percent: worst.percent,
+                            worstComp: worst.comp,
+                            fit: cell.fit || {},
+                            text: resolved.text,
+                            from: resolved.from,
+                            against: resolved.text
+                        }, accepted, key, resolved.text);
+                    }
+                } else {
+                    /* Footage and logo take a file, which cannot be set
+                       yet, so every one of them is missing. That is the
+                       truth and Check says it rather than hiding it. */
+                    push(missing, {
+                        market: market, variable: v.name, type: v.type,
+                        issue: "missing-file",
+                        says: "No file added. The master file is used.",
+                        against: ""
+                    }, accepted, key, "");
+                }
+            }
+        }
+
+        var items = missing.concat(scaled).concat(enlarged);
+
+        return PGHost.ok({
+            items: items,
+            masterText: masterTexts(data),
+            counts: {
+                missing: missing.length,
+                scaled: scaled.length,
+                enlarged: enlarged.length,
+                accepted: countAccepted(items)
+            },
+            passed: passedChecks(data),
+            thresholds: { text: TEXT_FLOOR, footage: FOOTAGE_CEILING }
+        });
+
+        function push(list, item, accepted, key, against) {
+            /* An item accepted against this exact content stays accepted;
+               change the text and it comes back. */
+            item.accepted = accepted[key] !== undefined && accepted[key] === against;
+            item.key = key;
+            list.push(item);
+        }
+
+        function countAccepted(list) {
+            var n = 0, k;
+            for (k = 0; k < list.length; k++) {
+                if (list[k].accepted) {
+                    n++;
+                }
+            }
+            return n;
+        }
+    });
+
+    /* What each text variable says in the master, read off the comps:
+       the master is the customer's own work, never stored. */
+    function masterTexts(data) {
+        var out = {};
+        var i, j, comp, layers;
+        for (i = 0; i < data.variables.length; i++) {
+            if (data.variables[i].type !== "Text") {
+                continue;
+            }
+            out[data.variables[i].name] = "";
+            for (j = 0; j < data.outputs.length; j++) {
+                comp = itemById(data.outputs[j].id);
+                if (!comp || !(comp instanceof CompItem)) {
+                    continue;
+                }
+                layers = marked(comp, data.variables[i].name);
+                if (layers.length && layers[0] instanceof TextLayer) {
+                    try {
+                        out[data.variables[i].name] = String(layers[0].property("Source Text").value.text);
+                    } catch (e) {
+                        out[data.variables[i].name] = "";
+                    }
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    function itemById(id) {
+        var proj = app.project;
+        var i;
+        for (i = 1; i <= proj.numItems; i++) {
+            if (proj.item(i).id === id) {
+                return proj.item(i);
+            }
+        }
+        return null;
+    }
+
+    function marked(comp, name) {
+        var found = [];
+        var seen = {};
+        (function walk(c, depth) {
+            if (depth > 12) {
+                return;
+            }
+            var i, layer;
+            for (i = 1; i <= c.numLayers; i++) {
+                layer = c.layer(i);
+                if (PGMarks.parse(layer.comment) === name) {
+                    found.push(layer);
+                }
+                if (layer.source && layer.source instanceof CompItem && !seen[layer.source.id]) {
+                    seen[layer.source.id] = true;
+                    walk(layer.source, depth + 1);
+                }
+            }
+        }(comp, 0));
+        return found;
+    }
+
+    function lowestFit(cell) {
+        if (!cell || !cell.fit) {
+            return null;
+        }
+        var worst = null;
+        var comp;
+        for (comp in cell.fit) {
+            if (!cell.fit.hasOwnProperty(comp)) {
+                continue;
+            }
+            if (!worst || cell.fit[comp] < worst.percent) {
+                worst = { comp: comp, percent: cell.fit[comp] };
+            }
+        }
+        return worst;
+    }
+
+    function resolveText(content, market, name, depth) {
+        if (depth > 8) {
+            return { text: "", from: null };
+        }
+        var cell = (content[market] && content[market][name]) ? content[market][name] : null;
+        if (!cell) {
+            return { text: "", from: null };
+        }
+        if (cell.from) {
+            var next = resolveText(content, cell.from, name, depth + 1);
+            return { text: next.text, from: cell.from };
+        }
+        return { text: cell.text || "", from: null };
+    }
+
+    /* The quiet ones. Fonts, files and comp names: shown underneath
+       unless one has failed, in which case the panel lifts it. */
+    function passedChecks(data) {
+        var out = [];
+
+        /* fonts */
+        var families = [];
+        var m;
+        if (data.defaultFont) {
+            families.push(data.defaultFont);
+        }
+        for (m in data.marketFonts) {
+            if (data.marketFonts.hasOwnProperty(m)) {
+                families.push(data.marketFonts[m]);
+            }
+        }
+        var missingFonts = [];
+        var i;
+        for (i = 0; i < families.length; i++) {
+            if (!installed(families[i])) {
+                missingFonts.push(families[i]);
+            }
+        }
+        out.push({
+            name: "Fonts",
+            passed: missingFonts.length === 0,
+            says: missingFonts.length === 0
+                ? (families.length ? "All installed" : "None chosen")
+                : missingFonts.join(", ") + " missing"
+        });
+
+        /* comp names */
+        var seen = {};
+        var duplicates = [];
+        var proj = app.project;
+        var item;
+        for (i = 1; i <= proj.numItems; i++) {
+            item = proj.item(i);
+            if (!(item instanceof CompItem)) {
+                continue;
+            }
+            if (seen[item.name]) {
+                duplicates.push(item.name);
+            }
+            seen[item.name] = true;
+        }
+        out.push({
+            name: "Comp names",
+            passed: duplicates.length === 0,
+            says: duplicates.length === 0 ? "No duplicates" : duplicates.length + " duplicated"
+        });
+
+        /* footage files still on disk */
+        var missingFiles = [];
+        for (i = 1; i <= proj.numItems; i++) {
+            item = proj.item(i);
+            /* footageMissing is the one After Effects sets itself when a
+               file it imported is no longer where it was. */
+            if (item instanceof FootageItem && item.footageMissing) {
+                missingFiles.push(item.name);
+            }
+        }
+        out.push({
+            name: "Files",
+            passed: missingFiles.length === 0,
+            says: missingFiles.length === 0 ? "All found" : missingFiles.length + " missing"
+        });
+
+        return out;
+    }
+
+    function installed(family) {
+        if (!family) {
+            return true;
+        }
+        if (!app.fonts || typeof app.fonts.getFontsByFamilyNameAndStyleName !== "function") {
+            return true;        /* cannot tell on this version; do not cry wolf */
+        }
+        var found = app.fonts.getFontsByFamilyNameAndStyleName(String(family), "Regular");
+        return !!(found && found.length && found[0].isSubstitute !== true);
+    }
+
+    /* Accept hides an item until the content it was accepted against
+       changes. So the content is what is stored, not a flag. */
+    PGHost.register("acceptCheckItem", function (args) {
+        var key = args ? String(args.key) : "";
+        var against = (args && typeof args.against === "string") ? args.against : "";
+        var undo = args && args.undo === true;
+
+        if (!key) {
+            return PGHost.fail("Polyglot was not told which item to accept.");
+        }
+
+        return PGHost.undoGroup(undo ? "Polyglot: unaccept an item" : "Polyglot: accept an item", function () {
+            var after = PGStore.update(function (d) {
+                if (!d.accepted) {
+                    d.accepted = {};
+                }
+                if (undo) {
+                    delete d.accepted[key];
+                } else {
+                    d.accepted[key] = against;
+                }
+            });
+            return PGHost.ok({ accepted: after.accepted });
+        });
+    });
+
+    /* Open the comp a problem is in, so the person can look at it. */
+    PGHost.register("openComp", function (args) {
+        var name = args ? String(args.comp) : "";
+        var proj = app.project;
+        var i, item;
+        for (i = 1; i <= proj.numItems; i++) {
+            item = proj.item(i);
+            if (item instanceof CompItem && item.name === name) {
+                item.openInViewer();
+                return PGHost.ok({ comp: name });
+            }
+        }
+        return PGHost.fail("Polyglot could not find the comp '" + name + "'.");
+    });
+}());

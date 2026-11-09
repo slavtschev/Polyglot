@@ -58,7 +58,10 @@ var PGStore = (function () {
             markets: [],
             /* fit settings per variable: {forAll, perLayer} */
             settings: {},
-            content: {}
+            content: {},
+            /* what a person has looked at and accepted, keyed to the
+               content it was accepted against */
+            accepted: {}
         };
     }
 
