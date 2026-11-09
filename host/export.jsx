@@ -103,7 +103,7 @@
         var out = [];
         var i;
         for (i = 0; i < list.length; i++) {
-            if (!seen[list[i].folder]) {
+            if (!PGHas(seen, list[i].folder)) {
                 seen[list[i].folder] = true;
                 out.push(list[i].folder);
             }
@@ -445,14 +445,22 @@
     function presetFor(wanted, data) {
         var compPresets = data.compPresets || {};
         var folderPresets = data.folderPresets || {};
-        if (compPresets[wanted.comp]) {
-            return compPresets[wanted.comp];
+        var chosen = PGGet(compPresets, wanted.comp);
+        if (chosen) {
+            return chosen;
         }
-        if (folderPresets[wanted.folder]) {
-            return folderPresets[wanted.folder];
+        chosen = PGGet(folderPresets, wanted.folder);
+        if (chosen) {
+            return chosen;
         }
-        if (folderPresets["*"]) {
-            return folderPresets["*"];
+        /* "*" is the everything-else key, and it is also the name of
+           ExtendScript's multiply method on Object.prototype: read with
+           brackets it is a function on every object, so this branch was
+           taken every time and every export failed with "no preset is
+           set for it". */
+        chosen = PGGet(folderPresets, "*");
+        if (chosen) {
+            return chosen;
         }
         return (data.presets && data.presets.length) ? data.presets[0].name : null;
     }
@@ -511,7 +519,7 @@
         var out = [];
         var i;
         for (i = 0; i < list.length; i++) {
-            if (list[i].preset && !seen[list[i].preset]) {
+            if (list[i].preset && !PGHas(seen, list[i].preset)) {
                 seen[list[i].preset] = true;
                 out.push(list[i].preset);
             }

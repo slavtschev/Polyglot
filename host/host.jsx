@@ -15,6 +15,23 @@
 */
 
 #include "json2.jsx"
+
+/* ExtendScript implements operator overloading by putting methods named
+   after the operators on Object.prototype, so map["-"], map["+"],
+   map["*"] and map["/"] are truthy native functions on ANY object, a
+   plain literal included. Never probe a map with truthiness; ask this.
+   See SPIKES.md - it cost a day the first time, via JSON.stringify. */
+function PGHas(map, key) {
+    return !!map && Object.prototype.hasOwnProperty.call(map, key);
+}
+
+/* The value, or null when the map does not have that key of its own.
+   Reading through this rather than with brackets keeps the inherited
+   operator methods out of the answer. */
+function PGGet(map, key) {
+    return PGHas(map, key) ? map[key] : null;
+}
+
 #include "fit.jsx"
 #include "store.jsx"
 #include "marks.jsx"

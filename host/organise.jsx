@@ -139,7 +139,7 @@
                 for (j = 0; j < family.length; j++) {
                     font = family[j];
                     name = font ? String(font.familyName) : "undefined";
-                    if (name && name !== "undefined" && !seen[name]) {
+                    if (name && name !== "undefined" && !PGHas(seen, name)) {
                         seen[name] = true;
                         families.push({
                             family: name,

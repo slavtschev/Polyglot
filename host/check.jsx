@@ -257,7 +257,7 @@
             if (!(item instanceof CompItem)) {
                 continue;
             }
-            if (seen[item.name]) {
+            if (PGHas(seen, item.name)) {
                 duplicates.push(item.name);
             }
             seen[item.name] = true;

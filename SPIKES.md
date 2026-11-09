@@ -338,3 +338,44 @@ to call `Bridge.call(...)` or click a control, `Page.captureScreenshot`
 to see the panel, `Emulation.setDeviceMetricsOverride` to check it at the
 460px docked width. This is how the "no project" bug was traced from the
 panel through the bridge to the host without touching the UI by hand.
+
+## The same operator-method bug had broken Export outright
+
+`presetFor` picks a preset: the comp's own, else its folder's, else the
+`"*"` everything-else key, else the first preset. `"*"` is one of the
+four names ExtendScript puts on `Object.prototype`, so
+
+```javascript
+if (folderPresets["*"]) { return folderPresets["*"]; }
+```
+
+was taken on **every** export, returned a native function, and
+`presetNamed` then found no preset by that name. Every comp failed with
+"no preset is set for it", so nothing was ever queued and the send
+reported "None of the comps could be queued".
+
+`PGHas(map, key)` and `PGGet(map, key)` now live in `host.jsx` and are
+used wherever a map is probed. `tools/check-es3.mjs` flags any
+`map["-"]`, `map["+"]`, `map["*"]` or `map["/"]` bracket read; because
+the linter normally collapses string literals, that rule runs over a
+second copy with the comments stripped but the strings intact.
+
+## Export's send, verified in After Effects
+
+With the preset bug fixed, `sendToMediaEncoder` was run against
+`polyglot-test.aep`:
+
+- the render queue went from 0 items to 1;
+- the item was `BlackFriday_16x9_DE` at status QUEUED, with the preset's
+  render settings and output module applied;
+- the output file was set, which Spike 2 says the send does nothing
+  without: `exports/DE/BlackFriday_16x9_DE.mp4`, the market folder
+  created by "match the project's folders";
+- `problems` was empty and `existingLeftAlone` 0.
+
+`queueInAME(false)` returned without error. What is *not* verified is
+that Media Encoder's own queue received it: AME keeps its queue in
+memory and only flushes `batch.xml` later, and this machine has not
+granted Screen Recording, so its window cannot be read. Media Encoder
+was already running - six days - so its being up proves nothing either
+way. Confirming that last hop needs a person to glance at AME.

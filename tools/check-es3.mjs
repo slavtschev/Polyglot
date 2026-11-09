@@ -30,7 +30,7 @@ const targets = process.argv.length > 2
     });
 
 // Strip strings, template-free, and comments so we only scan real code.
-function stripNonCode(src) {
+function stripNonCode(src, keepStrings) {
   let out = "";
   let i = 0;
   const n = src.length;
@@ -42,7 +42,9 @@ function stripNonCode(src) {
     if (state === "code") {
       if (c === "/" && c2 === "/") { state = "line"; out += "  "; i += 2; continue; }
       if (c === "/" && c2 === "*") { state = "block"; out += "  "; i += 2; continue; }
-      if (c === '"' || c === "'") { state = "str"; quote = c; out += "S"; i++; continue; }
+      if (c === '"' || c === "'") {
+        state = "str"; quote = c; out += keepStrings ? c : "S"; i++; continue;
+      }
       out += c; i++; continue;
     }
     if (state === "line") {
@@ -57,9 +59,10 @@ function stripNonCode(src) {
       // Collapse the whole literal to the single "S" already emitted, so a
       // list of strings does not read as a trailing comma. ES3 strings
       // cannot span lines unescaped, so line numbers stay put.
-      if (c === "\\") { i += 2; continue; }
-      if (c === quote) { state = "code"; i++; continue; }
-      if (c === "\n") { out += "\n"; }
+      if (c === "\\") { if (keepStrings) { out += src.slice(i, i + 2); } i += 2; continue; }
+      if (c === quote) { state = "code"; if (keepStrings) { out += c; } i++; continue; }
+      if (c === "\n") { out += "\n"; i++; continue; }
+      if (keepStrings) { out += c; }
       i++; continue;
     }
   }
@@ -76,6 +79,20 @@ const RULES = [
     why: "ES3 has no for..of" },
   { name: "trailing comma", re: /,(\s*[\]}])/g, why: "CLAUDE.md: no trailing commas" },
   { name: "spread/rest", re: /\.\.\./g, why: "ES3 has no spread" },
+];
+
+/* Rules that need to see inside string literals, so they run over a copy
+   with the comments gone but the strings intact.
+
+   ExtendScript puts operator-overloading methods named "-", "+", "*" and
+   "/" on Object.prototype, so map["*"] is a truthy native function on
+   any object - a plain literal included. Reading one of those keys off a
+   map is almost always a bug; use PGHas(map, key). See SPIKES.md. */
+const STRING_RULES = [
+  { name: "operator key read off a map",
+    re: /\[\s*(["'])[-+*\/]\1\s*\]/g,
+    why: 'ExtendScript answers map["-"], map["+"], map["*"] and map["/"] ' +
+         "with an inherited function - use PGHas(map, key)" },
 ];
 
 /* ES3 reserved and future-reserved words. ExtendScript refuses a whole
@@ -126,6 +143,17 @@ for (const file of targets) {
     console.log(`${rel}:${line}: reserved word "${r[2]}" used as a name - ` +
       `ExtendScript refuses the whole file, and the script then never runs`);
     problems++;
+  }
+
+  const withStrings = stripNonCode(parseable, true);
+  for (const rule of STRING_RULES) {
+    rule.re.lastIndex = 0;
+    let m;
+    while ((m = rule.re.exec(withStrings))) {
+      const line = withStrings.slice(0, m.index).split("\n").length;
+      console.log(`${rel}:${line}: ${rule.name} - ${rule.why}`);
+      problems++;
+    }
   }
 
   for (const rule of RULES) {

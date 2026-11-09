@@ -155,7 +155,7 @@
 
         for (i = 0; i < order.length; i++) {
             at = indexOfName(data.variables, String(order[i]));
-            if (at === -1 || seen[order[i]]) {
+            if (at === -1 || PGHas(seen, order[i])) {
                 return PGHost.fail("Polyglot could not reorder the variables: the list it was given does not match the project.");
             }
             seen[order[i]] = true;
