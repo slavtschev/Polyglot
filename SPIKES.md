@@ -383,3 +383,31 @@ later, and Screen Recording is not granted on this machine, so its
 window cannot be read from here. Note also that Media Encoder being
 *running* proves nothing - it had been up for six days before the send,
 so launching is not a signal that the handoff happened.
+
+## The 2023 floor: what reading the code says, before running it
+
+The manifest claims `AEFT [23.0,99.9]`. `app.fonts` arrived in 24.0, so
+the font paths are the part of the floor that cannot work as designed.
+Every use of `app.fonts` in `host/` is guarded, so nothing throws, but
+the behaviour at the floor is:
+
+- `installedFonts` answers `{available: false, why: ...}`, and the panel
+  shows "Fonts cannot be listed here" in place of the picker. There is
+  **no fallback** - no text entry, no way to name a font by hand - so on
+  After Effects 2023 a default font or a market font cannot be set at
+  all.
+- `resolvePostScript` returns null, so `defaultFontPS` stays null and
+  `writeOne` skips the font assignment. Localised text keeps whatever
+  font the source layer was designed with.
+
+That is a defensible degradation for a single-font project and a real
+gap for a market that needs its own face (Cyrillic, Greek, CJK). It
+should be a decision rather than an accident: either raise the floor to
+24.0, or give the picker a by-name fallback at the floor.
+
+**Not yet verified by running.** The suite could not be run on 2023 in
+this session: it reports by writing files, and that version has
+"Allow Scripts to Write Files and Access Network" switched off. Turning
+that on is the user's call, as `spikes/README.md` already says. Spike 8
+is expected to fail there and say so in its own words; the rest of the
+suite is the part genuinely worth watching.
