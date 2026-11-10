@@ -342,7 +342,15 @@ const Sample = (() => {
         const cells = vars.map((v) => {
           const r = resolve(m, v.name);
           if (v.type === "Text" && !r.text) missing++;
-          return { variable: v.name, type: v.type, text: r.text, from: r.from, set: !!r.text };
+          /* the host carries the worst fit per cell; the sample has to
+             as well, or the panel cannot be seen in the state the
+             design board draws */
+          const fit = (content[m] && content[m][v.name] && content[m][v.name].fit) || null;
+          const worst = fit ? Math.min(...Object.values(fit)) : null;
+          return {
+            variable: v.name, type: v.type, text: r.text, from: r.from, set: !!r.text,
+            scaledTo: worst !== null && worst < 100 ? worst : null
+          };
         });
         return { market: m, cells, missing, comps: 5 };
       });

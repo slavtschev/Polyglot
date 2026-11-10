@@ -165,7 +165,12 @@
                     text: resolved.text,
                     from: resolved.from,
                     loop: !!resolved.loop,
-                    set: v.type === "Text" ? !!resolved.text : false
+                    set: v.type === "Text" ? !!resolved.text : false,
+                    /* what the fit came out at, so Content can show it
+                       beside the text the way the board does. The worst
+                       comp, since that is the one a person would look
+                       at; null when nothing was scaled. */
+                    scaledTo: worstFit(content, market, v.name)
                 });
             }
             rows.push({ market: market, cells: cells, missing: flagged, comps: marketComps(market).length });
@@ -177,6 +182,29 @@
             rows: rows,
             marketsWithGaps: countGaps(rows)
         });
+
+        /* setContent records the percentage per comp. The lowest of them
+           is what Content shows: a variable is only as comfortable as
+           its tightest format. */
+        function worstFit(all, forMarket, name) {
+            var perMarket = PGGet(all, forMarket);
+            var entry = perMarket ? PGGet(perMarket, name) : null;
+            var fits = entry ? entry.fit : null;
+            if (!fits) {
+                return null;
+            }
+            var worst = null;
+            var comp;
+            for (comp in fits) {
+                if (!fits.hasOwnProperty(comp)) {
+                    continue;
+                }
+                if (worst === null || fits[comp] < worst) {
+                    worst = fits[comp];
+                }
+            }
+            return (worst !== null && worst < 100) ? worst : null;
+        }
 
         function countGaps(list) {
             var n = 0;

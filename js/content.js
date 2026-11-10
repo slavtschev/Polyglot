@@ -166,7 +166,10 @@ const Content = (() => {
   function textField(row, cell) {
     const inherited = !!cell.from;
     const area = el("textarea", {
-      class: `in v${inherited ? " inherited" : ""}`,
+      /* serif, because this is the customer's own words rather than
+         data about them - the design system's rule, and the board sets
+         it on every one of these fields */
+      class: `in v sf${inherited ? " inherited" : ""}`,
       rows: "1",
       value: cell.text,
       readonly: inherited || undefined,
@@ -185,7 +188,14 @@ const Content = (() => {
         el("span", { class: "tg", text: cell.type }),
         !cell.text && !inherited
           ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), "Missing"])
-          : (inherited ? el("span", { class: "state", text: `= ${cell.from}` }) : null)
+          : (inherited ? el("span", { class: "state", text: `= ${cell.from}` }) : null),
+        /* How hard the text had to shrink to fit. It stays on screen
+           rather than appearing only just after an edit: a person coming
+           back to this market needs to see it too. */
+        cell.scaledTo
+          ? el("span", { class: "state c" },
+               [el("span", { class: "sq warn" }), `Scaled to ${cell.scaledTo}%`])
+          : null
       ]),
       area
     ]);

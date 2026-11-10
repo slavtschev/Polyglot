@@ -467,3 +467,56 @@ on screen.
 Giving `.p-steps` `background: var(--panel)` fixes it. A transparent
 band above a scroll container is the bug; hit-testing disagreeing with
 the screen is the tell.
+
+## After Effects does not expose Render Queue selection
+
+Board D-12 draws a "Copy from selected Render Queue item" button in the
+New preset form - set a render queue item up by hand, then lift its
+settings into a preset. Measured in 26.0:
+
+```
+item.selected        undefined
+item.getSettings     function
+om.getSettings       function
+om.templates         object
+```
+
+There is no selection to read. `app.project.selection` covers project
+items, not queue items, so the button cannot work as drawn.
+
+It is not dead, though: the queue can be enumerated, so the panel could
+offer its items in a list and copy from the one a person picks. That
+needs a different preset, because a preset currently stores two template
+*names* and `getSettings` returns settings dictionaries - which would
+mean storing the dictionaries and applying them with `setSettings`
+instead of `applyTemplate`. Not built; recorded as a decision rather
+than a silent omission.
+
+## Checking the built tabs against the design boards
+
+Every built tab read against its board. Headings, subheads, labels,
+notes and footers match throughout; what follows is only what differed.
+
+| Board | Divergence | Status |
+|---|---|---|
+| D-03 Organise | market rows lacked the chevron the board draws | fixed |
+| D-03 Organise | font list showed the style, not a specimen in the market's script | fixed |
+| D-04 Outputs/Variables/Connect | - | matches |
+| D-05 Connect settings | - | matches |
+| D-06 Localise | - | matches |
+| D-09 Content | customer text was not serif | fixed |
+| D-09 Content | no persistent "Scaled to 64%" beside the text | fixed |
+| D-11 Check | - | matches |
+| D-12 Export | "Copy from selected Render Queue item" | cannot be built as drawn, above |
+
+Two smaller notes. The board's focus-point picker has a "Pick in comp"
+button beside the thumbnail; the panel instead lets the thumbnail itself
+be clicked, which does the same job without a round trip through After
+Effects. And the board's `.dsh` selected-layer box is called `.picked`
+here, styled identically.
+
+The Content file cells remain unbuilt, as they were before this pass.
+
+**Worth saying about method**: the font section had been verified against
+the sample and passed, because the sample mirrored the same broken flow -
+it agreed with itself. The boards are the only independent check.
