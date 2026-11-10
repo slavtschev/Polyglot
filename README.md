@@ -110,8 +110,19 @@ and Export stay locked until Localise has run, as the brief requires.
 
 Known gaps:
 
-- The spikes have only been run on 2026. The agreed floor is 2023, and
-  spike 8 is expected to differ there — `app.fonts` arrived in 24.0.
+- **The floor is claimed, not tested.** The manifest says
+  `AEFT [23.0,99.9]`, but the spikes have only ever been run on 2026.
+  An attempt to run them on 2023 was abandoned: that version has
+  "Allow Scripts to Write Files and Access Network" switched off, and
+  the suite reports by writing files.
+- **At a 2023 floor no font can be set at all.** `app.fonts` arrived in
+  24.0. Every use of it is guarded, so nothing throws, but
+  `installedFonts` answers "not available" and the panel shows a message
+  where the picker would be, with no by-name fallback; `resolvePostScript`
+  returns null, so `writeOne` skips the font and localised text keeps the
+  one it was designed with. Fine for a single-font project, a real gap
+  for a market needing its own face. Open decision: raise the floor to
+  24.0, or give the picker a fallback. See SPIKES.md.
 - The wordmark asks for Manrope, which the design system does not ship.
   It falls back to Archivo 800 rather than fetching over the network.
 
