@@ -138,7 +138,14 @@ body {
 .p-steps {
   flex: none;
   display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
-  padding: 16px 20px 0;
+  padding: 16px 20px 10px;
+  /* Opaque, and it matters: the body scrolls directly beneath this rail,
+     and a transparent strip over a scrolling container is never
+     repainted - the old pixels stay and read as text printed through the
+     step labels. Hit-testing shows no overlap, because there is none;
+     it is paint, not layout. */
+  background: var(--panel);
+  position: relative; z-index: 1;
 }
 .stp { border: 0; background: transparent; padding: 0; text-align: left; min-width: 0; }
 .stp i { display: block; height: 3px; border-radius: 2px; background: var(--line-2); }
@@ -249,6 +256,9 @@ input.in::placeholder { color: var(--ink-3); }
 .r .m { margin-left: auto; font: 500 var(--text-s)/1.2 var(--font-mono); color: var(--ink-3); text-align: right; white-space: nowrap; }
 .r .m.c { color: var(--coral); }
 .r .m.k { color: var(--lime); }
+/* a font specimen is words, not a value: sans, and a little larger */
+.r .m.spec { font: 400 13px/1.2 var(--font-sans); color: var(--ink-3); }
+.r .m svg { margin-left: 8px; vertical-align: -1px; }
 .r.hd { border-top: 0; }
 .r.last { border-bottom: 1px solid var(--line); }
 .r.pick { padding: 0 12px; border-radius: 4px; }

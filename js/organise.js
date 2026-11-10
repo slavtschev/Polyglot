@@ -168,6 +168,7 @@ const Organise = (() => {
           as: "button",
           text: "",
           meta: marketFonts[market],
+          metaChevron: true,
           last: i === markets.length - 1,
           onclick: () => openChooser(market)
         }));
@@ -264,13 +265,21 @@ const Organise = (() => {
     const families = state.fonts.families.filter((f) =>
       f.family.toLowerCase().includes(pick.query.toLowerCase()));
 
+    const sample = specimenFor(pick.market);
     const list = families.slice(0, 40).map((f) => {
       const node = row({
         as: "button",
         text: f.family,
-        meta: f.style,
+        /* the specimen, not the style: the question being asked is
+           whether this face has the characters the market needs, and
+           "Regular" never answered it */
+        meta: sample,
+        metaTone: "spec",
         onclick: () => { pick.chosen = f.family; App.repaint(); }
       });
+      /* drawn in the font itself, so the row is the answer */
+      const m = node.querySelector(".m");
+      if (m) { m.style.fontFamily = `"${f.family}", var(--font-sans)`; }
       return f.family === pick.chosen ? selected(node) : node;
     });
 
@@ -420,6 +429,27 @@ const Organise = (() => {
   async function currentSettings() {
     const answer = await Bridge.call("fontSettings");
     return answer.ok ? answer.data : state.settings;
+  }
+
+  /* A few characters a market's language actually needs, so a font
+     without them shows it. The board draws this column as a specimen
+     set in the font itself; "Regular" told nobody anything.
+
+     Latin markets get the accented characters that catch a thin
+     webfont; the others get their own script. */
+  const SPECIMENS = {
+    BG: "Аа Бб Чч", GR: "Αα Ββ Γγ", JP: "Aa あア漢", KR: "Aa 가나다",
+    CN: "Aa 汉字体", IL: "Aa אבג", SA: "Aa أبج", TR: "Aa Çğİşü",
+    PL: "Aa Ąćęłż", DE: "Aa Äöüß", AT: "Aa Äöüß", SE: "Aa Åäö",
+    DK: "Aa Æøå", NO: "Aa Æøå", FI: "Aa Äöå", FR: "Aa Éèçà",
+    ES: "Aa Ññáé", MX: "Aa Ññáé", IT: "Aa Àèìòù", NL: "Aa Ëïĳ"
+  };
+
+  function specimenFor(market) {
+    if (market && SPECIMENS[market]) {
+      return SPECIMENS[market];
+    }
+    return "Aa Bb Cc";
   }
 
   /* Only the markets Polyglot knows; the rest arrive with Localise. */

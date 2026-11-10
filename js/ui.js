@@ -36,7 +36,7 @@ const UI = (() => {
   /* A row: a square, what it is, and the measurement on the right.
      meta is mono because it is data. */
   function row(opts) {
-    const { state, text, meta, metaTone, last, as = "div", onclick } = opts;
+    const { state, text, meta, metaTone, metaChevron, last, as = "div", onclick } = opts;
     const node = el(as, {
       class: `r${last ? " last" : ""}${onclick ? " pick" : ""}`,
       onclick,
@@ -44,7 +44,10 @@ const UI = (() => {
     }, [
       state ? sq(state) : null,
       el("span", { class: "label", text }),
-      meta ? el("span", { class: `m${metaTone ? " " + metaTone : ""}`, text: meta }) : null
+      meta
+        ? el("span", { class: `m${metaTone ? " " + metaTone : ""}` },
+             [meta, metaChevron ? chevron() : null])
+        : null
     ]);
     return node;
   }

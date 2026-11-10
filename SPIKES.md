@@ -451,3 +451,19 @@ markets plus the ones Polyglot ships names for, minus those that already
 have a font; and an existing market font can be removed. `fontSettings`
 returns `markets` so the step has something to offer before Localise has
 run.
+
+## The step rail was printing through, and it was paint, not layout
+
+The step labels looked as though body text were printed over them
+whenever the body was scrolled. Twice I called it crowding and left it.
+
+It was neither. `elementsFromPoint` over the labels returns only the
+rail, and the rectangles do not intersect: the rail ends at the pixel
+the body begins. The body scrolls directly beneath a rail with
+`background: transparent`, and a transparent strip over a scrolling
+container never gets repainted, so the pixels that scrolled past stayed
+on screen.
+
+Giving `.p-steps` `background: var(--panel)` fixes it. A transparent
+band above a scroll container is the bug; hit-testing disagreeing with
+the screen is the tell.
