@@ -20,7 +20,19 @@ const Sample = (() => {
       inFolders: { passed: false, loose: 3, items: ["background.png", "scene.mp4", "grain"] },
       clearNames: { passed: false, count: 2, items: ["Comp 1", "Comp 2"] }
     },
-    installedFonts: {
+    /* ?fonts=none pretends to be After Effects 2023, where app.fonts
+       does not exist: no list, and the font has to be named by hand.
+       It is the only way to see that path outside an old host. */
+    installedFonts: (typeof location !== "undefined" &&
+                     /[?&]fonts=none\b/.test(location.search))
+      ? {
+          available: false,
+          byName: true,
+          why: "After Effects 23.6x1 cannot list installed fonts from a script. " +
+               "That arrived in After Effects 24.0.",
+          families: []
+        }
+      : {
       available: true,
       why: "",
       families: [
@@ -30,7 +42,8 @@ const Sample = (() => {
     },
     fontSettings: {
       defaultFont: "Neue Haas Grotesk Display",
-      marketFonts: { BG: "Noto Sans", JP: "Noto Sans JP" }
+      marketFonts: { BG: "Noto Sans", JP: "Noto Sans JP" },
+      markets: ["BG", "DE", "JP", "SE"]
     },
     fontInstalled: { known: true, installed: true, why: "" },
 
@@ -184,16 +197,42 @@ const Sample = (() => {
   }
 
   function answer(name, args) {
+    /* The same rules the host applies, so the sample cannot be laxer
+       than After Effects: with no font list the PostScript name is
+       required, and After Effects refuses anything with a space in it. */
+    const chooseFont = (a) => {
+      if (answers.installedFonts.available) {
+        return a.family
+          ? { label: a.family }
+          : { error: "Polyglot was not told which font to use." };
+      }
+      const typed = (a.postScriptName || "").trim();
+      if (!typed) {
+        return { error: "This version of After Effects cannot list fonts, so Polyglot needs the font's PostScript name." };
+      }
+      if (/\s/.test(typed)) {
+        return {
+          error: "After Effects will not take '" + typed + "' as a font name. " +
+                 "It wants the PostScript name, which has no spaces in it - Arial's is ArialMT."
+        };
+      }
+      return { label: typed };
+    };
+
     if (name === "setDefaultFont") {
-      answers.fontSettings.defaultFont = args.family;
-      return { ok: true, data: { defaultFont: args.family } };
+      const choice = chooseFont(args);
+      if (choice.error) { return { ok: false, error: choice.error }; }
+      answers.fontSettings.defaultFont = choice.label;
+      return { ok: true, data: { defaultFont: choice.label } };
     }
     if (name === "setMarketFont") {
-      if (args.family) {
-        answers.fontSettings.marketFonts[args.market] = args.family;
-      } else {
+      if (!args.family && !args.postScriptName) {
         delete answers.fontSettings.marketFonts[args.market];
+        return { ok: true, data: { marketFonts: answers.fontSettings.marketFonts } };
       }
+      const choice = chooseFont(args);
+      if (choice.error) { return { ok: false, error: choice.error }; }
+      answers.fontSettings.marketFonts[args.market] = choice.label;
       return { ok: true, data: { marketFonts: answers.fontSettings.marketFonts } };
     }
     const vars = () => answers.getVariables.variables;

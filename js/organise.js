@@ -57,7 +57,14 @@ const Organise = (() => {
     }
 
     if (state.picking) {
-      body.appendChild(fontChooser());
+      /* the error belongs above the step being corrected, not on the
+         page behind it - a refused font name is read right where it was
+         typed */
+      body.appendChild(el("div", {}, [
+        state.error ? problem(state.error) : null,
+        state.error ? gap(2) : null,
+        fontChooser()
+      ]));
       return;
     }
     body.appendChild(el("div", {}, [
@@ -135,16 +142,21 @@ const Organise = (() => {
     ];
 
     if (!state.fonts.available) {
-      children.push(el("div", { class: "msg bad" }, [
-        el("b", { text: "Fonts cannot be listed here. " }),
-        state.fonts.why || "This version of After Effects cannot list installed fonts from a script."
-      ]));
-    } else {
-      children.push(select(defaultFont, {
-        placeholder: "Choose a font",
-        onclick: () => openChooser(null)
-      }));
+      children.push(
+        el("div", { class: "msg bad" }, [
+          el("b", { text: "Fonts cannot be listed here. " }),
+          state.fonts.why || "This version of After Effects cannot list installed fonts from a script."
+        ]),
+        gap()
+      );
     }
+
+    /* A font can still be named by hand where it cannot be picked, so
+       the control is offered either way. */
+    children.push(select(defaultFont, {
+      placeholder: state.fonts.available ? "Choose a font" : "Name a font",
+      onclick: () => openChooser(null)
+    }));
 
     children.push(gap(3), label("Market fonts"), gap());
 
@@ -169,11 +181,9 @@ const Organise = (() => {
       });
     }
 
-    if (state.fonts.available) {
-      children.push(el("div", { class: "row-end" }, [
-        button("+ Add market font", { small: true, onclick: () => openChooser("") })
-      ]));
-    }
+    children.push(el("div", { class: "row-end" }, [
+      button("+ Add market font", { small: true, onclick: () => openChooser("") })
+    ]));
     children.push(gap(2), note("Markets not listed use the default font."));
 
     return el("div", {}, children);
@@ -181,14 +191,76 @@ const Organise = (() => {
 
   /* ---------- choosing a font ---------- */
 
+  /* market "" means "a new market font", and that needs the market
+     chosen before the font. Anything else is editing a market that
+     already has one, or null for the default font, and both go straight
+     to the font. */
   function openChooser(market) {
-    state.picking = { market, query: "", chosen: null };
+    state.error = null;
+    state.picking = {
+      market,
+      stage: market === "" ? "market" : "font",
+      query: "",
+      chosen: null
+    };
     App.repaint();
+  }
+
+  /* The markets this project knows, plus the ones Polyglot ships names
+     for, minus those that already have a font of their own. */
+  function marketsToOffer() {
+    const taken = state.settings.marketFonts || {};
+    const fromProject = state.settings.markets || [];
+    const all = new Set([...fromProject, ...Object.keys(NAMES)]);
+    return [...all].filter((m) => !(m in taken)).sort();
+  }
+
+  function marketChooser(pick) {
+    const codes = marketsToOffer().filter((m) => {
+      const q = pick.query.toLowerCase();
+      return !q || m.toLowerCase().includes(q) || marketName(m).toLowerCase().includes(q);
+    });
+
+    const list = codes.slice(0, 40).map((code) => {
+      const node = row({ as: "button", text: "", onclick: () => {
+        pick.market = code;
+        pick.stage = "font";
+        pick.query = "";
+        App.repaint();
+      } });
+      clear(node.querySelector(".label"));
+      node.querySelector(".label").append(
+        el("span", { class: "mn", text: code, style: "font-weight:600;margin-right:10px" }),
+        document.createTextNode(marketName(code))
+      );
+      return node;
+    });
+
+    return el("div", {}, [
+      heading("Which market?", "The font you choose next is used for this market only."),
+      gap(2),
+      search("Search markets", (e) => { pick.query = e.target.value; App.repaint(); }),
+      gap(2),
+      el("div", {}, list.length ? list : [note("Every market Polyglot knows already has a font.")]),
+      gap(2),
+      note("Markets not listed here use the default font.")
+    ]);
   }
 
   function fontChooser() {
     const pick = state.picking;
+    if (pick.stage === "market") {
+      return marketChooser(pick);
+    }
     const forMarket = pick.market !== null && pick.market !== "";
+    const forWhat = forMarket
+      ? `For ${marketName(pick.market)} (${pick.market}).`
+      : "The default font for all connected text.";
+
+    if (!state.fonts.available) {
+      return fontByName(pick, forWhat);
+    }
+
     const families = state.fonts.families.filter((f) =>
       f.family.toLowerCase().includes(pick.query.toLowerCase()));
 
@@ -203,14 +275,53 @@ const Organise = (() => {
     });
 
     return el("div", {}, [
-      heading("Choose a font",
-              forMarket ? `For ${marketName(pick.market)} (${pick.market}).` : "The default font for all connected text."),
+      heading("Choose a font", forWhat),
       gap(2),
       search("Search installed fonts", (e) => { pick.query = e.target.value; App.repaint(); }),
       gap(2),
       el("div", {}, list.length ? list : [note("No installed font matches that.")]),
       gap(2),
       note("Only installed fonts are listed.")
+    ]);
+  }
+
+  /* Where After Effects cannot list fonts, it can still be told one.
+     It takes the PostScript name - no spaces, ArialMT rather than Arial.
+
+     The host tries the name on a throwaway layer, which catches one
+     thing only: a name After Effects refuses outright. It cannot tell
+     whether the font is installed - After Effects accepts a name it has
+     never heard of and substitutes a face when it draws - so the note
+     says so rather than implying a check that is not happening.
+
+     The field is not repainted as it is typed: that would take the
+     cursor out of it on every keystroke. The value is read when the
+     button is pressed instead. */
+  function fontByName(pick, forWhat) {
+    const input = el("input", {
+      class: "in v",
+      type: "text",
+      placeholder: "PostScript name, e.g. ArialMT",
+      value: pick.chosen || ""
+    });
+    pick.input = input;
+
+    return el("div", {}, [
+      heading("Name the font", forWhat),
+      gap(2),
+      label("PostScript name"),
+      gap(),
+      input,
+      gap(2),
+      note("This version of After Effects cannot list the fonts installed on " +
+           "this computer, so the font has to be named. After Effects wants " +
+           "the PostScript name, which has no spaces in it: Arial is ArialMT, " +
+           "Helvetica Neue Bold is HelveticaNeue-Bold."),
+      gap(),
+      note("Polyglot cannot tell whether that font is installed: this " +
+           "version of After Effects does not say. If the name is wrong, " +
+           "After Effects quietly draws a different face, so check one " +
+           "localised comp by eye.")
     ]);
   }
 
@@ -222,17 +333,27 @@ const Organise = (() => {
     }
     if (state.picking) {
       const pick = state.picking;
-      return {
-        status: null,
-        actions: [
-          button("Cancel", { onclick: () => { state.picking = null; App.repaint(); } }),
-          button("Use font", {
-            kind: "pri",
-            disabled: !pick.chosen,
-            onclick: () => useFont(pick)
-          })
-        ]
-      };
+      const cancel = button("Cancel", {
+        onclick: () => { state.picking = null; App.repaint(); }
+      });
+
+      /* choosing the market is a step of its own: nothing to confirm,
+         picking one moves on */
+      if (pick.stage === "market") {
+        return { status: null, actions: [cancel] };
+      }
+
+      const actions = [cancel];
+      const current = (state.settings.marketFonts || {})[pick.market];
+      if (pick.market && current) {
+        actions.push(button("Remove", { onclick: () => clearMarketFont(pick.market) }));
+      }
+      actions.push(button("Use font", {
+        kind: "pri",
+        disabled: state.fonts.available ? !pick.chosen : false,
+        onclick: () => useFont(pick)
+      }));
+      return { status: null, actions };
     }
 
     const c = state.checks;
@@ -252,11 +373,41 @@ const Organise = (() => {
   }
 
   async function useFont(pick) {
+    state.error = null;
     const forMarket = pick.market !== null && pick.market !== "";
-    const answer = forMarket
-      ? await Bridge.call("setMarketFont", { market: pick.market, family: pick.chosen })
-      : await Bridge.call("setDefaultFont", { family: pick.chosen });
+    const byName = !state.fonts.available;
+    const typed = byName && pick.input ? pick.input.value.trim() : "";
 
+    if (byName && !typed) {
+      state.error = "Polyglot needs the font's PostScript name.";
+      App.repaint();
+      return;
+    }
+
+    const choice = byName ? { postScriptName: typed } : { family: pick.chosen };
+    const answer = forMarket
+      ? await Bridge.call("setMarketFont", Object.assign({ market: pick.market }, choice))
+      : await Bridge.call("setDefaultFont", choice);
+
+    if (!answer.ok) {
+      /* the name stays in the field so it can be corrected rather than
+         retyped */
+      state.error = answer.error;
+      if (byName) {
+        pick.chosen = typed;
+        App.repaint();
+        return;
+      }
+    } else {
+      state.settings = await currentSettings();
+    }
+    state.picking = null;
+    App.repaint();
+  }
+
+  /* Sending no font at all is how the host is told to forget one. */
+  async function clearMarketFont(market) {
+    const answer = await Bridge.call("setMarketFont", { market });
     if (!answer.ok) {
       state.error = answer.error;
     } else {

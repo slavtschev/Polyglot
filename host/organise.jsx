@@ -119,6 +119,9 @@
         if (!app.fonts || !app.fonts.allFonts) {
             return PGHost.ok({
                 available: false,
+                /* the list is gone, but a name can still be typed and
+                   checked - see probePostScript */
+                byName: true,
                 why: "After Effects " + app.version + " cannot list installed fonts from a script. " +
                     "That arrived in After Effects 24.0.",
                 families: []
@@ -203,7 +206,10 @@
         var data = PGStore.read();
         return PGHost.ok({
             defaultFont: data.defaultFont,
-            marketFonts: data.marketFonts
+            marketFonts: data.marketFonts,
+            /* so the font step can offer this project's own markets and
+               not only the ones Polyglot ships names for */
+            markets: data.markets || []
         });
     });
 
@@ -211,6 +217,57 @@
        its PostScript name, which is what After Effects wants:
        TextDocument.font refuses a family name, and anything with a space
        in it fails with "contains invalid character 32". */
+    /* Before After Effects 24.0 there is no app.fonts: no list, and no
+       way to look a family up. A name can still be offered to After
+       Effects to see whether it will take it at all.
+
+       Measured in After Effects 26.0, and the limit matters:
+
+           ArialMT          accepted
+           Arial            accepted
+           Helvetica Neue   throws, "Contains invalid character 32"
+           NoSuchFontXYZ    ACCEPTED, and reads back unchanged
+
+       So this says whether the name is *usable*, never whether the font
+       is installed: After Effects stores a name it has never heard of
+       without complaint and substitutes a face when it draws. Without
+       app.fonts nothing can check installation, and the panel must not
+       pretend otherwise.
+
+       The comp and the layer are made and removed inside the caller's
+       undo group, so the project is left exactly as it was. */
+    function probeUsable(name) {
+        var comp = null;
+        var wanted = String(name);
+        try {
+            comp = app.project.items.addComp("Polyglot font probe", 16, 16, 1, 1, 25);
+            var probe = comp.layers.addText("A");
+            var prop = probe.property("Source Text");
+            var doc = prop.value;
+            doc.font = wanted;
+            prop.setValue(doc);
+            var got = String(prop.value.font);
+            return {
+                tried: true,
+                accepted: got === wanted,
+                got: got
+            };
+        } catch (e) {
+            /* A name After Effects cannot use throws rather than
+               substituting - a family name with a space in it, for one.
+               That is an answer, not a failure. */
+            return { tried: true, accepted: false, why: String(e.message || e) };
+        } finally {
+            if (comp) {
+                try {
+                    comp.remove();
+                } catch (e2) {
+                    /* nothing more to do */
+                }
+            }
+        }
+    }
+
     function postScriptFor(family) {
         if (!app.fonts || typeof app.fonts.getFontsByFamilyNameAndStyleName !== "function") {
             return null;
@@ -226,21 +283,56 @@
         return null;
     }
 
+    /* Which font to store, from whichever the panel could offer: a
+       family picked off the list, or - where there is no list - a
+       PostScript name typed by hand and checked by trying it.
+
+       Returns {ps, label} or {error}. */
+    function resolveChoice(family, postScriptName) {
+        if (hasFontList()) {
+            if (!family) {
+                return { error: "Polyglot was not told which font to use." };
+            }
+            var ps = postScriptFor(family);
+            if (!ps) {
+                return { error: "'" + family + "' is not installed on this computer." };
+            }
+            return { ps: ps, label: family };
+        }
+
+        /* no list: the name is the PostScript name, and the only way to
+           check it is to use it */
+        if (!postScriptName) {
+            return { error: "This version of After Effects cannot list fonts, so Polyglot needs the font's PostScript name." };
+        }
+        var tried = probeUsable(postScriptName);
+        if (!tried.accepted) {
+            return {
+                error: "After Effects will not take '" + postScriptName + "' as a font name. " +
+                    "It wants the PostScript name, which has no spaces in it - Arial's is ArialMT."
+            };
+        }
+        return { ps: String(postScriptName), label: String(postScriptName) };
+    }
+
+    function hasFontList() {
+        return !!(app.fonts && app.fonts.allFonts);
+    }
+
     PGHost.register("setDefaultFont", function (args) {
         var family = args && args.family ? String(args.family) : null;
-        if (!family) {
-            return PGHost.fail("Polyglot was not told which font to use.");
-        }
-        var ps = postScriptFor(family);
-        if (!ps) {
-            return PGHost.fail("'" + family + "' is not installed on this computer.");
-        }
+        var typed = (args && args.postScriptName) ? String(args.postScriptName) : null;
+
         return PGHost.undoGroup("Polyglot: set the default font", function () {
+            var choice = resolveChoice(family, typed);
+            if (choice.error) {
+                return PGHost.fail(choice.error);
+            }
             var data = PGStore.update(function (d) {
-                d.defaultFont = family;
-                d.defaultFontPS = ps;
+                d.defaultFont = choice.label;
+                d.defaultFontPS = choice.ps;
             });
-            return PGHost.ok({ defaultFont: data.defaultFont, postScriptName: ps });
+            return PGHost.ok({ defaultFont: data.defaultFont, postScriptName: choice.ps });
         });
     });
 
@@ -250,18 +342,21 @@
         if (!market) {
             return PGHost.fail("Polyglot was not told which market this font is for.");
         }
-        var ps = family ? postScriptFor(family) : null;
-        if (family && !ps) {
-            return PGHost.fail("'" + family + "' is not installed on this computer.");
-        }
+        var typed = (args && args.postScriptName) ? String(args.postScriptName) : null;
+        var clearing = !family && !typed;
+
         return PGHost.undoGroup("Polyglot: set a market font", function () {
+            var choice = clearing ? null : resolveChoice(family, typed);
+            if (choice && choice.error) {
+                return PGHost.fail(choice.error);
+            }
             var data = PGStore.update(function (d) {
                 if (!d.marketFontsPS) {
                     d.marketFontsPS = {};
                 }
-                if (family) {
-                    d.marketFonts[market] = family;
-                    d.marketFontsPS[market] = ps;
+                if (choice) {
+                    d.marketFonts[market] = choice.label;
+                    d.marketFontsPS[market] = choice.ps;
                 } else {
                     delete d.marketFonts[market];
                     delete d.marketFontsPS[market];

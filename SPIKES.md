@@ -411,3 +411,43 @@ this session: it reports by writing files, and that version has
 that on is the user's call, as `spikes/README.md` already says. Spike 8
 is expected to fail there and say so in its own words; the rest of the
 suite is the part genuinely worth watching.
+
+## After Effects accepts a font name it has never heard of
+
+Measured in 26.0 while building the by-name font fallback, by setting
+`TextDocument.font` on a throwaway layer and reading it back:
+
+| name | result |
+|---|---|
+| `ArialMT` | accepted |
+| `Arial` | accepted |
+| `Helvetica Neue` | throws, *Contains invalid character 32* |
+| `NoSuchFontXYZ` | **accepted, and reads back unchanged** |
+
+So a round trip says whether a name is *usable*, never whether the font
+is *installed*. After Effects stores a name it does not know without
+complaint and substitutes a face when it draws.
+
+This was going to be the fallback's validation, and it would have been a
+false pass of exactly the Spike 4 kind - a check that always says yes.
+What the fallback actually does is reject names After Effects refuses
+outright (spaces and other invalid characters), and say plainly that it
+cannot check installation on a host without `app.fonts`.
+
+Worth knowing beyond the fallback: nothing on a pre-24.0 host can verify
+a font, Check included, because `fontInstalled` needs `app.fonts` too.
+
+## Setting a font for a market had no workflow
+
+Found by the user, not by a test. "+ Add market font" called
+`openChooser("")`, and `forMarket` was computed as
+`pick.market !== null && pick.market !== ""` - false for `""`. So the
+chooser titled itself "The default font for all connected text" and
+`useFont` called `setDefaultFont`: **the button for adding a market font
+set the default font instead**, with nothing to say so.
+
+There is now a market step before the font step, offering this project's
+markets plus the ones Polyglot ships names for, minus those that already
+have a font; and an existing market font can be removed. `fontSettings`
+returns `markets` so the step has something to offer before Localise has
+run.
