@@ -157,7 +157,7 @@ const Content = (() => {
           ])
         : null,
 
-      ...row.cells.map((cell) => cell.type === "Text" ? textField(row, cell) : fileField(cell)),
+      ...row.cells.map((cell) => cell.type === "Text" ? textField(row, cell) : fileField(row, cell)),
       gap(3),
       note("Text is written into the comps when you press Enter or leave the field. Shift+Enter adds a line break.")
     ]);
@@ -201,20 +201,73 @@ const Content = (() => {
     ]);
   }
 
-  /* Footage and logo take a file. Choosing one is not built yet, so this
-     says so rather than offering a control that does nothing. */
-  function fileField(cell) {
+  /* Footage and logo take a file: the name, what it is, and the one
+     button that changes it. D-09 draws the thumbnail, the filename in
+     mono and Replace on the right. */
+  function fileField(row, cell) {
+    const has = !!cell.file;
     return el("div", { class: "file-row" }, [
-      el("div", { class: "th no" }),
+      el("div", { class: `th${has ? "" : " no"}` }),
       el("div", { class: "what" }, [
         el("div", { class: "field-head", style: "margin:0" }, [
           el("span", { class: "nm", text: cell.variable }),
-          el("span", { class: "tg", text: cell.type })
+          el("span", { class: "tg", text: cell.type }),
+          !has
+            ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), "No file"])
+            : (cell.enlargedTo
+                ? el("span", { class: `state${cell.enlargedTo > 120 ? " c" : ""}` },
+                     [cell.enlargedTo > 120 ? el("span", { class: "sq warn" }) : null,
+                      `Enlarged to ${cell.enlargedTo}%`])
+                : null)
         ]),
-        el("span", { class: "mn", text: "No file · choosing files is not built yet" })
+        el("span", { class: "mn", text: has ? baseName(cell.file) : "No file yet" })
       ]),
-      button("Add file", { small: true, disabled: true })
+      button(has ? "Replace" : "Add file", {
+        small: true,
+        onclick: () => pickFile(row, cell)
+      })
     ]);
+  }
+
+  function baseName(path) {
+    return String(path).split("/").pop();
+  }
+
+  async function pickFile(row, cell) {
+    const picked = await Bridge.chooseFile({
+      title: `Choose a file for ${cell.variable}`,
+      types: cell.type === "Logo" ? ["png", "ai", "eps", "psd", "svg"] : [],
+      hint: { market: row.market, variable: cell.variable, type: cell.type }
+    });
+    if (picked.cancelled) {
+      return;
+    }
+    if (!picked.ok) {
+      state.error = picked.error;
+      App.repaint();
+      return;
+    }
+
+    state.busy = true;
+    App.repaint();
+    const answer = await Bridge.call("setFile", {
+      market: row.market, variable: cell.variable, path: picked.path
+    });
+    state.busy = false;
+
+    if (!answer.ok) {
+      state.error = answer.error;
+    } else {
+      state.error = null;
+      /* the enlargement is the thing worth saying out loud */
+      const big = answer.data.enlarged || [];
+      state.message = big.length
+        ? `Enlarged past its own size in ${big.length} comp${big.length === 1 ? "" : "s"}: ` +
+          big.map((e) => `${e.comp} ${e.percent}%`).join(", ") + "."
+        : null;
+      await reload();
+    }
+    App.repaint();
   }
 
   /* ---------- writing ---------- */

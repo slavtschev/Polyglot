@@ -196,6 +196,16 @@ const Sample = (() => {
     return { ok: true, data: { market: args.market, comps: OUTPUTS, precomps: ["bg_loop", "grain"], created: 7 } };
   }
 
+  /* There is no file dialog outside After Effects, so the sample makes
+     up a plausible path. The hint carries the market and variable, which
+     is all a realistic filename needs. */
+  function chooseFile({ hint }) {
+    const h = hint || {};
+    const market = (h.market || "xx").toLowerCase();
+    const ext = h.type === "Logo" ? "png" : (h.variable === "scene" ? "mp4" : "jpg");
+    return { ok: true, path: `/Users/you/BlackFriday/Assets/${h.variable || "file"}_${market}.${ext}` };
+  }
+
   function answer(name, args) {
     /* The same rules the host applies, so the sample cannot be laxer
        than After Effects: with no font list the PostScript name is
@@ -218,6 +228,35 @@ const Sample = (() => {
       }
       return { label: typed };
     };
+
+    /* Footage and Logo take a file. The sample cannot measure anything,
+       so the scale is a stand-in: 100% normally, and a basename starting
+       "small" stands for a file smaller than the layer, which is the
+       state Check cares about. The rules around it are the host's. */
+    if (name === "setFile") {
+      const v = answers.getVariables.variables.find((x) => x.name === args.variable);
+      if (!v) return { ok: false, error: `There is no variable called '${args.variable}'.` };
+      if (v.type === "Text") return { ok: false, error: `'${args.variable}' takes words, not a file.` };
+      if (!answers.localised.markets.includes(args.market)) {
+        return { ok: false, error: `'${args.market}' has not been localised yet.` };
+      }
+      answers.content[args.market] = answers.content[args.market] || {};
+      if (!args.path) {
+        delete answers.content[args.market][args.variable];
+        return { ok: true, data: { market: args.market, variable: args.variable, file: null, layers: 0, enlarged: [] } };
+      }
+      const base = String(args.path).split("/").pop();
+      const big = /^small/i.test(base);
+      const scale = {};
+      const enlarged = [];
+      OUTPUTS.forEach((c) => {
+        const comp = c + "_" + args.market;
+        scale[comp] = big ? 134 : 100;
+        if (big) enlarged.push({ comp, layer: args.variable, percent: 134 });
+      });
+      answers.content[args.market][args.variable] = { file: args.path, scale };
+      return { ok: true, data: { market: args.market, variable: args.variable, file: args.path, layers: OUTPUTS.length, enlarged } };
+    }
 
     if (name === "setDefaultFont") {
       const choice = chooseFont(args);
@@ -345,11 +384,19 @@ const Sample = (() => {
           /* the host carries the worst fit per cell; the sample has to
              as well, or the panel cannot be seen in the state the
              design board draws */
-          const fit = (content[m] && content[m][v.name] && content[m][v.name].fit) || null;
+          const cellNow = (content[m] && content[m][v.name]) || null;
+          const fit = (cellNow && cellNow.fit) || null;
           const worst = fit ? Math.min(...Object.values(fit)) : null;
+          const scale = (cellNow && cellNow.scale) || null;
+          const most = scale ? Math.max(...Object.values(scale)) : null;
+          const file = (cellNow && cellNow.file) || null;
+          if (v.type !== "Text" && !file) missing++;
           return {
-            variable: v.name, type: v.type, text: r.text, from: r.from, set: !!r.text,
-            scaledTo: worst !== null && worst < 100 ? worst : null
+            variable: v.name, type: v.type, text: r.text, from: r.from,
+            set: v.type === "Text" ? !!r.text : !!file,
+            file,
+            scaledTo: worst !== null && worst < 100 ? worst : null,
+            enlargedTo: most !== null && most > 100 ? most : null
           };
         });
         return { market: m, cells, missing, comps: 5 };
@@ -578,5 +625,5 @@ const Sample = (() => {
     return { ok: true, data: answers[name] };
   }
 
-  return { answer };
+  return { chooseFile, answer };
 })();

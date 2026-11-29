@@ -50,5 +50,33 @@ const Bridge = (() => {
     });
   }
 
-  return { call, inHost, onProjectChange };
+  /* Choosing a file.
+
+     CEP's own dialog, not ExtendScript's File.openDialog: the latter is
+     modal to After Effects and would block the host while it is open,
+     which is the same wedge that makes a stray dialog stop scripting
+     dead. window.cep.fs is part of the CEP runtime and answers
+     {err, data: [paths]}.
+
+     Outside the host there is no dialog, so the sample is asked for a
+     path instead - the panel can still be walked through. */
+  async function chooseFile({ title = "Choose a file", types = [], hint = null } = {}) {
+    if (!inHost) {
+      /* the hint is only ever for the sample, so it can invent a
+         plausible filename; the host picks a real one */
+      return Sample.chooseFile({ title, types, hint });
+    }
+    if (!window.cep || !window.cep.fs || typeof window.cep.fs.showOpenDialog !== "function") {
+      return { ok: false, error: "This version of After Effects cannot open a file dialog from the panel." };
+    }
+    const answer = window.cep.fs.showOpenDialog(false, false, title, "", types);
+    /* err 0 is success; a cancelled dialog comes back with no paths */
+    if (answer.err !== 0) {
+      return { ok: false, error: "The file dialog could not be opened." };
+    }
+    const path = (answer.data && answer.data[0]) || null;
+    return path ? { ok: true, path } : { ok: false, cancelled: true };
+  }
+
+  return { call, inHost, onProjectChange, chooseFile };
 })();

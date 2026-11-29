@@ -128,6 +128,197 @@
         return { text: cell.text || "", from: null };
     }
 
+    /* ---------- files: Footage and Logo ---------- */
+
+    /* A file is not inherited the way text is. D-09: a market taking
+       another's text still keeps its own footage and logo, so this reads
+       one market's own cell and never follows "from". */
+    function fileFor(content, market, name) {
+        var cell = PGHas(content, market) ? PGGet(content[market], name) : null;
+        return (cell && cell.file) ? String(cell.file) : null;
+    }
+
+    /* Imported once per path: a link or a file chosen for five markets
+       should not become five copies in the project. */
+    function importOnce(path) {
+        var i, it;
+        for (i = 1; i <= app.project.numItems; i++) {
+            it = app.project.item(i);
+            if (it instanceof FootageItem && it.file && it.file.fsName === path) {
+                return it;
+            }
+        }
+        var io = new ImportOptions(new File(path));
+        var item = app.project.importFile(io);
+        item.parentFolder = assetsFolder();
+        return item;
+    }
+
+    function assetsFolder() {
+        var i, it;
+        for (i = 1; i <= app.project.numItems; i++) {
+            it = app.project.item(i);
+            if (it instanceof FolderItem && it.name === "Assets") {
+                return it;
+            }
+        }
+        return app.project.items.addFolder("Assets");
+    }
+
+    /* Spike 6: Keep leaves the clip alone, Trim ends it at the comp's
+       end, Loop time-remaps with loopOut("cycle"). Stills have no
+       duration and are left alone. */
+    function applyLength(layer, mode, comp) {
+        if (!layer.source || !layer.source.duration) {
+            return null;
+        }
+        layer.startTime = 0;
+        layer.inPoint = 0;
+
+        if (mode === "Trim") {
+            layer.outPoint = Math.min(layer.source.duration, comp.duration);
+        } else if (mode === "Loop") {
+            /* through the layer, not the property: property("Time Remap")
+               .enabled throws "canSetEnabled is false" */
+            layer.timeRemapEnabled = true;
+            layer.property("Time Remap").expression = 'loopOut("cycle")';
+            layer.outPoint = comp.duration;
+        }
+        return {
+            mode: mode,
+            gap: Math.max(0, comp.duration - layer.outPoint),
+            overrun: Math.max(0, layer.outPoint - comp.duration)
+        };
+    }
+
+    /* Spike 5: anchor in the middle, then scale and position. The frame
+       is the layer's own rendered size as the designer left it, not the
+       comp: D-05 says a logo "stays inside the layer's current size",
+       and a footage layer that fills only part of a comp should keep
+       doing that. Measured before the source is replaced, because
+       replaceSource changes layer.width. */
+    function placeFile(layer, item, variable, settings, comp) {
+        var scaleBefore = layer.property("Transform").property("Scale").value;
+        var frame = {
+            w: layer.width * (scaleBefore[0] / 100),
+            h: layer.height * (scaleBefore[1] / 100)
+        };
+
+        layer.replaceSource(item, false);
+
+        var source = { w: item.width, h: item.height };
+        var ref = comp.id + ":" + layer.index;
+        var own = PGGet(settings.perLayer || {}, ref);
+        var forAll = settings.forAll || {};
+        var placed;
+
+        if (variable.type === "Logo") {
+            placed = PGFit.logo(source, frame, forAll.fit || "Contain",
+                (own && own.position) ? own.position : "middle centre");
+        } else {
+            placed = PGFit.footage(source, frame, forAll.fit || "Fill",
+                (own && own.focus) ? own.focus : null);
+        }
+
+        layer.property("Transform").property("Anchor Point")
+            .setValue([item.width / 2, item.height / 2]);
+        layer.property("Transform").property("Scale")
+            .setValue([placed.scalePercent, placed.scalePercent]);
+        layer.property("Transform").property("Position")
+            .setValue([placed.position.x, placed.position.y]);
+
+        var length = (variable.type === "Footage")
+            ? applyLength(layer, forAll.length || "Trim", comp)
+            : null;
+
+        return { placed: placed, length: length };
+    }
+
+    PGHost.register("setFile", function (args) {
+        var market = (args && args.market) ? String(args.market) : null;
+        var name = (args && args.variable) ? String(args.variable) : null;
+        var path = (args && args.path) ? String(args.path) : null;
+
+        if (!market || !name) {
+            return PGHost.fail("Polyglot was not told which market and variable this file is for.");
+        }
+
+        var data = PGStore.read();
+        var variable = variableNamed(data, name);
+        if (!variable) {
+            return PGHost.fail("There is no variable called '" + name + "'.");
+        }
+        if (variable.type === "Text") {
+            return PGHost.fail("'" + name + "' takes words, not a file.");
+        }
+        if (path && !(new File(path)).exists) {
+            return PGHost.fail("There is no file at " + path + ".");
+        }
+
+        return PGHost.undoGroup("Polyglot: set a file", function () {
+            var comps = marketComps(market);
+            if (comps.length === 0) {
+                return PGHost.fail("'" + market + "' has not been localised yet.");
+            }
+
+            var item = path ? importOnce(path) : null;
+            var settings = PGGet(data.settings || {}, name) || {};
+            var touched = 0;
+            var scale = {};
+            var enlarged = [];
+            var i, j, layers, layer, outcome;
+
+            for (i = 0; i < comps.length; i++) {
+                layers = markedLayers(comps[i], name, 0, {}, []);
+                for (j = 0; j < layers.length; j++) {
+                    layer = layers[j];
+                    if (layer instanceof TextLayer || !item) {
+                        continue;
+                    }
+                    touched++;
+                    outcome = placeFile(layer, item, variable, settings, comps[i]);
+                    scale[comps[i].name] = PGRound(outcome.placed.scalePercent);
+                    if (PGFit.footageNeedsAPerson(outcome.placed, 120)) {
+                        enlarged.push({
+                            comp: comps[i].name,
+                            layer: layer.name,
+                            percent: PGRound(outcome.placed.scalePercent)
+                        });
+                    }
+                }
+            }
+
+            PGStore.update(function (d) {
+                if (!d.content[market]) {
+                    d.content[market] = {};
+                }
+                if (!path) {
+                    delete d.content[market][name];
+                    return;
+                }
+                d.content[market][name] = { file: path, scale: scale };
+            });
+
+            return PGHost.ok({
+                market: market,
+                variable: name,
+                file: path,
+                layers: touched,
+                enlarged: enlarged
+            });
+        });
+    });
+
+    function variableNamed(data, name) {
+        var i;
+        for (i = 0; i < data.variables.length; i++) {
+            if (data.variables[i].name === name) {
+                return data.variables[i];
+            }
+        }
+        return null;
+    }
+
     PGHost.register("contentTable", function () {
         var data = PGStore.read();
         var content = data.content || {};
@@ -158,6 +349,9 @@
                 resolved = resolve(content, market, v.name, 0);
                 if (v.type === "Text" && !resolved.text) {
                     flagged++;
+                } else if (v.type !== "Text" && !fileFor(content, market, v.name)) {
+                    /* D-11 draws "No file added" as something to review */
+                    flagged++;
                 }
                 cells.push({
                     variable: v.name,
@@ -165,7 +359,11 @@
                     text: resolved.text,
                     from: resolved.from,
                     loop: !!resolved.loop,
-                    set: v.type === "Text" ? !!resolved.text : false,
+                    set: v.type === "Text" ? !!resolved.text : !!fileFor(content, market, v.name),
+                    /* Footage and Logo: the file this market uses, and
+                       how far it had to be scaled to fit. */
+                    file: fileFor(content, market, v.name),
+                    enlargedTo: worstScale(content, market, v.name),
                     /* what the fit came out at, so Content can show it
                        beside the text the way the board does. The worst
                        comp, since that is the one a person would look
@@ -204,6 +402,29 @@
                 }
             }
             return (worst !== null && worst < 100) ? worst : null;
+        }
+
+        /* Footage errs the other way from text: the number that needs a
+           person is the largest, not the smallest, because enlarging a
+           file past its own size is what shows. */
+        function worstScale(all, forMarket, name) {
+            var perMarket = PGGet(all, forMarket);
+            var entry = perMarket ? PGGet(perMarket, name) : null;
+            var scales = entry ? entry.scale : null;
+            if (!scales) {
+                return null;
+            }
+            var most = null;
+            var comp;
+            for (comp in scales) {
+                if (!scales.hasOwnProperty(comp)) {
+                    continue;
+                }
+                if (most === null || scales[comp] > most) {
+                    most = scales[comp];
+                }
+            }
+            return (most !== null && most > 100) ? most : null;
         }
 
         function countGaps(list) {
