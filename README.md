@@ -29,6 +29,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `host/naming.jsx` | what a localised comp is called. Pure, and tested |
 | `js/markets.js` | the markets, config file and the project's own |
 | `js/groups.js` | the variable list, gathered under headings. Tested |
+| `js/pics.js` | the picture of a file, wherever one is shown |
 | `tools/serve.py` | static server for the browser preview, no-store |
 
 ## State
@@ -58,19 +59,22 @@ is built, and the first two Setup steps work against a real project:
   The chosen comps go to the store when the step is left, so a half-made
   choice is never written.
 
-- **Variables** — a name and a type, drag to reorder, a menu to rename or
-  delete. A variable's name is what the mark on a layer says, so renaming
-  rewrites every mark that names it and deleting clears them, each in one
-  undo step. Both say how many layers they will touch first.
+- **Variables** — a name and a type, drag to reorder. Click chooses,
+  Shift+Click chooses everything between, Cmd+Click or the square adds
+  one. Rename, duplicate and delete are icons on the row. A variable's
+  name is what the mark on a layer says, so renaming rewrites every mark
+  that names it (and carries its content along) and deleting clears them,
+  each in one undo step. Both say how many layers they will touch first.
 
 - **Connect** — the variables with how many outputs each is connected in.
-  The one you pick opens underneath: its outputs, the layer selected in
-  After Effects, and the two ways to connect — the selected layer, or
-  every layer of a given name across all outputs, precomps included.
-  Each output names the layers that carry the variable, so "is it on the
-  layer I meant?" is answered on the screen; past four outputs the list
-  shows the ones still missing it and keeps the rest behind "show all".
-  Disconnect takes a variable off every layer it is on.
+  The one you pick opens underneath in two lines: the layer selected in
+  After Effects with Connect beside it, then where the variable is, By
+  name, Settings and Disconnect. It used to list every output between
+  the layer and the button, which put the button below the fold; the
+  outputs, and the layers in each, now unfold when asked for and scroll
+  in a space of their own. By name takes every layer of a given name
+  across all outputs, precomps included. Disconnect takes a variable off
+  every layer it is on.
 
   Its **settings** open from a connected variable, and differ by type:
   Text gets the scale-to-fit switch and says which layers are paragraph
@@ -194,25 +198,21 @@ still a group and a name, separately. Dragging a row onto a row of
 another group moves it there, in one undo step, because that is one
 gesture.
 
-The row is the selector: clicking a variable picks that one and
-nothing else, and its actions — duplicate, rename, group, delete —
-appear directly underneath it. Clicking a row used to *add* it to what
-was picked, so a second click left two picked, the row's own actions
-went away, and Duplicate was nowhere to be found. Adding to a
-selection is the square's job; the row replaces it.
-They were behind a three-dot menu, which is two clicks and a read of a
-menu before anything happens, and the menu is gone now that the row
-carries them. Underneath rather than in a bar at the top, because on a
-long list a bar at the top is a scroll away from the thing it acts on;
-with two or more picked there is no one row to sit under, so the bar
-comes back with what can be done to a set.
+The row is the selector, as in any list: a click chooses that one,
+Shift+Click everything between, Cmd+Click or the square adds one. What
+can be done to a variable is on its own row, at the right - rename,
+duplicate, delete - and shows under the pointer or when the row is the
+one chosen. Four buttons used to open beneath the row, which moved the
+rest of the list down and offered Group for a single variable. Group is
+in the footer once two or more are chosen, with copy and delete for the
+set; for one variable, dragging it or the right-click menu does it.
 
-Several variables can be ticked and filed in one go, which is one undo
-step rather than twenty trips through the same menu. A variable can
-also be duplicated: same type, same group, same fit settings, a name of
-its own, placed right after the one it came from. The marks are not
-copied, because a mark names one variable - the copy starts
-unconnected, which is what "similar" means here.
+Renaming happens where the name is: double-click it, press the pencil,
+or F2. Enter keeps it, Escape does not. Duplicating asks nothing. The
+copy takes the next free number ("title 2"), appears directly beneath
+the original, chosen, so F2 renames it. It has the same type, group and
+fit settings and no marks, because a mark names one variable. Deleting
+asks only if layers are marked, and asks on the row.
 
 Type - Text, Footage, Logo - is not a category. It says how a thing is
 written into After Effects, not what it is for, which is why three of
@@ -292,11 +292,29 @@ Early on every market is flagged — a Footage variable with no file yet
 counts as missing — so the two were the same list and the switch read
 as broken; it says what it would have said instead.
 
-A list of markets, then one market as a form. Board D-08 draws a table,
-markets down and variables across, in a **1472px** panel; board D-09
-draws the same data in **460px**, which is what a docked panel is, so the
-form is what most people see and it is what is built. The table follows
-when the panel is wide.
+There are two ways in. **By market** is a list of markets, then one
+market as a form: its words, and a line per file. **By variable** is the
+other way round, every market side by side under each variable, words as
+fields and files as pictures, with search, a Missing filter, and a
+switch for words or files alone. Board D-08 draws that as a table in a
+1472px panel; tiles say the same in the 460px a docked panel has.
+
+**Changing a file is a picture, then a file.** Clicking a picture opens
+the files for that variable, and clicking one of those places it and
+comes back. It shows what has been used for the variable before, then
+the project's own footage in its own folders, with stills and video
+apart. Upload and Link are at the top. Nothing is confirmed, because it
+is one undo step and the message says what happened.
+
+Several markets take one file together: tick their pictures (or Choose
+all, or Shift+Click), choose once. The markets are also chips at the top
+of the library, so a file being chosen for one can be sent to more. That
+is one write and one undo step in After Effects, not one per market.
+
+A file dragged from Finder onto a picture goes into that market; dropped
+on a ticked one it goes into all that are ticked. This depends on the
+path a panel is given for a dropped file, which the browser preview can
+only imitate.
 
 Text is held until **Apply**. The brief asked for "Enter writes to the
 comps immediately", and that is what was built first; in use it meant
@@ -331,10 +349,9 @@ the comps as it stands, for when the two have come apart — comps
 deleted and made again hold the master's words while the store still
 holds the market's.
 
-Footage and logo take a file two ways: **Add file**, which opens CEP's
-own dialog, and **Link**, which fetches the file over https and saves it
-in a `Polyglot downloads` folder beside the project — never a temporary
-folder, because After Effects keeps a path, not a copy. The fetch uses
+**Link** fetches a file over https and saves it in a `Polyglot
+downloads` folder beside the project — never a temporary folder, because
+After Effects keeps a path, not a copy. The fetch uses
 Node, which the manifest now asks CEP for (`--enable-nodejs`): a panel is
 served from `file://`, so its own `fetch` is cross-origin to everything
 and is refused before it starts. Where Node is missing the panel's fetch
@@ -432,10 +449,13 @@ meant. After Effects comes forward when a comp opens and the panel may
 be behind it, so the panel says which comp it opened, and names the
 output it came out of when the two differ.
 
-Add file is wired to Content, opening it at the market and field the
-item is about, with that field marked. It was disabled from the days
-before Content could take files at all, and the footnote under it
-still said choosing files was not built.
+Add file and Replace file open the files for that variable in Content,
+with the item's market already chosen.
+
+A file that has been set is no longer reported as missing: until
+December 2026 every file-backed variable was, whether it had one or not.
+Footage enlarged past 120% is an item of its own, with the size in each
+format and Replace file.
 
 Accept is stored against the content it was accepted for, so changing
 the text brings the item back rather than leaving it hidden.
@@ -445,10 +465,8 @@ It reads as a list of complaints with no statement of what was looked
 at or what to do about it, and the answer to "how is this meant to
 work" belongs on the screen rather than in a handover document.
 
-Two things it does not do yet: footage enlarged above 120% and missing
-files, which Content now knows about but Check does not yet read; and
-the frames show each format's shape rather than a rendered still, which
-needs the preview work.
+One thing it does not do yet: the frames show each format's shape rather
+than a rendered still, which needs the preview work.
 
 ## Export
 
@@ -493,6 +511,30 @@ because both of its findings fail silently:
 If no item reaches `QUEUED`, nothing is sent and it says so rather than
 reporting a success that did not happen.
 
+## What reacts, and what it means
+
+One set of rules for the whole panel, at the end of `css/panel.css`: a
+thing that reacts can be pressed, and a thing that can be pressed reacts.
+
+- a hand over what works, an arrow over the rest; lines that are only to
+  be read never light up
+- hover lifts the surface, in light and never in lime, because lime says
+  something is done
+- a line that opens something moves its chevron; what can be done to a
+  line appears on it
+- in the two trees the whole line works, not only the box on it
+- what was just changed is lit once and fades
+- a lime ring for the keyboard, and only for the keyboard
+- no movement when the system asks for less of it
+
+**Nothing is repainted under a finger.** A paint replaces every button,
+and a click is a press and a release on the same one. The press that
+brings the panel forward from After Effects also gives it focus, focus
+makes it read the project again, and the answer used to arrive between
+the two: that is why Connect took two clicks, and it could have been any
+button. While something is pressed a paint is owed (`watchPresses` in
+`js/app.js`) and is paid once the click has been through.
+
 ## When a screen cannot be drawn
 
 A view clears the body and then paints into it, so anything it throws
@@ -521,18 +563,26 @@ comps, the markets that have content, the markets that have comps, and
 how many files are set. A panel that looks like it is remembering
 another project is answered by reading what it holds.
 
-Forget everything throws all of it away and leaves the comps, the
-folders and the files exactly where they are. It forgets; it does not
-delete.
+Each kind opens to the things in it, and any of them can be ticked and
+forgotten: one variable, one market's content, one font. Forget
+everything is still there for all of it. Either way the comps, the
+folders and the files stay exactly where they are. It forgets; it does
+not delete.
 
 A brand-new project turned up holding another project's content, so
 the data is now checked against the project rather than trusted. A
-store that names output comps, none of which are in the project by id
-or by name, was written for something else: it is held back, the panel
-behaves as a project Polyglot has never touched, and a strip above the
-tabs says what was found and offers to forget it or to keep it. A
-store with no outputs yet has nothing to check and is taken as this
-project's.
+store that names output comps, none of which this project has, was
+written for something else: it is held back, the panel behaves as a
+project Polyglot has never touched, and a strip above the tabs says what
+was found and offers to forget it or to keep it. A store with no outputs
+yet has nothing to check and is taken as this project's.
+
+An output counts as here when a comp has its name, or when every id in
+the store belongs to a comp. The first version accepted any one id on
+any item, and item ids are small numbers that every project has, so it
+could take a stranger's data for its own. What is held back is also kept
+apart under a name of its own (`held`), so working in the project no
+longer writes over it before the question is answered.
 
 Nothing is thrown away on a guess, because deleting every output comp
 on purpose reads exactly the same way — hence the two buttons rather
@@ -604,6 +654,7 @@ node tools/check-js.mjs     # the panel's own JavaScript
 node tools/test-fit.mjs     # the fitting maths
 node tools/test-naming.mjs  # what a localised comp is called
 node tools/test-groups.mjs  # how the variable list is gathered
+node tools/test-host.mjs    # the store, variables, forgetting and Check, on a pretend project
 node tools/test-json.mjs    # the bundled JSON
 node tools/test-wrap.mjs    # the computed fit
 ```

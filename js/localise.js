@@ -360,13 +360,19 @@ const Localise = (() => {
     return state.existing.rows.reduce((n, r) => n + r.present, 0);
   }
 
+  let anchor = null;
+
   function marketRow(m) {
     const on = state.chosen.has(m.code);
     const already = state.existing && state.existing.markets.includes(m.code);
     return el("button", {
-      class: "r", type: "button",
-      onclick: () => {
-        if (on) state.chosen.delete(m.code); else state.chosen.add(m.code);
+      class: "r", type: "button", "data-market": m.code,
+      onclick: (e) => {
+        if (e.shiftKey && anchor) {
+          const order = [...document.querySelectorAll("#body [data-market]")].map((n) => n.dataset.market);
+          for (const code of UI.between(order, anchor, m.code)) state.chosen.add(code);
+        } else if (on) state.chosen.delete(m.code); else state.chosen.add(m.code);
+        anchor = m.code;
         refreshPlan().then(() => App.repaint());
       }
     }, [

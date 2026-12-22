@@ -173,7 +173,10 @@ const Outputs = (() => {
         }, [state.open.has(node.id) ? caretDown() : caretRight()])
       : el("span", { class: "cv" });
 
-    return el("div", { class: "tr", style: `padding-left:${depth * 22}px` }, [
+    /* The whole line works, not only the box on it: a comp is ticked,
+       a folder opens, and the box ticks what a folder holds. */
+    return el("div", { class: "tr go", style: `padding-left:${depth * 22}px`,
+      onclick: (e) => { if (isFolder) toggleOpen(node.id); else toggle(node, e); } }, [
       ...guides,
       caret,
       el("button", {
@@ -182,7 +185,7 @@ const Outputs = (() => {
         role: "checkbox",
         "aria-checked": mark === "on" ? "true" : (mark === "part" ? "mixed" : "false"),
         "aria-label": node.name,
-        onclick: () => toggle(node)
+        onclick: (e) => { e.stopPropagation(); toggle(node, e); }
       }),
       el("span", {
         class: `nm ${isFolder ? "folder" : "comp"}${isFolder && picked === 0 ? " quiet" : ""}`,
@@ -211,9 +214,19 @@ const Outputs = (() => {
     App.repaint();
   }
 
+  function compsOnScreen(nodes) {
+    return nodes.reduce((all, n) => all.concat(
+      n.kind === "comp" ? [n.id] : (state.open.has(n.id) ? compsOnScreen(n.children) : [])), []);
+  }
+
   /* Ticking a folder ticks everything in it; untick clears the lot. */
-  function toggle(node) {
-    if (node.kind === "comp") {
+  let anchor = null;
+
+  function toggle(node, e) {
+    if (e && e.shiftKey && anchor !== null && node.kind === "comp") {
+      /* everything between, as in any list */
+      for (const id of UI.between(compsOnScreen(state.tree), anchor, node.id)) state.chosen.add(id);
+    } else if (node.kind === "comp") {
       if (state.chosen.has(node.id)) state.chosen.delete(node.id);
       else state.chosen.add(node.id);
     } else {
@@ -224,6 +237,7 @@ const Outputs = (() => {
         else state.chosen.add(c.id);
       }
     }
+    if (node.kind === "comp") anchor = node.id;
     App.repaint();
   }
 

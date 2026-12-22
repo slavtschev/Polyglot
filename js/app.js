@@ -51,6 +51,14 @@ const App = (() => {
     dom.foreign = document.getElementById("foreign");
 
     dom.refresh.addEventListener("click", () => refresh(true));
+    watchPresses();
+    /* A file let go anywhere but on a field that takes one would open
+       in place of the panel. */
+    for (const type of ["dragover", "drop"]) {
+      window.addEventListener(type, (e) => {
+        if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault();
+      });
+    }
     Bridge.onProjectChange(() => refresh());
 
     /* The market list, config file and the project's own, before the
@@ -87,8 +95,10 @@ const App = (() => {
     state.localised = localised.ok && localised.data.markets.length > 0;
     state.census = localised.ok ? localised.data : null;
 
-    const view = currentStep().view;
-    if (view) {
+    /* The view on screen, which on Content, Check and Export is the
+       tab's and not the Setup step behind it. */
+    const view = shownView();
+    if (view && view.load) {
       await view.load();
     }
     state.loading = false;
@@ -137,7 +147,49 @@ const App = (() => {
     return STEPS.find((s) => s.id === state.step) || STEPS[0];
   }
 
+  function shownView() {
+    if (state.tab === "setup") return currentStep().view;
+    const tab = TABS.find((t) => t.id === state.tab);
+    return tab ? tab.view : null;
+  }
+
+  /* ---------- never repaint under a finger ----------
+
+     A paint replaces every button on screen. A click is a press and a
+     release on the same button, so a paint that lands between the two
+     leaves the release on a button that was never pressed, and nothing
+     happens. Coming back from After Effects guarantees it: the press
+     that lands on the panel is also what gives it focus, focus is what
+     makes the panel read the project again, and the answer arrives
+     while the button is still down. That is why Connect selected layer
+     took two clicks - and it could happen to any button on any tab.
+
+     So while something is pressed a paint is owed rather than done, and
+     is paid as soon as the click has been through. */
+  let pressed = false;
+  let owed = null;
+
+  function watchPresses() {
+    const release = () => {
+      if (!pressed) return;
+      /* after the click, which follows the release in the same turn */
+      setTimeout(() => {
+        pressed = false;
+        const draw = owed;
+        owed = null;
+        if (draw) draw();
+      }, 0);
+    };
+    window.addEventListener("pointerdown", () => { pressed = true; }, true);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    /* released outside the panel, where no pointerup reaches it */
+    window.addEventListener("pointermove", (e) => { if (!e.buttons) release(); }, true);
+    window.addEventListener("blur", release);
+  }
+
   function paint() {
+    if (pressed) { owed = paint; return; }
     paintHeader();
     paintForeign();
     paintTabs();
@@ -159,7 +211,7 @@ const App = (() => {
     const comps = f.comps.length ? f.comps.join(", ") : "comps";
     slot.append(el("div", { class: "p-foreign" }, [
       el("b", { text: "Data from another project. " }),
-      el("span", { text: `This project file carries ${f.variables} variable${f.variables === 1 ? "" : "s"} and ${f.outputs} output comp${f.outputs === 1 ? "" : "s"} (${comps}), none of which are here. It is being ignored.` }),
+      el("span", { text: `This project file carries ${f.variables} variable${f.variables === 1 ? "" : "s"} and ${f.outputs} output comp${f.outputs === 1 ? "" : "s"} (${comps}), none of which are here. It is being ignored, and kept until you choose.` }),
       el("div", { class: "chips", style: "margin-top:10px" }, [
         UI.button("Forget it", { small: true, kind: "pri", onclick: () => forgetForeign() }),
         UI.button("It is this project's", { small: true, onclick: () => claimForeign() })
@@ -168,13 +220,14 @@ const App = (() => {
   }
 
   async function forgetForeign() {
-    await Bridge.call("forgetEverything");
+    await Bridge.call("forgetForeign");
     await refresh();
   }
 
   async function claimForeign() {
-    await Bridge.call("claimStoredData");
+    const answer = await Bridge.call("claimStoredData");
     await refresh();
+    if (!answer.ok) say(answer.error, true);
   }
 
   function paintHeader() {
@@ -253,8 +306,31 @@ const App = (() => {
      keep it says so, and gets the cursor back where it was. */
   function paintBody() {
     const keep = focusedField();
+    if (scrolled.key) scrolled.at[scrolled.key] = dom.body.scrollTop;
     drawBody();
     restoreFocus(keep);
+    restoreScroll();
+  }
+
+  /* Where each screen was scrolled to. Repainting a screen leaves it
+     where it was; opening one inside it starts at the top; and coming
+     back out returns to the row that was left. A view with screens of
+     its own names the one showing. */
+  const scrolled = { key: null, at: {} };
+
+  function restoreScroll() {
+    const view = shownView();
+    scrolled.key = [state.tab, state.tab === "setup" ? state.step : "",
+                    view && view.screen ? view.screen() : ""].join("|");
+    const to = scrolled.at[scrolled.key] || 0;
+    dom.body.scrollTop = to;
+    /* text fields size themselves just after the paint */
+    queueMicrotask(() => { dom.body.scrollTop = to; });
+  }
+
+  function forgetScroll() {
+    scrolled.key = null;
+    scrolled.at = {};
   }
 
   function focusedField() {
@@ -268,9 +344,12 @@ const App = (() => {
 
   function restoreFocus(keep) {
     if (!keep) return;
-    const node = dom.body.querySelector(`[data-keep-focus="${keep.key}"]`);
+    /* compared rather than put in a selector: a variable's name is part
+       of the key, and a person may have put a quote in it */
+    const node = [...dom.body.querySelectorAll("[data-keep-focus]")]
+      .find((n) => n.dataset.keepFocus === keep.key);
     if (!node) return;
-    node.focus();
+    node.focus({ preventScroll: true });
     if (keep.at !== null && typeof node.setSelectionRange === "function") {
       const at = Math.min(keep.at, node.value.length);
       node.setSelectionRange(at, at);
@@ -354,6 +433,7 @@ const App = (() => {
     if (!tab) return;
     if (tab.id !== "setup" && !state.localised) return;
     state.tab = id;
+    forgetScroll();
     if (tab.view && tab.view.onEnter) tab.view.onEnter();
     paint();
     if (tab.view && tab.view.load) {
@@ -371,6 +451,7 @@ const App = (() => {
        did. */
     state.tab = "setup";
     state.step = id;
+    forgetScroll();
     /* Entering a step closes anything it had drilled into, so the rail
        always takes you to the step itself. */
     if (step.view && step.view.onEnter) step.view.onEnter();
@@ -391,6 +472,8 @@ const App = (() => {
   }
 
   function repaint() {
+    /* a whole paint already owed covers this one */
+    if (pressed) { owed = owed || repaint; return; }
     /* The tabs carry counts that come from the views, so they are part of
        a repaint: accepting an item in Check has to change the number on
        the Check tab. */
@@ -399,7 +482,13 @@ const App = (() => {
     paintFooter();
   }
 
-  return { start, refresh, goToStep, goToTab, repaint, refreshLocked, currentStepId };
+  /* Typing changes what the footer offers and nothing else, so a field
+     can ask for that alone and be left standing. */
+  function repaintFooter() {
+    paintFooter();
+  }
+
+  return { start, refresh, goToStep, goToTab, repaint, repaintFooter, refreshLocked, currentStepId };
 })();
 
 document.addEventListener("DOMContentLoaded", () => {

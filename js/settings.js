@@ -156,18 +156,22 @@ const Settings = (() => {
 
   function layerRow(d, l) {
     const own = describeException(d, l);
-    const row = el("button", {
+    /* nothing is set per layer for text, so those are lines to read
+       and not buttons that do nothing */
+    const still = d.type === "Text";
+    const row = el(still ? "div" : "button", {
       class: "r",
-      type: "button",
-      onclick: () => {
-        if (d.type === "Text") return;              /* nothing per layer for text */
+      type: still ? null : "button",
+      "aria-expanded": still ? null : (state.openLayer === l.ref ? "true" : "false"),
+      onclick: still ? null : () => {
         state.openLayer = state.openLayer === l.ref ? null : l.ref;
         App.repaint();
       }
     }, [
       el("span", { class: "mn", style: "font-weight:600;min-width:46px", text: l.format }),
       el("span", { class: "label", text: l.path ? `${l.path} › ${l.layer}` : l.layer }),
-      el("span", { class: `m${own.own ? " k" : ""}`, text: own.text })
+      el("span", { class: `m${own.own ? " k" : ""}`, text: own.text }),
+      still ? null : el("span", { class: `turn${state.openLayer === l.ref ? " open" : ""}` }, [UI.chevron()])
     ]);
 
     if (state.openLayer !== l.ref) return row;

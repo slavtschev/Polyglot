@@ -24,6 +24,9 @@ var PGStore = (function () {
     var NS = "http://polyglot.design/ns/1.0/";
     var PREFIX = "pg";
     var PROP = "data";
+    /* another project's data, moved aside when this one is first
+       written to, until a person says what to do with it */
+    var HELD = "held";
     var VERSION = 1;
 
     var loaded = false;
@@ -102,26 +105,38 @@ var PGStore = (function () {
        Save As and Collect Files carry a working panel. A brand-new
        project turned up holding another one's content, so the data is
        checked against the project rather than trusted: a store that
-       names output comps, none of which are here by id or by name, was
-       written for something else. A store with no outputs yet has
-       nothing to check and is taken as this project's.
+       names output comps, none of which are here, was written for
+       something else. A store with no outputs yet has nothing to check
+       and is taken as this project's.
+
+       A comp with the right name is proof enough. An id alone is not:
+       ids are only unique inside one project, so a new project easily
+       has some item wearing one of the old numbers. Ids count only when
+       every output's id is a comp here, which is what a project whose
+       comps were all renamed looks like.
 
        Deleting every output comp on purpose would read the same way,
        so nothing is thrown away - the data is held back, and the panel
        offers to keep it or forget it. */
     function belongsHere(data) {
         var outputs = data.outputs || [];
-        var i, named;
+        var i, item;
 
         if (data.claimed || outputs.length === 0 || !app.project) {
             return true;
         }
         for (i = 0; i < outputs.length; i++) {
-            if (itemById(outputs[i].id) || compCalled(outputs[i].name)) {
+            if (compCalled(outputs[i].name)) {
                 return true;
             }
         }
-        return false;
+        for (i = 0; i < outputs.length; i++) {
+            item = itemById(outputs[i].id);
+            if (!item || !(item instanceof CompItem)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     function itemById(id) {
@@ -160,27 +175,40 @@ var PGStore = (function () {
             return blank();
         }
         try {
+            heldBack = null;
             var meta = new XMPMeta(app.project.xmpPacket || "");
-            var v = meta.getProperty(NS, PROP);
-            if (!v) {
-                return blank();
-            }
-            var parsed = merge(blank(), JSON.parse(String(v.value)));
-            if (!belongsHere(parsed)) {
+            var aside = parsedFrom(meta, HELD);
+            var parsed = parsedFrom(meta, PROP);
+            if (parsed && !belongsHere(parsed)) {
                 /* held back, not destroyed: the panel asks */
                 heldBack = parsed;
                 return blank();
             }
-            heldBack = null;
-            return parsed;
+            heldBack = aside;
+            return parsed || blank();
         } catch (e) {
             return blank();
         }
     }
 
+    function parsedFrom(meta, prop) {
+        var v = meta.getProperty(NS, prop);
+        return v ? merge(blank(), JSON.parse(String(v.value))) : null;
+    }
+
     /* Writing touches the project, so it belongs in the caller's undo
-       group. Returns true, or throws a plain sentence. */
+       group. Returns true, or throws a plain sentence.
+
+       Data that is being held back is moved aside first. It used to be
+       written over by the first thing anyone did in the project, which
+       made "held back" last exactly one click. */
     function write(data) {
+        read();
+        put(data, heldBack);
+        return true;
+    }
+
+    function put(data, aside) {
         if (!app.project) {
             throw new Error("No project is open in After Effects.");
         }
@@ -190,8 +218,13 @@ var PGStore = (function () {
         var payload = JSON.stringify(merge(blank(), data));
         var meta = new XMPMeta(app.project.xmpPacket || "");
         meta.setProperty(NS, PROP, payload);
+        if (aside) {
+            meta.setProperty(NS, HELD, JSON.stringify(aside));
+        } else {
+            meta.deleteProperty(NS, HELD);
+        }
         app.project.xmpPacket = meta.serialize();
-        return true;
+        heldBack = aside;
     }
 
     /* Read, change one thing, write. */
@@ -229,14 +262,25 @@ var PGStore = (function () {
 
     /* The person says the held-back data is this project's after all.
        It is written back with the flag that stops the question being
-       asked again. */
+       asked again. Refused when something has been set up here since:
+       there is one store, and taking the old one would lose the new. */
     function claim() {
-        if (!heldBack) {
-            return false;
+        var now = read();
+        var was = heldBack;
+        if (!was) {
+            throw new Error("There is nothing held back to keep.");
         }
-        heldBack.claimed = true;
-        write(heldBack);
-        heldBack = null;
+        if (now.variables.length || now.outputs.length) {
+            throw new Error("This project has been set up since. Forget what is stored for it in Organise first, then take the older data.");
+        }
+        was.claimed = true;
+        put(was, null);
+        return true;
+    }
+
+    /* The held-back data, thrown away, and this project's own kept. */
+    function dropForeign() {
+        put(read(), null);
         return true;
     }
 
@@ -247,6 +291,7 @@ var PGStore = (function () {
         blank: blank,
         foreign: foreign,
         claim: claim,
+        dropForeign: dropForeign,
         namespace: NS
     };
 }());

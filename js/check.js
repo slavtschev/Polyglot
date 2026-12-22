@@ -114,8 +114,7 @@ const Check = (() => {
     if (!state.explaining) {
       return el("div", { style: "margin-bottom:12px" }, [
         el("button", {
-          class: "m k", type: "button", text: "What is checked?",
-          style: "text-decoration:underline;text-underline-offset:3px;border:0;background:transparent;padding:0",
+          class: "ask", type: "button", text: "What is checked?",
           onclick: () => { state.explaining = true; App.repaint(); }
         })
       ]);
@@ -196,6 +195,7 @@ const Check = (() => {
   function headlineFor(item) {
     if (item.issue === "scaled") return `Text scaled to ${Math.round(item.percent)}%`;
     if (item.issue === "missing-file") return "No file added";
+    if (item.issue === "enlarged") return `Enlarged to ${Math.round(item.percent)}%`;
     return "No text entered";
   }
 
@@ -206,12 +206,18 @@ const Check = (() => {
     if (item.issue === "missing-file") {
       return `The master file is used in ${item.market}.`;
     }
+    if (item.issue === "enlarged") {
+      return `${Pics.nameOf(item.file)} is smaller than its layer. Past ${state.data.thresholds.footage}% it starts to soften.`;
+    }
     return `The master text is used in ${item.market}.`;
   }
 
   function bodyFor(item) {
     if (item.issue === "scaled") {
       return [formatsFor(item), gap(2), compare(item)];
+    }
+    if (item.issue === "enlarged") {
+      return [formatsFor(item)];
     }
     if (item.issue === "missing-file") {
       return [el("div", { style: "display:flex;gap:16px" }, [
@@ -237,7 +243,9 @@ const Check = (() => {
 
     return el("div", { class: "formats" }, names.map((comp) => {
       const percent = fit[comp];
-      const bad = percent < state.data.thresholds.text;
+      const bad = item.issue === "enlarged"
+        ? percent > state.data.thresholds.footage
+        : percent < state.data.thresholds.text;
       const shape = shapeOf(comp);
       return el("div", { class: `format${bad ? " bad" : ""}` }, [
         el("div", { class: "frame", style: `width:${shape.w}px;height:${shape.h}px` }),
@@ -300,6 +308,13 @@ const Check = (() => {
         openComp
       ];
     }
+    if (item.issue === "enlarged") {
+      return [
+        button("Replace file", { kind: "pri", onclick: () => goEdit(item) }),
+        accept,
+        openComp
+      ];
+    }
     if (item.issue === "scaled") {
       return [
         accept,
@@ -316,8 +331,11 @@ const Check = (() => {
   }
 
   function footnoteFor(item) {
+    if (item.issue === "enlarged") {
+      return "Replace file opens the files for this variable. Accept keeps this one, and the item comes back if the file changes.";
+    }
     if (item.issue === "missing-file") {
-      return `Add file opens ${item.market} in Content, where a file comes from the project, from disk or from a link. Accept keeps the master file instead, and the item comes back if the content changes.`;
+      return `Add file opens the files for this variable: in the project, on disk or from a link. Accept keeps the master file instead, and the item comes back if the content changes.`;
     }
     if (item.issue === "scaled") {
       return "Accept hides the item until the text changes. Edit text opens the cell in Content. Change settings opens this variable in Connect. The percentage is worked out, not measured — see Spike 4a.";

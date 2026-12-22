@@ -95,7 +95,8 @@ const Groups = (() => {
             onclick: o.onFold
           }, [chevron()])
         : null,
-      UI.el("span", { class: "nm", text: section.name }),
+      /* the field, while the group is being renamed where it stands */
+      o.naming || UI.el("span", { class: "nm", text: section.name }),
       UI.el("span", { class: "ct", text: String(section.items.length) }),
       o.menu || null
     ]);

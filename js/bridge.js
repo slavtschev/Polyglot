@@ -110,6 +110,32 @@ const Bridge = (() => {
     return paths.length ? { ok: true, paths } : { ok: false, cancelled: true };
   }
 
+  /* What the panel can draw of a file, or null when it cannot. The
+     manifest allows the panel to read files, which is what lets an
+     image on disk be shown as one. */
+  function picture(path) {
+    const kind = /\.(jpe?g|png|gif|webp|bmp|svg)$/i.test(path) ? "img"
+      : (/\.(mp4|m4v|mov|webm)$/i.test(path) ? "video" : null);
+    if (!kind) return null;
+    if (!inHost) return { kind: "img", src: Sample.picture(path) };
+    const parts = String(path).replace(/\\/g, "/").split("/").map(encodeURIComponent);
+    /* C: is a drive, not something to escape */
+    const href = parts.join("/").replace(/^([A-Za-z])%3A/, "/$1:");
+    /* a moment in, because so much footage opens on black */
+    return { kind, src: `file://${href}${kind === "video" ? "#t=0.5" : ""}` };
+  }
+
+  /* The files let go over a field. Their paths are there because the
+     manifest turns Node on; without one there is nothing to import. */
+  function droppedPaths(e) {
+    const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+    if (!files.length) return { ok: false, error: "Only files from the Finder or Explorer can be dropped here. For something already in the project, click and pick it from the list." };
+    const paths = inHost ? files.map((f) => f.path).filter(Boolean)
+                         : files.map((f) => `/Users/you/Desktop/${f.name}`);
+    return paths.length ? { ok: true, paths }
+      : { ok: false, error: "This version of After Effects does not tell the panel where a dropped file is. Use Upload instead." };
+  }
+
   /* Fetching a file from a link.
 
      Two ways, because neither is available everywhere. Node is the
@@ -238,5 +264,5 @@ const Bridge = (() => {
     return { ok: true, path: file };
   }
 
-  return { call, inHost, onProjectChange, chooseFile, chooseFiles, fetchLink, canFetchLinks };
+  return { call, inHost, onProjectChange, chooseFile, chooseFiles, fetchLink, canFetchLinks, picture, droppedPaths };
 })();

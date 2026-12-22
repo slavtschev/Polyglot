@@ -116,7 +116,7 @@ const Export = (() => {
             el("span", { class: "sq warn" }),
             el("span", { class: "label", text: `${d.notReviewed} item${d.notReviewed === 1 ? "" : "s"} not reviewed` }),
             el("button", {
-              class: "m k", style: "text-decoration:underline;text-underline-offset:3px;border:0;background:transparent",
+              class: "ask",
               type: "button", text: "Review",
               onclick: () => App.goToTab("check")
             })
@@ -241,12 +241,14 @@ const Export = (() => {
   function row(depth, caret, mark, name, right, onTick) {
     const guides = [];
     for (let i = 0; i < depth; i++) guides.push(el("span", { class: "g", style: `left:${6 + i * 18}px` }));
-    return el("div", { class: "tr", style: `padding-left:${depth * 18}px;height:30px` }, [
+    /* The whole line works: a comp is ticked, a folder opens. */
+    return el("div", { class: "tr go", style: `padding-left:${depth * 18}px;height:30px`,
+      onclick: (e) => { if (caret.tagName === "BUTTON") caret.click(); else onTick(e); } }, [
       ...guides,
       caret,
       el("button", { class: `ck ${mark}`.trim(), type: "button", role: "checkbox",
         "aria-checked": mark === "on" ? "true" : (mark === "part" ? "mixed" : "false"),
-        "aria-label": name, onclick: onTick }),
+        "aria-label": name, onclick: (e) => { e.stopPropagation(); onTick(e); } }),
       el("span", { class: "nm comp", style: "color:var(--ink)", text: name }),
       right
     ]);
@@ -255,7 +257,7 @@ const Export = (() => {
   function caretFor(key) {
     const open = state.open.has(key);
     return el("button", { class: "cv", type: "button", "aria-label": open ? "Collapse" : "Expand",
-      onclick: () => { if (open) state.open.delete(key); else state.open.add(key); App.repaint(); } },
+      onclick: (e) => { e.stopPropagation(); if (open) state.open.delete(key); else state.open.add(key); App.repaint(); } },
       [svg(9, 9, open ? '<path d="M1 2.5h7L4.5 7z" fill="currentColor"/>' : '<path d="M2.5 1v7L7 4.5z" fill="currentColor"/>')]);
   }
 
@@ -289,7 +291,7 @@ const Export = (() => {
         style: "border:0;background:transparent;display:flex;align-items:center;gap:6px",
         onclick: (e) => { e.stopPropagation(); openPresetMenu(r, e.currentTarget); }
       }, [preset || "No preset", svg(10, 10, '<path d="M2 3.5l3 3 3-3"/>', { stroke: true })]),
-      () => toggleOne(r));
+      (e) => toggleOne(r, e));
   }
 
   function defaultPreset() {
@@ -297,9 +299,14 @@ const Export = (() => {
     return d.folderPresets["*"] || (d.presets.length ? d.presets[0].name : null);
   }
 
-  function toggleOne(r) {
-    if (state.ticked.has(r.comp)) state.ticked.delete(r.comp);
+  let anchor = null;
+
+  function toggleOne(r, e) {
+    if (e && e.shiftKey && anchor) {
+      for (const c of UI.between(allComps().map((x) => x.comp), anchor, r.comp)) state.ticked.add(c);
+    } else if (state.ticked.has(r.comp)) state.ticked.delete(r.comp);
     else state.ticked.add(r.comp);
+    anchor = r.comp;
     App.repaint();
   }
 

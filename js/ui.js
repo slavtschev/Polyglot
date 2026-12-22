@@ -53,10 +53,11 @@ const UI = (() => {
   }
 
   function button(text, opts = {}) {
-    const { kind = "", small = false, onclick, disabled = false, arrow = false } = opts;
+    const { kind = "", small = false, onclick, disabled = false, arrow = false, title } = opts;
     return el("button", {
       class: `b${kind ? " " + kind : ""}${small ? " sm" : ""}`,
       type: "button",
+      title,
       onclick,
       disabled
     }, [text, arrow ? el("span", { class: "ar", text: "→" }) : null]);
@@ -112,6 +113,79 @@ const UI = (() => {
     }
     node.innerHTML = inner;
     return node;
+  }
+
+  /* Small actions that sit in a row, drawn rather than spelled out so
+     that several fit beside a name. Each still says what it is, to a
+     screen reader and on hover. */
+  const ICONS = {
+    pencil: '<path d="M2.5 11.5l.6-2.6 6.3-6.3 2 2-6.3 6.3zM8.3 3.7l2 2"/>',
+    copy: '<rect x="4.7" y="4.7" width="6.8" height="6.8" rx="1.2"/><path d="M9.3 4.7V3.6c0-.7-.5-1.1-1.1-1.1H3.6c-.7 0-1.1.5-1.1 1.1v4.6c0 .6.4 1.1 1.1 1.1h1.1"/>',
+    bin: '<path d="M2.5 4h9M5.4 4V2.7h3.2V4M3.7 4l.5 7.5h5.6l.5-7.5M6 6.3v3M8 6.3v3"/>',
+    upload: '<path d="M7 9.2V2.5M4.4 5L7 2.4 9.6 5M2.5 9v2.5h9V9"/>',
+    back: '<path d="M4.6 2.8L2.4 5l2.2 2.2M2.6 5h5.6a3.2 3.2 0 0 1 0 6.4H5"/>',
+    close: '<path d="M3.2 3.2l7.6 7.6M10.8 3.2l-7.6 7.6"/>',
+    dots: '<circle cx="2.8" cy="7" r=".7"/><circle cx="7" cy="7" r=".7"/><circle cx="11.2" cy="7" r=".7"/>'
+  };
+
+  function icon(name) {
+    return svg(14, 14, ICONS[name], { stroke: true, cls: "ico" });
+  }
+
+  function tool(name, says, onclick, opts = {}) {
+    return el("button", {
+      class: `tool${opts.danger ? " danger" : ""}${opts.cls ? ` ${opts.cls}` : ""}`,
+      type: "button", title: says, "aria-label": says, disabled: opts.disabled,
+      onclick: (e) => { e.stopPropagation(); onclick(e); }
+    }, [icon(name)]);
+  }
+
+  /* Everything between two things in a list, both included: what
+     Shift and a click means everywhere else. */
+  function between(order, from, to) {
+    const a = order.indexOf(from);
+    const b = order.indexOf(to);
+    if (b === -1) return [];
+    if (a === -1) return [to];
+    return order.slice(Math.min(a, b), Math.max(a, b) + 1);
+  }
+
+  /* One menu at a time, under the thing that opened it or at the
+     pointer, and always inside the panel. */
+  let open = null;
+
+  function menu(at, children) {
+    closeMenu();
+    const box = at.getBoundingClientRect ? at.getBoundingClientRect() : null;
+    const node = el("div", { class: "mnu", role: "menu" }, children);
+    const scrim = el("button", { class: "mnu-scrim", type: "button", "aria-label": "Close menu",
+      onclick: closeMenu, oncontextmenu: (e) => { e.preventDefault(); closeMenu(); } });
+    const keys = (e) => { if (e.key === "Escape") closeMenu(); };
+    document.body.append(scrim, node);
+    window.addEventListener("keydown", keys);
+    open = { node, scrim, keys };
+
+    const w = node.offsetWidth;
+    const h = node.offsetHeight;
+    const left = box ? box.right - w : at.x;
+    let top = box ? box.bottom + 6 : at.y;
+    if (top + h > window.innerHeight - 8) top = (box ? box.top - 6 : at.y) - h;
+    node.style.left = `${Math.max(8, Math.min(left, window.innerWidth - w - 8))}px`;
+    node.style.top = `${Math.max(8, top)}px`;
+    return node;
+  }
+
+  function menuItem(text, onclick, opts = {}) {
+    return el("button", { class: `it${opts.danger ? " danger" : ""}`, type: "button", role: "menuitem",
+      onclick: () => { closeMenu(); onclick(); } }, [text]);
+  }
+
+  function closeMenu() {
+    if (!open) return;
+    open.node.remove();
+    open.scrim.remove();
+    window.removeEventListener("keydown", open.keys);
+    open = null;
   }
 
   function note(text) {
@@ -170,5 +244,5 @@ const UI = (() => {
     return node;
   }
 
-  return { el, sq, label, row, button, select, search, chevron, tick, svg, note, heading, hr, gap, problem, selected, clear, append };
+  return { el, sq, label, row, button, select, search, chevron, tick, svg, icon, tool, between, menu, menuItem, closeMenu, note, heading, hr, gap, problem, selected, clear, append };
 })();

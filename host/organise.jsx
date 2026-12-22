@@ -422,9 +422,222 @@
             entries: entries,
             files: files,
             options: countOptions(data.options || {}),
-            live: PGLocalised.markets()
+            live: PGLocalised.markets(),
+            items: storedItems(data)
         });
     });
+
+    /* The same things one by one, so a person can forget one of them.
+       Each is {kind, key, label, detail}; kind and key are what
+       forgetStored takes back.
+
+       How comps are named is not here: Polyglot finds a market's comps
+       by that name, so forgetting it alone would lose every one of
+       them. It goes with "Forget everything". */
+    function storedItems(data) {
+        var out = [];
+        var content = data.content || {};
+        var live = PGLocalised.markets();
+        var marks = PGMarks.countAll();
+        var i, key, inner, name, n, readers;
+
+        function add(kind, key, label, detail) {
+            out.push({ kind: kind, key: key, label: label, detail: detail });
+        }
+
+        for (i = 0; i < data.variables.length; i++) {
+            name = data.variables[i].name;
+            n = PGGet(marks, name) || 0;
+            add("variable", name, name, data.variables[i].type +
+                (n ? ", on " + plural(n, "layer") : ""));
+        }
+        for (i = 0; i < data.outputs.length; i++) {
+            add("output", String(data.outputs[i].name), String(data.outputs[i].name), "");
+        }
+        for (key in content) {
+            if (PGHas(content, key)) {
+                n = 0;
+                inner = content[key];
+                for (name in inner) {
+                    if (PGHas(inner, name)) {
+                        n++;
+                    }
+                }
+                if (n) {
+                    readers = readersOf(content, key);
+                    add("content", key, key, plural(n, "field") +
+                        (readers.length ? ", read by " + readers.join(", ") : ""));
+                }
+            }
+        }
+        if (data.defaultFont) {
+            add("font", "", "Default font", String(data.defaultFont));
+        }
+        for (key in data.marketFonts) {
+            if (PGHas(data.marketFonts, key)) {
+                add("font", key, key, String(data.marketFonts[key]));
+            }
+        }
+        for (key in data.options) {
+            if (PGHas(data.options, key) && data.options[key].length) {
+                add("files", key, key, plural(data.options[key].length, "file"));
+            }
+        }
+        for (i = 0; i < data.presets.length; i++) {
+            add("preset", String(data.presets[i].name), String(data.presets[i].name), "");
+        }
+        for (i = 0; i < data.customMarkets.length; i++) {
+            if (!holds(live, data.customMarkets[i].code)) {
+                add("market", data.customMarkets[i].code, data.customMarkets[i].code,
+                    String(data.customMarkets[i].name || ""));
+            }
+        }
+        n = 0;
+        for (key in data.accepted) {
+            if (PGHas(data.accepted, key)) {
+                n++;
+            }
+        }
+        if (n) {
+            add("accepted", "", "Items accepted in Check", String(n));
+        }
+        return out;
+    }
+
+    function plural(n, what) {
+        return n + " " + what + (n === 1 ? "" : "s");
+    }
+
+    function holds(list, v) {
+        var i;
+        for (i = 0; i < list.length; i++) {
+            if (list[i] === v) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* The markets that read this one's words ("= DE"). */
+    function readersOf(content, market) {
+        var out = [];
+        var m, name;
+        for (m in content) {
+            if (PGHas(content, m) && m !== market) {
+                for (name in content[m]) {
+                    if (PGHas(content[m], name) && content[m][name].from === market) {
+                        out.push(m);
+                        break;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /* Some of it, chosen. One undo step, and as with everything here
+       it forgets rather than deletes: comps, layers, their marks and
+       files on disk are not touched. */
+    PGHost.register("forgetStored", function (args) {
+        var items = (args && args.items) ? args.items : [];
+        if (!items.length) {
+            return PGHost.fail("Nothing is chosen to forget.");
+        }
+        return PGHost.undoGroup("Polyglot: forget " + plural(items.length, "stored item"), function () {
+            var n = 0;
+            PGStore.update(function (d) {
+                var i;
+                for (i = 0; i < items.length; i++) {
+                    if (forgetOne(d, String(items[i].kind), String(items[i].key))) {
+                        n++;
+                    }
+                }
+            });
+            return PGHost.ok({ forgotten: n });
+        });
+    });
+
+    function forgetOne(d, kind, key) {
+        var m, k;
+        if (kind === "variable") {
+            for (m in d.content) {
+                if (PGHas(d.content, m)) {
+                    drop(d.content[m], key);
+                    drop(d.accepted, m + "/" + key);
+                }
+            }
+            drop(d.settings, key);
+            drop(d.options, key);
+            return without(d, "variables", "name", key);
+        }
+        if (kind === "output") {
+            drop(d.compPresets, key);
+            return without(d, "outputs", "name", key);
+        }
+        if (kind === "content") {
+            for (k in d.accepted) {
+                if (PGHas(d.accepted, k) && k.indexOf(key + "/") === 0) {
+                    delete d.accepted[k];
+                }
+            }
+            return drop(d.content, key);
+        }
+        if (kind === "font") {
+            if (key === "") {
+                d.defaultFont = null;
+                d.defaultFontPS = null;
+                return true;
+            }
+            drop(d.marketFontsPS, key);
+            return drop(d.marketFonts, key);
+        }
+        if (kind === "files") {
+            return drop(d.options, key);
+        }
+        if (kind === "preset") {
+            dropValue(d.folderPresets, key);
+            dropValue(d.compPresets, key);
+            return without(d, "presets", "name", key);
+        }
+        if (kind === "market") {
+            return without(d, "customMarkets", "code", key);
+        }
+        if (kind === "accepted") {
+            d.accepted = {};
+            return true;
+        }
+        return false;
+    }
+
+    function drop(map, key) {
+        if (!map || !PGHas(map, key)) {
+            return false;
+        }
+        delete map[key];
+        return true;
+    }
+
+    function dropValue(map, value) {
+        var k;
+        for (k in map) {
+            if (PGHas(map, k) && map[k] === value) {
+                delete map[k];
+            }
+        }
+    }
+
+    function without(d, list, field, value) {
+        var kept = [];
+        var i;
+        for (i = 0; i < d[list].length; i++) {
+            if (String(d[list][i][field]) !== value) {
+                kept.push(d[list][i]);
+            }
+        }
+        var gone = kept.length < d[list].length;
+        d[list] = kept;
+        return gone;
+    }
 
     function namesOf(outputs) {
         var out = [];
@@ -463,11 +676,20 @@
     /* The held-back data is this project's after all. */
     PGHost.register("claimStoredData", function () {
         return PGHost.undoGroup("Polyglot: keep the stored data", function () {
-            PGStore.read();
-            if (!PGStore.claim()) {
-                return PGHost.fail("There is nothing held back to keep.");
+            try {
+                PGStore.claim();
+            } catch (e) {
+                return PGHost.fail(e.message);
             }
             return PGHost.ok({ claimed: true });
+        });
+    });
+
+    /* Only the other project's data: anything set up here stays. */
+    PGHost.register("forgetForeign", function () {
+        return PGHost.undoGroup("Polyglot: forget another project's data", function () {
+            PGStore.dropForeign();
+            return PGHost.ok({ forgotten: true });
         });
     });
 

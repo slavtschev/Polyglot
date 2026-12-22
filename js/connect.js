@@ -25,12 +25,15 @@ const Connect = (() => {
     showAll: new Set(),  /* variables whose whole output list is open */
     message: null,
     good: false,         /* whether that message is good news */
+    opening: null,       /* the one just opened, which unfolds once */
     collapsed: {}        /* groups folded away, this screen's own business */
   };
 
   /* Coming into the step from the rail leaves the settings behind. */
   function onEnter() {
     state.settingsFor = null;
+    state.byName = null;
+    say(null);
   }
 
   async function load() {
@@ -66,22 +69,32 @@ const Connect = (() => {
   }
 
   /* After Effects does not tell the panel when the layer selection
-     changes. It does, though, hand focus back to the panel the moment the
-     user clicks on it after choosing a layer, so that is when this
-     re-reads. No button, no polling. */
+     changes, so it is read when somebody comes back to the panel: as
+     the pointer arrives, which is before anything can be pressed, and
+     when the panel gets focus. No button, no polling. */
   let watching = false;
 
   function watchFocus() {
     if (watching) return;
     watching = true;
-    window.addEventListener("focus", () => {
-      if (App.currentStepId() === "connect") refreshSelection();
-    });
+    const look = () => {
+      if (App.currentStepId() === "connect" && !state.settingsFor) refreshSelection();
+    };
+    window.addEventListener("focus", look);
+    document.documentElement.addEventListener("pointerenter", look);
   }
 
+  let looking = false;
+
   async function refreshSelection() {
+    if (looking) return;
+    looking = true;
     const answer = await Bridge.call("selectedLayer");
-    state.selection = answer.ok ? answer.data : { any: false, why: answer.error };
+    looking = false;
+    const now = answer.ok ? answer.data : { any: false, why: answer.error };
+    /* nothing is redrawn unless there is something else to show */
+    if (JSON.stringify(now) === JSON.stringify(state.selection)) return;
+    state.selection = now;
     App.repaint();
   }
 
@@ -99,8 +112,6 @@ const Connect = (() => {
         state.error ? problem(state.error, "Polyglot could not read the project.") : note("Reading the project…"));
       return;
     }
-    if (state.byName) { body.appendChild(byNameForm()); return; }
-
     if (!state.variables.length) {
       append(body,
         heading("Connect layers", "Choose a variable, select its layer in After Effects, then connect it."),
@@ -112,10 +123,12 @@ const Connect = (() => {
     append(body,
       heading("Connect layers", "Choose a variable, select its layer in After Effects, then connect it."),
       gap(2),
-      state.message ? el("div", { class: `msg ${state.good ? "ok" : "bad"}` }, [state.message]) : null,
-      state.message ? gap(2) : null,
+      /* said beside the variable it is about, when one is open */
+      state.message && !state.picked ? el("div", { class: `msg ${state.good ? "ok" : "bad"}` }, [state.message]) : null,
+      state.message && !state.picked ? gap(2) : null,
       listing()
     );
+    state.opening = null;
   }
 
   /* The same sections Setup shows, in the same order: this is the
@@ -144,21 +157,28 @@ const Connect = (() => {
   function variableBlock(v) {
     const open = v.name === state.picked;
     const row = el("button", {
-      class: "r",
+      class: "r pick",
       type: "button",
-      style: open ? "min-height:40px;border:0;padding:0 12px" : "min-height:38px",
-      onclick: () => { state.picked = open ? null : v.name; say(null); App.repaint(); }
+      "aria-expanded": open ? "true" : "false",
+      onclick: () => {
+        state.picked = open ? null : v.name;
+        state.opening = state.picked;
+        state.byName = null;
+        say(null);
+        App.repaint();
+      }
     }, [
       UI.sq(squareFor(v)),
       el("span", { class: "label", text: v.name, style: "font-weight:600" }),
       el("span", {
         class: `m${v.connected > 0 && v.connected < v.total ? " c" : ""}`,
         text: `${v.connected} of ${v.total} output${v.total === 1 ? "" : "s"}`
-      })
+      }),
+      el("span", { class: `turn${open ? " open" : ""}` }, [UI.chevron()])
     ]);
 
     if (!open) return row;
-    return el("div", {}, [selected(row), expanded(v)]);
+    return el("div", { class: "opened" }, [selected(row), expanded(v)]);
   }
 
   /* lime when every output has it, coral when only some do - a person
@@ -184,53 +204,40 @@ const Connect = (() => {
     return [...seen.values()].filter((n) => n > 1).length;
   }
 
-  /* How many outputs are listed before the list becomes a wall. Five
-     formats is the normal shape of a campaign; a project with twenty
-     turned every variable into a page of rows nobody read. */
-  const SHOW = 4;
-
+  /* What is open under a variable, in the order it is needed: the layer
+     and the button that connects it, on one line; then everything else
+     that can be done, on a second. Where the variable already is used to
+     come first and pushed the buttons off the bottom of the panel, so it
+     is one line that unfolds, and scrolls in its own box when it does. */
   function expanded(v) {
-    const shared = sharedAcross(v);
-    const missing = v.outputs.filter((o) => !o.connected);
+    const missing = v.outputs.filter((o) => !o.connected).length;
     const all = state.showAll.has(v.name);
-    const short = v.outputs.length <= SHOW;
-
-    /* What a person needs first is the outputs still missing it. The
-       rest are the answer to "show me everything", and wait behind it. */
-    const shown = (all || short) ? v.outputs : missing;
-    const hidden = v.outputs.length - shown.length;
     const layers = v.outputs.reduce((n, o) => n + o.layers.length, 0);
+    const naming = state.byName && state.byName.variable === v.name;
 
-    return el("div", { class: "expand" }, [
-      (hidden === 0 && !all)
-        ? null
-        : el("div", { class: "out-row" }, [
-            el("span", { class: "nm", text: missing.length
-              ? `${missing.length} output${missing.length === 1 ? "" : "s"} without it`
-              : `In all ${v.outputs.length} outputs` }),
-            el("button", {
-              class: "st on", type: "button",
-              onclick: () => {
-                if (all) state.showAll.delete(v.name); else state.showAll.add(v.name);
-                App.repaint();
-              }
-            }, [all ? "show fewer" : `show all ${v.outputs.length}`])
-          ]),
-      ...shown.map((o) => outputRow(v, o)),
-      shared
-        ? note(`${shared === 1 ? "One layer connects" : `${shared} layers connect`} several outputs at once, because they share a precomp. Localise gives each market its own copy.`)
+    return el("div", { class: `expand${state.opening === v.name ? " unfold" : ""}` }, [
+      naming ? byName() : pickedLayer(v),
+      state.message
+        ? el("p", { class: `under-row${state.good ? " good" : " bad"}`, text: state.message })
         : null,
-      pickedLayer(),
-      el("div", { style: "display:flex;gap:8px;margin-top:12px;flex-wrap:wrap" }, [
-        button("Connect selected layer", {
-          kind: "pri", small: true,
-          onclick: () => connectSelected(v)
-        }),
-        button("Connect by layer name", {
+      el("div", { class: "also" }, [
+        el("button", {
+          class: "where", type: "button", "aria-expanded": all ? "true" : "false",
+          onclick: () => {
+            if (all) state.showAll.delete(v.name); else state.showAll.add(v.name);
+            App.repaint();
+          }
+        }, [
+          el("span", { class: `turn${all ? " open" : ""}` }, [UI.chevron()]),
+          !missing ? `In all ${v.outputs.length}` : (missing === v.outputs.length ? "Outputs" : `${missing} without it`)
+        ]),
+        button("By name", {
           small: true,
+          title: "Connect every layer with a certain name, in all outputs",
           onclick: () => {
             const suggestion = state.selection && state.selection.any ? state.selection.layers[0].name : "";
-            state.byName = { variable: v.name, layerName: suggestion, error: null };
+            state.byName = naming ? null : { variable: v.name, layerName: suggestion, error: null };
+            say(null);
             App.repaint();
           }
         }),
@@ -242,13 +249,27 @@ const Connect = (() => {
           onclick: () => openSettings(v.name)
         }),
         /* A connection is a mark on a layer, so taking it off is as
-           ordinary as putting it on, and there was no way to do it. */
+           ordinary as putting it on. */
         button("Disconnect", {
-          small: true, kind: "gh",
+          small: true,
           disabled: layers === 0,
           onclick: () => disconnect(v)
         })
-      ])
+      ]),
+      all ? whereList(v) : null
+    ]);
+  }
+
+  /* The outputs still missing it first, since those are the ones a
+     person opened this to find. */
+  function whereList(v) {
+    const shared = sharedAcross(v);
+    const order = v.outputs.filter((o) => !o.connected).concat(v.outputs.filter((o) => o.connected));
+    return el("div", { class: "where-list" }, [
+      ...order.map((o) => outputRow(v, o)),
+      shared
+        ? note(`${shared === 1 ? "One layer connects" : `${shared} layers connect`} several outputs at once, because they share a precomp. Localise gives each market its own copy.`)
+        : null
     ]);
   }
 
@@ -272,30 +293,26 @@ const Connect = (() => {
     ]);
   }
 
-  /* What is selected in After Effects, shown before the button that acts
-     on it. The swatch is the layer's label colour, as the host sees it. */
-  function pickedLayer() {
+  /* What is selected in After Effects, and the button that acts on it,
+     as one thing. The swatch is the layer's label colour, as the host
+     sees it. */
+  function pickedLayer(v) {
     const s = state.selection;
-    if (!s || !s.any) {
-      return el("div", { class: "picked none" }, [
-        el("span", { class: "swatch" }),
-        el("div", { style: "line-height:1.25" }, [
-          el("div", { class: "l", text: "Nothing selected" }),
-          el("div", { class: "what", style: "color:var(--ink-3)", text: s && s.why ? s.why : "Select a layer in After Effects." })
-        ])
-      ]);
-    }
-    const first = s.layers[0];
-    const more = s.layers.length - 1;
-    return el("div", { class: "picked" }, [
-      el("span", { class: "swatch", style: `background:${labelColour(first.label)}` }),
-      el("div", { style: "line-height:1.25" }, [
-        el("div", { class: "l", text: s.layers.length > 1 ? `${s.layers.length} layers selected` : "Selected layer" }),
-        el("div", { class: "what" }, [
-          first.name + (more ? ` +${more}` : " "),
-          el("em", { text: ` in ${first.comp}` })
-        ])
-      ])
+    const any = !!(s && s.any);
+    const first = any ? s.layers[0] : null;
+    const more = any ? s.layers.length - 1 : 0;
+
+    return el("div", { class: `picked${any ? "" : " none"}` }, [
+      el("span", { class: "swatch", style: any ? `background:${labelColour(first.label)}` : null }),
+      el("span", { class: "what", title: any ? `${first.name} in ${first.comp}` : null }, any
+        ? [first.name + (more ? ` +${more}` : ""), el("em", { text: ` in ${first.comp}` })]
+        : [(s && s.why) || "Select a layer in After Effects."]),
+      /* pressed with nothing selected it still asks After Effects,
+         which knows better than the panel's last look */
+      button(more ? `Connect ${more + 1}` : "Connect", {
+        kind: "pri", small: true, title: "Connect the layer selected in After Effects",
+        onclick: () => connectSelected(v)
+      })
     ]);
   }
 
@@ -347,24 +364,30 @@ const Connect = (() => {
     state.good = !!good;
   }
 
-  function byNameForm() {
+  /* The same line, asking for a name instead of showing a layer. */
+  function byName() {
     const b = state.byName;
     const input = el("input", {
       class: "in v", type: "text", value: b.layerName, placeholder: "Layer name",
-      "aria-label": "Layer name",
+      "aria-label": "Layer name", "data-keep-focus": "connect:name",
       oninput: (e) => { b.layerName = e.target.value; },
-      onkeydown: (e) => { if (e.key === "Enter") doByName(); }
+      onkeydown: (e) => {
+        if (e.key === "Enter") doByName();
+        if (e.key === "Escape") { state.byName = null; App.repaint(); }
+      }
     });
-    queueMicrotask(() => { input.focus(); input.select(); });
-
+    if (!b.opened) {
+      b.opened = true;
+      queueMicrotask(() => { input.focus(); input.select(); });
+    }
     return el("div", {}, [
-      heading("Connect by layer name", `Every layer with this name, in all ${state.outputs} outputs, becomes ${b.variable}.`),
-      gap(2),
-      input,
-      gap(2),
-      b.error ? problem(b.error) : null,
-      b.error ? gap(2) : null,
-      note("Layers inside precomps are included. A layer already connected to another variable is moved to this one.")
+      el("div", { class: "pair" }, [
+        input,
+        button("Connect", { kind: "pri", small: true, onclick: doByName }),
+        UI.tool("close", "Cancel", () => { state.byName = null; App.repaint(); })
+      ]),
+      el("p", { class: `under-row${b.error ? " bad" : ""}`, text: b.error
+        || `Every layer with this name, in all ${state.outputs} outputs and their precomps, becomes ${b.variable}.` })
     ]);
   }
 
@@ -405,15 +428,6 @@ const Connect = (() => {
 
   function footer() {
     if (state.settingsFor) return Settings.footer();
-    if (state.byName) {
-      return {
-        status: null,
-        actions: [
-          button("Cancel", { onclick: () => { state.byName = null; App.repaint(); } }),
-          button("Connect", { kind: "pri", onclick: doByName })
-        ]
-      };
-    }
     if (!state.variables) return { status: null, actions: [] };
 
     const total = state.variables.length;

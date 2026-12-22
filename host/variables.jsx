@@ -192,46 +192,79 @@
         });
     });
 
-    /* A copy of one variable, next to it: same type, same group, same
-       fit settings, and a name of its own. The marks are not copied -
-       a mark names one variable, so the copy starts unconnected, which
-       is what "similar" means here. */
+    /* A copy of each variable named, directly under the one it came
+       from: same type, same group, same fit settings, and the next free
+       name. Nobody is asked for a name first - the copy is there, and
+       renaming it is one more thing to do to it if it needs doing.
+
+       The marks are not copied: a mark names one variable, so the copy
+       starts unconnected. */
     PGHost.register("duplicateVariable", function (args) {
-        var from = args ? String(args.name) : "";
+        var names = namesFrom(args);
         var data = PGStore.read();
-        var found = indexOfName(data.variables, from);
+        var i, checked;
 
-        if (found === -1) {
-            return PGHost.fail("There is no variable called '" + from + "'.");
+        if (!names.length) {
+            return PGHost.fail("Polyglot was not told which variable to duplicate.");
         }
-        var checked = checkName(args ? args.to : nextName(data.variables, from), data.variables, null);
-        if (!checked.ok) {
-            return PGHost.fail(checked.error);
+        for (i = 0; i < names.length; i++) {
+            if (indexOfName(data.variables, names[i]) === -1) {
+                return PGHost.fail("There is no variable called '" + names[i] + "'.");
+            }
+            checked = checkName(nextName(data.variables, names[i]), data.variables, null);
+            if (!checked.ok) {
+                return PGHost.fail(checked.error);
+            }
         }
 
-        return PGHost.undoGroup("Polyglot: duplicate '" + from + "'", function () {
+        return PGHost.undoGroup("Polyglot: duplicate " + spoken(names), function () {
+            var made = [];
             var after = PGStore.update(function (d) {
-                var source = d.variables[found];
-                var copy = { name: checked.name, type: source.type, group: source.group || "" };
-                d.variables.splice(found + 1, 0, copy);
-                /* the fit settings come with it: a duplicate that fits
-                   differently from the one it was copied from is a
-                   surprise, not a copy */
-                if (d.settings && d.settings[from]) {
-                    d.settings[checked.name] = JSON.parse(JSON.stringify(d.settings[from]));
+                var j, at, source, to;
+                for (j = 0; j < names.length; j++) {
+                    at = indexOfName(d.variables, names[j]);
+                    source = d.variables[at];
+                    to = nextName(d.variables, names[j]);
+                    d.variables.splice(at + 1, 0, {
+                        name: to, type: source.type, group: source.group || ""
+                    });
+                    /* the fit settings come with it: a duplicate that
+                       fits differently from the one it was copied from
+                       is a surprise, not a copy */
+                    if (d.settings && PGHas(d.settings, names[j])) {
+                        d.settings[to] = JSON.parse(JSON.stringify(d.settings[names[j]]));
+                    }
+                    made.push(to);
                 }
             });
-            return PGHost.ok({ variables: after.variables, name: checked.name });
+            return PGHost.ok({ variables: after.variables, names: made });
         });
     });
 
-    /* "title" -> "title 2", and on past anything already taken. */
+    /* "title" -> "title 2", and a copy of "title 2" is "title 3" rather
+       than "title 2 2". On past anything already taken. */
     function nextName(variables, from) {
+        var stem = from.replace(/ \d+$/, "");
         var n = 2;
-        while (indexOfName(variables, from + " " + n) !== -1 && n < 100) {
+        while (indexOfName(variables, stem + " " + n) !== -1) {
             n++;
         }
-        return from + " " + n;
+        return stem + " " + n;
+    }
+
+    /* One name or many, for the calls that take either. */
+    function namesFrom(args) {
+        var given = (args && args.names) ? args.names : ((args && args.name) ? [args.name] : []);
+        var out = [];
+        var i;
+        for (i = 0; i < given.length; i++) {
+            out.push(String(given[i]));
+        }
+        return out;
+    }
+
+    function spoken(names) {
+        return names.length === 1 ? "'" + names[0] + "'" : names.length + " variables";
     }
 
     PGHost.register("renameVariable", function (args) {
@@ -261,28 +294,58 @@
                     d.settings[checked.name] = d.settings[from];
                     delete d.settings[from];
                 }
+                /* so is everything entered for it. Left behind, a
+                   rename emptied the variable in every market. */
+                var m;
+                for (m in d.content) {
+                    if (PGHas(d.content, m)) {
+                        move(d.content[m], from, checked.name);
+                        move(d.accepted, m + "/" + from, m + "/" + checked.name);
+                    }
+                }
+                move(d.options, from, checked.name);
             });
             return PGHost.ok({ variables: after.variables, marksChanged: changed });
         });
     });
 
-    PGHost.register("deleteVariable", function (args) {
-        var name = args ? String(args.name) : "";
-        var data = PGStore.read();
-        var found = indexOfName(data.variables, name);
+    function move(map, from, to) {
+        if (map && PGHas(map, from)) {
+            map[to] = map[from];
+            delete map[from];
+        }
+    }
 
-        if (found === -1) {
-            return PGHost.fail("There is no variable called '" + name + "'.");
+    /* One or many, in one undo step. */
+    PGHost.register("deleteVariable", function (args) {
+        var names = namesFrom(args);
+        var data = PGStore.read();
+        var i;
+
+        if (!names.length) {
+            return PGHost.fail("Polyglot was not told which variable to delete.");
+        }
+        for (i = 0; i < names.length; i++) {
+            if (indexOfName(data.variables, names[i]) === -1) {
+                return PGHost.fail("There is no variable called '" + names[i] + "'.");
+            }
         }
 
-        return PGHost.undoGroup("Polyglot: delete the variable '" + name + "'", function () {
-            var cleared = PGMarks.clear(name);
+        return PGHost.undoGroup("Polyglot: delete " + spoken(names), function () {
+            var cleared = 0;
+            var j;
+            for (j = 0; j < names.length; j++) {
+                cleared += PGMarks.clear(names[j]);
+            }
             var after = PGStore.update(function (d) {
-                d.variables.splice(found, 1);
-                /* its fit settings go with it, or they sit in the store
-                   describing a variable that no longer exists */
-                if (d.settings && d.settings[name]) {
-                    delete d.settings[name];
+                var k;
+                for (k = 0; k < names.length; k++) {
+                    d.variables.splice(indexOfName(d.variables, names[k]), 1);
+                    /* its fit settings go with it, or they sit in the
+                       store describing a variable that no longer exists */
+                    if (d.settings && PGHas(d.settings, names[k])) {
+                        delete d.settings[names[k]];
+                    }
                 }
             });
             return PGHost.ok({ variables: after.variables, marksCleared: cleared });

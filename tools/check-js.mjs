@@ -29,7 +29,7 @@ const KEYWORDS = new Set([
 /* What a panel module may call without declaring it: the other modules,
    and what the browser and the language give it. */
 const GLOBALS = [
-  "App", "UI", "Bridge", "Host", "Sample", "Markets", "Groups",
+  "App", "UI", "Bridge", "Pics", "Host", "Sample", "Markets", "Groups",
   "Organise", "Outputs", "Variables", "Connect", "Settings", "Localise",
   "Content", "Check", "Export", "CSInterface", "CSEvent",
   "document", "window", "console", "setTimeout", "setInterval",
@@ -39,7 +39,7 @@ const GLOBALS = [
   "Math", "JSON", "Date", "Set", "Map", "Promise", "Error", "RegExp",
   "Intl", "escape", "unescape", "queueMicrotask", "requestAnimationFrame",
   "structuredClone", "Symbol", "Proxy", "Reflect", "WeakMap", "WeakSet",
-  "URL", "URLSearchParams", "Uint8Array", "Blob", "FileReader", "TextDecoder"
+  "URL", "URLSearchParams", "IntersectionObserver", "Uint8Array", "Blob", "FileReader", "TextDecoder"
 ];
 
 const ROOT = new URL("..", import.meta.url).pathname;

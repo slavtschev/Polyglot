@@ -88,16 +88,34 @@
                         }, accepted, key, resolved.text);
                     }
                 } else {
-                    /* Footage and logo take a file, which cannot be set
-                       yet, so every one of them is missing. That is the
-                       truth and Check says it rather than hiding it. */
-                    push(missing, {
-                        market: market, variable: v.name, type: v.type,
-                        issue: "missing-file",
-                        says: "No file added. The master file is used.",
-                        comps: PGGet(marketComps, v.name) || [],
-                        against: ""
-                    }, accepted, key, "");
+                    if (!cell || !cell.file) {
+                        push(missing, {
+                            market: market, variable: v.name, type: v.type,
+                            issue: "missing-file",
+                            says: "No file added. The master file is used.",
+                            comps: PGGet(marketComps, v.name) || [],
+                            against: ""
+                        }, accepted, key, "");
+                        continue;
+                    }
+
+                    /* the other way from text: the figure that needs a
+                       person is the largest, recorded when the file
+                       was placed */
+                    var most = highestScale(cell);
+                    if (most && most.percent > FOOTAGE_CEILING) {
+                        push(enlarged, {
+                            market: market, variable: v.name, type: v.type,
+                            issue: "enlarged",
+                            says: "Enlarged to " + Math.round(most.percent) + "%.",
+                            percent: most.percent,
+                            worstComp: most.comp,
+                            comps: PGGet(marketComps, v.name) || [],
+                            fit: cell.scale || {},
+                            file: String(cell.file),
+                            against: String(cell.file)
+                        }, accepted, key, String(cell.file));
+                    }
                 }
             }
         }
@@ -135,6 +153,18 @@
             return n;
         }
     });
+
+    function highestScale(cell) {
+        var scales = (cell && cell.scale) ? cell.scale : {};
+        var most = null;
+        var comp;
+        for (comp in scales) {
+            if (PGHas(scales, comp) && (most === null || scales[comp] > most.percent)) {
+                most = { percent: scales[comp], comp: comp };
+            }
+        }
+        return most;
+    }
 
     /* What each text variable says in the master, read off the comps:
        the master is the customer's own work, never stored. */

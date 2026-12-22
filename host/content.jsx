@@ -187,6 +187,10 @@
                     name: item.name,
                     path: item.file.fsName,
                     folder: folderPathOf(item),
+                    /* 0 by 0 is what After Effects gives for sound */
+                    width: item.width || 0,
+                    height: item.height || 0,
+                    still: isStill(item),
                     missing: item.footageMissing === true
                 });
             }
@@ -194,6 +198,21 @@
         out.sort(byName);
         return PGHost.ok({ footage: out });
     });
+
+    function isStill(item) {
+        try {
+            return item.mainSource.isStill === true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /* The file the master itself uses, which is what a market with no
+       file of its own is showing. */
+    function masterFile(name) {
+        var source = masterSource(name);
+        return (source && source instanceof FootageItem && source.file) ? source.file.fsName : null;
+    }
 
     function byName(a, b) {
         return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
@@ -421,8 +440,13 @@
         return PGHost.ok({ path: folder.fsName });
     });
 
+    /* One file for one market or for several: {variable, market |
+       markets, path | id}, with neither path nor id meaning back to the
+       master's. Giving five markets the same background is one decision,
+       so it is one call and one undo step. */
     PGHost.register("setFile", function (args) {
-        var market = (args && args.market) ? String(args.market) : null;
+        var markets = (args && args.markets) ? args.markets
+            : ((args && args.market) ? [args.market] : []);
         var name = (args && args.variable) ? String(args.variable) : null;
         var path = (args && args.path) ? String(args.path) : null;
         /* A file already in the project is used where it stands rather
@@ -430,8 +454,9 @@
            in their own folders, and a copy of it in the market's Assets
            would be the same file twice in one project. */
         var already = (args && args.id) ? itemWithId(Number(args.id)) : null;
+        var m;
 
-        if (!market || !name) {
+        if (!markets.length || !name) {
             return PGHost.fail("Polyglot was not told which market and variable this file is for.");
         }
         if (args && args.id && !already) {
@@ -456,79 +481,103 @@
             return PGHost.fail("There is no file at " + path + ".");
         }
 
-        return PGHost.undoGroup("Polyglot: set a file", function () {
-            var comps = marketComps(market);
-            if (comps.length === 0) {
-                return PGHost.fail("'" + market + "' has not been localised yet.");
+        /* every market checked before any is touched, so a refusal
+           leaves nothing half done */
+        var comps = [];
+        for (m = 0; m < markets.length; m++) {
+            comps.push(marketComps(String(markets[m])));
+            if (comps[m].length === 0) {
+                return PGHost.fail("'" + markets[m] + "' has not been localised yet.");
             }
+        }
 
+        return PGHost.undoGroup("Polyglot: set a file", function () {
             /* With no file at all this is a clear: the market's layers
                go back to the master's own footage, so the comps are
                left as localising made them rather than holding the
                last thing somebody tried. */
-            var clearing = !path && !already;
-            var item = already || (path ? importOnce(path, market) : masterSource(name));
+            var clearing = !path;
             var settings = PGGet(data.settings || {}, name) || {};
-            var touched = 0;
-            var scale = {};
-            var enlarged = [];
-            var animated = [];
-            var i, j, layers, layer, outcome;
+            var back = clearing ? masterSource(name) : null;
+            var said = { touched: 0, enlarged: [], animated: [] };
+            var scales = [];
+            var k;
 
-            for (i = 0; i < comps.length; i++) {
-                layers = markedLayers(comps[i], name, 0, {}, []);
-                for (j = 0; j < layers.length; j++) {
-                    layer = layers[j];
-                    if (layer instanceof TextLayer || !item) {
-                        continue;
-                    }
-                    touched++;
-                    if (clearing) {
-                        layer.replaceSource(item, false);
-                        continue;
-                    }
-                    outcome = placeFile(layer, item, variable, settings, comps[i]);
-                    scale[comps[i].name] = PGRound(outcome.placed.scalePercent);
-                    if (outcome.animated) {
-                        animated.push({ comp: comps[i].name, layer: layer.name });
-                    }
-                    if (PGFit.footageNeedsAPerson(outcome.placed, 120)) {
-                        enlarged.push({
-                            comp: comps[i].name,
-                            layer: layer.name,
-                            percent: PGRound(outcome.placed.scalePercent)
-                        });
-                    }
-                }
+            for (k = 0; k < markets.length; k++) {
+                scales.push(placeInto(comps[k],
+                    clearing ? back : (already || importOnce(path, String(markets[k]))),
+                    clearing, variable, settings, said));
             }
 
             PGStore.update(function (d) {
-                if (!d.content[market]) {
-                    d.content[market] = {};
+                var i, market;
+                for (i = 0; i < markets.length; i++) {
+                    market = String(markets[i]);
+                    if (!PGHas(d.content, market)) {
+                        d.content[market] = {};
+                    }
+                    if (clearing) {
+                        delete d.content[market][name];
+                    } else {
+                        d.content[market][name] = { file: path, scale: scales[i] };
+                    }
                 }
-                if (!path) {
-                    delete d.content[market][name];
-                    return;
-                }
-                d.content[market][name] = { file: path, scale: scale };
                 /* A file set here joins the variable's options, so the
                    next market picks it from a list instead of finding
                    it on disk again. The library builds itself out of
                    use: nobody has to set one up first. */
-                remember(d, name, path);
+                if (!clearing) {
+                    remember(d, name, path);
+                }
             });
 
             return PGHost.ok({
-                market: market,
+                markets: markets,
                 variable: name,
                 file: path,
                 cleared: clearing,
-                layers: touched,
-                enlarged: enlarged,
-                animated: animated
+                layers: said.touched,
+                enlarged: said.enlarged,
+                animated: said.animated
             });
         });
     });
+
+    /* One item into every layer carrying the mark in these comps.
+       Returns how far it was scaled in each; what a person should hear
+       about is added to `said`. */
+    function placeInto(comps, item, clearing, variable, settings, said) {
+        var scale = {};
+        var i, j, layers, layer, outcome;
+
+        for (i = 0; i < comps.length; i++) {
+            layers = markedLayers(comps[i], variable.name, 0, {}, []);
+            for (j = 0; j < layers.length; j++) {
+                layer = layers[j];
+                if (layer instanceof TextLayer || !item) {
+                    continue;
+                }
+                said.touched++;
+                if (clearing) {
+                    layer.replaceSource(item, false);
+                    continue;
+                }
+                outcome = placeFile(layer, item, variable, settings, comps[i]);
+                scale[comps[i].name] = PGRound(outcome.placed.scalePercent);
+                if (outcome.animated) {
+                    said.animated.push({ comp: comps[i].name, layer: layer.name });
+                }
+                if (PGFit.footageNeedsAPerson(outcome.placed, 120)) {
+                    said.enlarged.push({
+                        comp: comps[i].name,
+                        layer: layer.name,
+                        percent: PGRound(outcome.placed.scalePercent)
+                    });
+                }
+            }
+        }
+        return scale;
+    }
 
     /* ---------- the options a variable can be set to ---------- */
 
@@ -805,6 +854,7 @@
                 type: v.type,
                 group: v.group || "",
                 text: v.type === "Text" ? masterValue(v.name) : "",
+                file: v.type === "Text" ? null : masterFile(v.name),
                 from: null,
                 set: true
             });

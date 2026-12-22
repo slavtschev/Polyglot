@@ -220,6 +220,7 @@ const Sample = (() => {
     return true;
   }
   answers.customMarkets = [];
+  answers.forgotOutputs = [];
   answers.naming = null;
   answers.content = {};
   answers.accepted = {};
@@ -351,6 +352,65 @@ const Sample = (() => {
     }));
   }
 
+  /* A stand-in for a picture on disk, always the same for a file and
+     different between files, so tiles can be told apart. */
+  function picture(path) {
+    let n = 0;
+    for (const c of String(path)) n = (n * 31 + c.charCodeAt(0)) % 9973;
+    const hue = n % 360;
+    const x = 20 + (n % 60);
+    return "data:image/svg+xml," + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90">` +
+      `<rect width="160" height="90" fill="hsl(${hue},28%,38%)"/>` +
+      `<circle cx="${x + 40}" cy="30" r="13" fill="hsl(${(hue + 40) % 360},60%,80%)"/>` +
+      `<path d="M0 90V62l${x} -22 40 26 30 -14 ${90 - x} 20V90z" fill="hsl(${hue},32%,24%)"/></svg>`);
+  }
+
+  /* as host/variables.jsx: a copy of "title 2" is "title 3" */
+  function nextName(list, from) {
+    const stem = from.replace(/ \d+$/, "");
+    let n = 2;
+    while (list.some((v) => v.name === `${stem} ${n}`)) n++;
+    return `${stem} ${n}`;
+  }
+
+  /* as host/organise.jsx lists them, for the kinds the sample has */
+  function storedItems() {
+    const out = [];
+    const add = (kind, key, label, detail) => out.push({ kind, key, label, detail: detail || "" });
+    const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+    for (const v of answers.getVariables.variables) add("variable", v.name, v.name, v.type + (v.marks ? `, on ${many(v.marks, "layer")}` : ""));
+    for (const o of OUTPUTS) if (!answers.forgotOutputs.includes(o)) add("output", o, o);
+    for (const m of Object.keys(answers.content)) {
+      const n = Object.keys(answers.content[m]).length;
+      const readers = Object.keys(answers.content).filter((x) => x !== m && Object.values(answers.content[x]).some((c) => c.from === m));
+      if (n) add("content", m, m, many(n, "field") + (readers.length ? `, read by ${readers.join(", ")}` : ""));
+    }
+    if (answers.fontSettings.defaultFont) add("font", "", "Default font", answers.fontSettings.defaultFont);
+    for (const m of Object.keys(answers.fontSettings.marketFonts)) add("font", m, m, answers.fontSettings.marketFonts[m]);
+    for (const k of Object.keys(OPTIONS)) if (OPTIONS[k].length) add("files", k, k, many(OPTIONS[k].length, "file"));
+    for (const p of answers.presets) add("preset", p.name, p.name);
+    for (const m of answers.customMarkets) if (!answers.localised.markets.includes(m.code)) add("market", m.code, m.code, m.name);
+    const n = Object.keys(answers.accepted).length;
+    if (n) add("accepted", "", "Items accepted in Check", String(n));
+    return out;
+  }
+
+  function forgetOne({ kind, key }) {
+    if (kind === "variable") {
+      answers.getVariables.variables = answers.getVariables.variables.filter((v) => v.name !== key);
+      for (const m of Object.keys(answers.content)) delete answers.content[m][key];
+      delete OPTIONS[key];
+    }
+    if (kind === "output") answers.forgotOutputs.push(key);
+    if (kind === "content") delete answers.content[key];
+    if (kind === "font") { if (key) delete answers.fontSettings.marketFonts[key]; else answers.fontSettings.defaultFont = null; }
+    if (kind === "files") delete OPTIONS[key];
+    if (kind === "preset") answers.presets = answers.presets.filter((p) => p.name !== key);
+    if (kind === "market") answers.customMarkets = answers.customMarkets.filter((m) => m.code !== key);
+    if (kind === "accepted") answers.accepted = {};
+  }
+
   function answer(name, args) {
     /* The same rules the host applies, so the sample cannot be laxer
        than After Effects: with no font list the PostScript name is
@@ -389,26 +449,28 @@ const Sample = (() => {
         args = { ...args, path: inProject.path };
       }
       if (v.type === "Text") return { ok: false, error: `'${args.variable}' takes words, not a file.` };
-      if (!answers.localised.markets.includes(args.market)) {
-        return { ok: false, error: `'${args.market}' has not been localised yet.` };
-      }
-      answers.content[args.market] = answers.content[args.market] || {};
+      const markets = args.markets || [args.market];
+      const not = markets.find((m) => !answers.localised.markets.includes(m));
+      if (not) return { ok: false, error: `'${not}' has not been localised yet.` };
+      for (const m of markets) answers.content[m] = answers.content[m] || {};
       if (!args.path) {
-        delete answers.content[args.market][args.variable];
-        return { ok: true, data: { market: args.market, variable: args.variable, file: null, layers: 0, enlarged: [], animated: [] } };
+        for (const m of markets) delete answers.content[m][args.variable];
+        return { ok: true, data: { markets, variable: args.variable, file: null, cleared: true, layers: 0, enlarged: [], animated: [] } };
       }
       const base = String(args.path).split("/").pop();
       const big = /^small/i.test(base);
-      const scale = {};
       const enlarged = [];
-      OUTPUTS.forEach((c) => {
-        const comp = nameFor(c, args.market, schemeNow());
-        scale[comp] = big ? 134 : 100;
-        if (big) enlarged.push({ comp, layer: args.variable, percent: 134 });
-      });
-      answers.content[args.market][args.variable] = { file: args.path, scale };
+      for (const m of markets) {
+        const scale = {};
+        OUTPUTS.forEach((c) => {
+          const comp = nameFor(c, m, schemeNow());
+          scale[comp] = big ? 134 : 100;
+          if (big) enlarged.push({ comp, layer: args.variable, percent: 134 });
+        });
+        answers.content[m][args.variable] = { file: args.path, scale };
+      }
       remember(args.variable, args.path);
-      return { ok: true, data: { market: args.market, variable: args.variable, file: args.path, layers: OUTPUTS.length, enlarged, animated: [] } };
+      return { ok: true, data: { markets, variable: args.variable, file: args.path, cleared: false, layers: OUTPUTS.length * markets.length, enlarged, animated: [] } };
     }
 
     if (name === "setDefaultFont") {
@@ -467,13 +529,19 @@ const Sample = (() => {
       if (!checked.ok) return { ok: false, error: checked.error };
       const marksChanged = checked.name === args.from ? 0 : v.marks;
       v.name = checked.name;
+      if (checked.name !== args.from) {
+        for (const m of [OPTIONS, ...Object.values(answers.content)]) {
+          if (m[args.from]) { m[checked.name] = m[args.from]; delete m[args.from]; }
+        }
+      }
       return { ok: true, data: { variables: vars(), marksChanged } };
     }
     if (name === "deleteVariable") {
-      const i = vars().findIndex((x) => x.name === args.name);
-      if (i === -1) return { ok: false, error: `There is no variable called '${args.name}'.` };
-      const cleared = vars()[i].marks;
-      vars().splice(i, 1);
+      const names = args.names || [args.name];
+      const not = names.find((n) => !vars().some((v) => v.name === n));
+      if (not !== undefined) return { ok: false, error: `There is no variable called '${not}'.` };
+      const cleared = vars().filter((v) => names.includes(v.name)).reduce((n, v) => n + v.marks, 0);
+      answers.getVariables.variables = vars().filter((v) => !names.includes(v.name));
       return { ok: true, data: { variables: vars(), marksCleared: cleared } };
     }
     if (name === "reorderVariables") {
@@ -501,15 +569,29 @@ const Sample = (() => {
         markets: markets.sort(),
         entries, files,
         options: Object.keys(OPTIONS).reduce((n, k) => n + OPTIONS[k].length, 0),
-        live: [...answers.localised.markets]
+        live: [...answers.localised.markets],
+        items: storedItems()
       } };
     }
     if (name === "claimStoredData") {
       answers.foreign = null;
       return { ok: true, data: { claimed: true } };
     }
-    if (name === "forgetEverything") {
+    if (name === "forgetForeign") {
       answers.foreign = null;
+      return { ok: true, data: { forgotten: true } };
+    }
+    if (name === "forgetStored") {
+      if (!args.items.length) return { ok: false, error: "Nothing is chosen to forget." };
+      args.items.forEach(forgetOne);
+      return { ok: true, data: { forgotten: args.items.length } };
+    }
+    if (name === "forgetEverything") {
+      answers.getVariables.variables = [];
+      answers.presets = [];
+      answers.forgotOutputs = OUTPUTS.slice();
+      answers.fontSettings.defaultFont = null;
+      answers.fontSettings.marketFonts = {};
       answers.content = {};
       answers.accepted = {};
       for (const k of Object.keys(OPTIONS)) delete OPTIONS[k];
@@ -519,14 +601,14 @@ const Sample = (() => {
       /* the kind of thing a real project has: the master's own footage,
          in the folders somebody made for it */
       return { ok: true, data: { footage: [
-        { id: 901, name: "bg-loop.mp4", path: "/Users/you/BlackFriday/Footage/bg-loop.mp4", folder: "Footage", missing: false },
-        { id: 902, name: "confetti.mov", path: "/Users/you/BlackFriday/Footage/confetti.mov", folder: "Footage/Overlays", missing: false },
-        { id: 906, name: "sparkle.mov", path: "/Users/you/BlackFriday/Footage/sparkle.mov", folder: "Footage/Overlays", missing: false },
-        { id: 907, name: "street-plate.mp4", path: "/Users/you/BlackFriday/Footage/Plates/street.mp4", folder: "Footage/Plates", missing: false },
-        { id: 903, name: "product-01.jpg", path: "/Users/you/BlackFriday/Stills/product-01.jpg", folder: "Stills", missing: false },
-        { id: 904, name: "product-02.jpg", path: "/Users/you/BlackFriday/Stills/product-02.jpg", folder: "Stills", missing: false },
-        { id: 908, name: "key-art.psd", path: "/Users/you/BlackFriday/key-art.psd", folder: "", missing: false },
-        { id: 905, name: "old-cutdown.mov", path: "/Users/you/Archive/old-cutdown.mov", folder: "Archive", missing: true }
+        { id: 901, name: "bg-loop.mp4", path: "/Users/you/BlackFriday/Footage/bg-loop.mp4", folder: "Footage", width: 1920, height: 1080, still: false, missing: false },
+        { id: 902, name: "confetti.mov", path: "/Users/you/BlackFriday/Footage/confetti.mov", folder: "Footage/Overlays", width: 1920, height: 1080, still: false, missing: false },
+        { id: 906, name: "sparkle.mov", path: "/Users/you/BlackFriday/Footage/sparkle.mov", folder: "Footage/Overlays", width: 1920, height: 1080, still: false, missing: false },
+        { id: 907, name: "street-plate.mp4", path: "/Users/you/BlackFriday/Footage/Plates/street.mp4", folder: "Footage/Plates", width: 1920, height: 1080, still: false, missing: false },
+        { id: 903, name: "product-01.jpg", path: "/Users/you/BlackFriday/Stills/product-01.jpg", folder: "Stills", width: 1920, height: 1080, still: false, missing: false },
+        { id: 904, name: "product-02.jpg", path: "/Users/you/BlackFriday/Stills/product-02.jpg", folder: "Stills", width: 1920, height: 1080, still: false, missing: false },
+        { id: 908, name: "key-art.psd", path: "/Users/you/BlackFriday/key-art.psd", folder: "", width: 1920, height: 1080, still: false, missing: false },
+        { id: 905, name: "old-cutdown.mov", path: "/Users/you/Archive/old-cutdown.mov", folder: "Archive", width: 1920, height: 1080, still: false, missing: true }
       ] } };
     }
     if (name === "addOptions") {
@@ -574,18 +656,17 @@ const Sample = (() => {
       return { ok: true, data: { variables: vars(), moved: names.length } };
     }
     if (name === "duplicateVariable") {
-      const at = vars().findIndex((x) => x.name === args.name);
-      if (at === -1) return { ok: false, error: `There is no variable called '${args.name}'.` };
-      const checked = checkName(args.to, null);
-      if (!checked.ok) return { ok: false, error: checked.error };
-      const source = vars()[at];
-      vars().splice(at + 1, 0, {
-        name: checked.name, type: source.type, group: source.group || "", marks: 0
+      const names = args.names || [args.name];
+      const not = names.find((n) => !vars().some((v) => v.name === n));
+      if (not !== undefined) return { ok: false, error: `There is no variable called '${not}'.` };
+      const made = names.map((n) => {
+        const at = vars().findIndex((x) => x.name === n);
+        const to = nextName(vars(), n);
+        vars().splice(at + 1, 0, { name: to, type: vars()[at].type, group: vars()[at].group || "", marks: 0 });
+        if (SETTINGS[n]) SETTINGS[to] = JSON.parse(JSON.stringify(SETTINGS[n]));
+        return to;
       });
-      if (SETTINGS[args.name]) {
-        SETTINGS[checked.name] = JSON.parse(JSON.stringify(SETTINGS[args.name]));
-      }
-      return { ok: true, data: { variables: vars(), name: checked.name } };
+      return { ok: true, data: { variables: vars(), names: made } };
     }
     if (name === "renameGroup") {
       let moved = 0;
@@ -668,6 +749,7 @@ const Sample = (() => {
       const content = answers.content;
       const master = { market: null, label: "Master", cells: vars.map((v) => ({
         variable: v.name, type: v.type, group: v.group || "", from: null, set: true,
+        file: v.type === "Text" ? null : `/Users/you/BlackFriday/Assets/${v.name}.${v.type === "Logo" ? "png" : "jpg"}`,
         text: v.type === "Text" ? ({ title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" }[v.name] || "") : ""
       })) };
       const resolve = (market, name2, depth = 0) => {
@@ -834,6 +916,15 @@ const Sample = (() => {
         for (const v of vars) {
           const key = `${market}/${v.name}`;
           const cell = (content[market] && content[market][v.name]) || null;
+          if (v.type !== "Text" && cell && cell.file) {
+            const worst = Object.entries(cell.scale || {}).sort((a, b) => b[1] - a[1])[0];
+            if (worst && worst[1] > 120) {
+              items.push({ key, market, variable: v.name, type: v.type, issue: "enlarged",
+                says: `Enlarged to ${worst[1]}%.`, percent: worst[1], worstComp: worst[0], fit: cell.scale,
+                file: cell.file, against: cell.file, comps: compsFor(v.name), accepted: accepted[key] === cell.file });
+            }
+            continue;
+          }
           if (v.type !== "Text") {
             items.push({ key, market, variable: v.name, type: v.type, issue: "missing-file",
               says: "No file added. The master file is used.", against: "", comps: compsFor(v.name),
@@ -859,15 +950,15 @@ const Sample = (() => {
           }
         }
       }
-      const order = { missing: 0, "missing-file": 1, scaled: 2 };
+      const order = { missing: 0, "missing-file": 1, scaled: 2, enlarged: 3 };
       items.sort((a, b) => order[a.issue] - order[b.issue]);
       return { ok: true, data: {
         items,
         masterText: { title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" },
         counts: {
-          missing: items.filter((i) => i.issue !== "scaled").length,
+          missing: items.filter((i) => i.issue.startsWith("missing")).length,
           scaled: items.filter((i) => i.issue === "scaled").length,
-          enlarged: 0,
+          enlarged: items.filter((i) => i.issue === "enlarged").length,
           accepted: items.filter((i) => i.accepted).length
         },
         passed: [
@@ -1016,5 +1107,5 @@ const Sample = (() => {
     return { ok: true, data: answers[name] };
   }
 
-  return { chooseFile, chooseFiles, fetchLink, answer, pretendDeleted, pretendForeign };
+  return { picture, chooseFile, chooseFiles, fetchLink, answer, pretendDeleted, pretendForeign };
 })();
