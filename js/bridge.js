@@ -93,6 +93,23 @@ const Bridge = (() => {
     return path ? { ok: true, path } : { ok: false, cancelled: true };
   }
 
+  /* Several at once, for building a variable's list of options: ten
+     backgrounds are chosen in one dialog rather than ten. */
+  async function chooseFiles({ title = "Choose files", types = [], hint = null } = {}) {
+    if (!inHost) {
+      return Sample.chooseFiles({ title, types, hint });
+    }
+    if (!window.cep || !window.cep.fs || typeof window.cep.fs.showOpenDialog !== "function") {
+      return { ok: false, error: "This version of After Effects cannot open a file dialog from the panel." };
+    }
+    const answer = window.cep.fs.showOpenDialog(true, false, title, "", types);
+    if (answer.err !== 0) {
+      return { ok: false, error: "The file dialog could not be opened." };
+    }
+    const paths = (answer.data || []).filter(Boolean);
+    return paths.length ? { ok: true, paths } : { ok: false, cancelled: true };
+  }
+
   /* Fetching a file from a link.
 
      Two ways, because neither is available everywhere. Node is the
@@ -221,5 +238,5 @@ const Bridge = (() => {
     return { ok: true, path: file };
   }
 
-  return { call, inHost, onProjectChange, chooseFile, fetchLink, canFetchLinks };
+  return { call, inHost, onProjectChange, chooseFile, chooseFiles, fetchLink, canFetchLinks };
 })();

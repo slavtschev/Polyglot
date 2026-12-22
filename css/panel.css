@@ -728,3 +728,32 @@ textarea.in.edited { border-color: var(--coral-b); }
   margin-left: 8px; font: 500 var(--text-s)/1 var(--font-mono);
   letter-spacing: .04em; color: var(--ink-3);
 }
+
+/* ---- the versions a file variable can be set to ---------------- */
+
+.versions {
+  margin-top: 12px; padding: 14px 14px 16px;
+  background: var(--inset); border-radius: 10px;
+}
+.versions .r.vr {
+  display: flex; align-items: center; gap: 6px;
+  min-height: 38px; padding: 0 6px 0 10px; margin-bottom: 4px;
+}
+.versions .r.vr.on { background: var(--raised); }
+.versions .take {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  border: 0; background: none; padding: 0; text-align: left;
+  font: 500 var(--text)/1.2 var(--font-sans); color: var(--ink);
+}
+.versions .take .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the other markets on this version, pushed to the right */
+.versions .take .m {
+  margin-left: auto; flex: none; padding-left: 10px;
+  font: 500 var(--text-s)/1 var(--font-mono); color: var(--ink-3);
+}
+
+/* with the list shut, which version this market is on */
+.under {
+  margin-top: 6px; padding-left: 60px;
+  font: 500 var(--text-s)/1 var(--font-mono); color: var(--ink-3);
+}

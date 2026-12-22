@@ -66,6 +66,12 @@ var PGStore = (function () {
             customMarkets: [],
             /* fit settings per variable: {forAll, perLayer} */
             settings: {},
+            /* the files a Footage or Logo variable can be set to, per
+               variable: [{name, path}]. A background that comes in ten
+               versions is one variable with ten options, not ten
+               variables, and a market picks from them rather than
+               finding the file on disk again. */
+            options: {},
             content: {},
             /* the size and leading a marked layer was designed at, keyed
                "<comp>\u0000<layer>". Fitting shrinks the type, so without

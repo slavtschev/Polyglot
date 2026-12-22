@@ -185,6 +185,29 @@ written into After Effects, not what it is for, which is why three of
 them cannot organise a list that people think about as headlines, legal
 lines and product shots.
 
+## Versions
+
+A background that comes in ten versions is one variable with ten
+options, not ten variables. Every file given to a market joins that
+variable's list, so the list builds itself out of use and nobody has to
+set one up first; **Add files…** takes several at once for the times
+somebody does. A market then picks from the list instead of finding the
+same file on disk again, and each option shows the other markets on it,
+so which market got which version is one glance rather than a tour of
+the markets.
+
+What is stored is the path, not an imported item. Every market imports
+into its own Assets folder, because removing a market takes that folder
+with it, so an option is a choice rather than a thing in the project.
+
+Taking an option off the list changes no comp: the file a market was
+given is already in its comps. The panel says so, and names the markets
+still on it.
+
+This is the pick-list half of a variable with sub-variables. The other
+half - a second axis, Awareness and Consideration across every market,
+which multiplies the comps - is a product decision and is not built.
+
 ## Content
 
 A list of markets, then one market as a form. Board D-08 draws a table,

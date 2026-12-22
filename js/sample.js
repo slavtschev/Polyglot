@@ -325,6 +325,43 @@ const Sample = (() => {
     return { ok: true, path: `/Users/you/BlackFriday/Assets/${h.variable || "file"}_${market}.${ext}` };
   }
 
+  /* Three versions of the same thing, named the way a person would
+     name them, so the pick-list has something to show. */
+  function chooseFiles({ hint }) {
+    const h = hint || {};
+    const ext = h.type === "Logo" ? "png" : (h.variable === "scene" ? "mp4" : "jpg");
+    return {
+      ok: true,
+      paths: ["forest", "city", "studio"].map((v) =>
+        `/Users/you/BlackFriday/Assets/${h.variable || "file"}-${v}.${ext}`)
+    };
+  }
+
+  /* the options a file variable can be set to, as the host keeps them */
+  const OPTIONS = {};
+
+  function nameFromPath(path) {
+    const last = String(path).split("/").pop();
+    const dot = last.lastIndexOf(".");
+    return dot > 0 ? last.slice(0, dot) : last;
+  }
+
+  function remember(variable, path) {
+    OPTIONS[variable] = OPTIONS[variable] || [];
+    if (!OPTIONS[variable].some((o) => o.path === path)) {
+      OPTIONS[variable].push({ name: nameFromPath(path), path });
+    }
+  }
+
+  function optionsOf(variable) {
+    return (OPTIONS[variable] || []).map((o) => ({
+      name: o.name,
+      path: o.path,
+      usedBy: answers.localised.markets.filter((m) =>
+        answers.content[m] && answers.content[m][variable] && answers.content[m][variable].file === o.path)
+    }));
+  }
+
   function answer(name, args) {
     /* The same rules the host applies, so the sample cannot be laxer
        than After Effects: with no font list the PostScript name is
@@ -374,6 +411,7 @@ const Sample = (() => {
         if (big) enlarged.push({ comp, layer: args.variable, percent: 134 });
       });
       answers.content[args.market][args.variable] = { file: args.path, scale };
+      remember(args.variable, args.path);
       return { ok: true, data: { market: args.market, variable: args.variable, file: args.path, layers: OUTPUTS.length, enlarged, animated: [] } };
     }
 
@@ -449,6 +487,35 @@ const Sample = (() => {
       }
       answers.getVariables.variables = next;
       return { ok: true, data: { variables: next } };
+    }
+    if (name === "addOptions") {
+      const v = answers.getVariables.variables.find((x) => x.name === args.variable);
+      if (!v) return { ok: false, error: `There is no variable called '${args.variable}'.` };
+      if (v.type === "Text") return { ok: false, error: `'${args.variable}' takes words, not files.` };
+      const was = (OPTIONS[args.variable] || []).length;
+      for (const p of args.paths) remember(args.variable, p);
+      const now = optionsOf(args.variable);
+      return { ok: true, data: { variable: args.variable, options: now, added: now.length - was } };
+    }
+    if (name === "renameOption") {
+      const list = OPTIONS[args.variable] || [];
+      const o = list.find((x) => x.path === args.path);
+      if (!o) return { ok: false, error: `'${args.variable}' has no option for that file.` };
+      const to = String(args.name || "").trim();
+      if (!to) return { ok: false, error: "An option needs a name." };
+      if (list.some((x) => x !== o && x.name === to)) {
+        return { ok: false, error: `'${args.variable}' already has an option called '${to}'.` };
+      }
+      o.name = to;
+      return { ok: true, data: { variable: args.variable, options: optionsOf(args.variable) } };
+    }
+    if (name === "forgetOption") {
+      const list = OPTIONS[args.variable] || [];
+      const at = list.findIndex((x) => x.path === args.path);
+      if (at === -1) return { ok: false, error: `'${args.variable}' has no option for that file.` };
+      const stillUsedBy = optionsOf(args.variable)[at].usedBy;
+      list.splice(at, 1);
+      return { ok: true, data: { variable: args.variable, options: optionsOf(args.variable), stillUsedBy } };
     }
     if (name === "setVariableGroup") {
       const v = vars().find((x) => x.name === args.name);
@@ -573,7 +640,8 @@ const Sample = (() => {
             file,
             scaledTo: worst !== null && worst < 100 ? worst : null,
             enlargedTo: most !== null && most > 100 ? most : null,
-            fit: v.type === "Text" ? fitStateOf(v.name) : null
+            fit: v.type === "Text" ? fitStateOf(v.name) : null,
+            options: v.type === "Text" ? null : optionsOf(v.name)
           };
         });
         return { market: m, cells, missing, comps: 5 };
@@ -878,5 +946,5 @@ const Sample = (() => {
     return { ok: true, data: answers[name] };
   }
 
-  return { chooseFile, fetchLink, answer, pretendDeleted };
+  return { chooseFile, chooseFiles, fetchLink, answer, pretendDeleted };
 })();

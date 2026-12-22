@@ -31,7 +31,10 @@ const Content = (() => {
        was an edit to the project and an undo step of its own. */
     drafts: {},
     fitting: null,     /* the variable whose fit switch is working */
-    collapsed: {}      /* groups folded away, per market */
+    collapsed: {},     /* groups folded away, per market */
+    options: null,     /* {variable, market} while its versions are open */
+    renameOption: null,/* {path, to} while one is being renamed */
+    menu: null         /* an open version menu */
   };
 
   function keyOf(market, variable) {
@@ -62,7 +65,16 @@ const Content = (() => {
 
   function onEnter() {
     state.market = null;
+    shut();
+  }
+
+  /* Everything that is open about one field, shut: leaving a market and
+     coming back should not find a half-open form belonging to the
+     market before it. */
+  function shut() {
     state.link = null;
+    state.options = null;
+    state.renameOption = null;
   }
 
   function render(body) {
@@ -153,6 +165,7 @@ const Content = (() => {
   function openMarket(market) {
     state.market = market;
     state.message = null;
+    shut();
     App.repaint();
   }
 
@@ -166,7 +179,8 @@ const Content = (() => {
     const others = state.table.rows.filter((r) => r.market !== row.market).map((r) => r.market);
 
     return el("div", {}, [
-      el("button", { class: "back", type: "button", onclick: () => { state.market = null; App.repaint(); } },
+      el("button", { class: "back", type: "button",
+        onclick: () => { state.market = null; shut(); App.repaint(); } },
         ["‹ Markets"]),
       el("h2", { class: "t", text: `${row.market} · ${marketName(row.market)}` }),
       state.message ? gap(2) : null,
@@ -358,6 +372,8 @@ const Content = (() => {
   function fileField(row, cell) {
     const has = !!cell.file;
     const linking = state.link && state.link.variable === cell.variable;
+    const options = cell.options || [];
+    const picking = state.options && state.options.variable === cell.variable;
 
     return el("div", {}, [
       el("div", { class: "file-row" }, [
@@ -381,6 +397,17 @@ const Content = (() => {
             small: true,
             onclick: () => pickFile(row, cell)
           }),
+          /* Once there is a list to pick from, the way to open it. */
+          options.length
+            ? button(`Versions ${options.length}`, {
+                small: true,
+                kind: "gh",
+                onclick: () => {
+                  state.options = picking ? null : { variable: cell.variable, market: row.market };
+                  App.repaint();
+                }
+              })
+            : null,
           /* The other half of the same job. Assets arrive as links as
              often as they arrive as files, and saving one to the desktop
              first was a step nobody needed. */
@@ -395,8 +422,164 @@ const Content = (() => {
             : null
         ])
       ]),
-      linking ? linkForm(row, cell) : null
+      linking ? linkForm(row, cell) : null,
+      /* The versions themselves, under the file they replace. */
+      picking ? versions(row, cell, options) : (options.length ? inUse(cell, options) : null)
     ]);
+  }
+
+  /* A background that comes in ten versions is one variable with ten
+     options, not ten variables. Every file given to a market joins the
+     list, so the list builds itself out of use and nobody has to set
+     one up first; a market then picks from it rather than finding the
+     same file on disk again.
+
+     What is stored is the path, not an imported item: every market
+     imports into its own Assets folder, because removing a market takes
+     that folder with it. */
+  function versions(row, cell, options) {
+    const renaming = state.renameOption;
+
+    return el("div", { class: "versions" }, [
+      el("div", { class: "field-head", style: "margin:0 0 10px" }, [
+        el("span", { class: "nm", text: "Versions" }),
+        el("span", { class: "state", text: `${options.length} for ${cell.variable}` })
+      ]),
+      el("div", {}, options.map((o) => {
+        const here = o.path === cell.file;
+        const elsewhere = o.usedBy.filter((m) => m !== row.market);
+        if (renaming && renaming.path === o.path) return renameOptionForm(cell, o);
+        return el("div", { class: `r vr${here ? " on" : ""}` }, [
+          el("button", {
+            class: "take",
+            type: "button",
+            "aria-label": `Use ${o.name} for ${row.market}`,
+            onclick: () => { if (!here) place(row, cell, o.path); }
+          }, [
+            UI.sq(here ? "ok" : "todo"),
+            el("span", { class: "label", text: o.name }),
+            /* where else this one is, so a person can see at a glance
+               which version each market got */
+            el("span", { class: "m", text: elsewhere.length ? elsewhere.join(" ") : "" })
+          ]),
+          el("button", {
+            class: "dots",
+            type: "button",
+            "aria-label": `Menu for the version ${o.name}`,
+            onclick: (e) => { e.stopPropagation(); openOptionMenu(cell, o, e.currentTarget); }
+          }, [dotsIcon()])
+        ]);
+      })),
+      gap(2),
+      el("div", { class: "chips" }, [
+        button("Add files…", { small: true, onclick: () => addOptions(cell) }),
+        button("Done", { small: true, kind: "gh", onclick: () => { state.options = null; App.repaint(); } })
+      ]),
+      gap(2),
+      note("Every file given to a market is kept here. Picking one puts it in this market's comps; the others are left alone.")
+    ]);
+  }
+
+  /* With the list shut, the one line worth keeping on screen: which
+     version this market is on. */
+  function inUse(cell, options) {
+    const mine = options.find((o) => o.path === cell.file);
+    if (!mine) return null;
+    return el("div", { class: "under", text: `Version: ${mine.name}` });
+  }
+
+  function renameOptionForm(cell, o) {
+    const r = state.renameOption;
+    const input = el("input", {
+      class: "in v", type: "text", value: r.to, "aria-label": "Version name",
+      "data-keep-focus": `option:${o.path}`,
+      oninput: (e) => { r.to = e.target.value; },
+      onkeydown: (e) => {
+        if (e.key === "Enter") doRenameOption(cell);
+        if (e.key === "Escape") { state.renameOption = null; App.repaint(); }
+      }
+    });
+    queueMicrotask(() => { input.focus(); input.select(); });
+    return el("div", { class: "pair", style: "margin-bottom:6px" }, [
+      input,
+      button("Rename", { small: true, onclick: () => doRenameOption(cell) }),
+      button("Cancel", { small: true, kind: "gh",
+        onclick: () => { state.renameOption = null; App.repaint(); } })
+    ]);
+  }
+
+  function openOptionMenu(cell, o, anchor) {
+    closeMenu();
+    const box = anchor.getBoundingClientRect();
+    const menu = el("div", {
+      class: "mnu",
+      style: `top:${box.bottom + 6}px; right:${window.innerWidth - box.right}px`
+    }, [
+      el("button", { class: "it", type: "button", text: "Rename…",
+        onclick: () => {
+          closeMenu();
+          state.renameOption = { path: o.path, to: o.name };
+          App.repaint();
+        } }),
+      el("button", { class: "it danger", type: "button", text: "Take off the list",
+        onclick: () => { closeMenu(); forgetOption(cell, o); } })
+    ]);
+    const scrim = el("button", { class: "mnu-scrim", type: "button", "aria-label": "Close menu", onclick: closeMenu });
+    document.body.append(scrim, menu);
+    state.menu = { menu, scrim };
+  }
+
+  function closeMenu() {
+    if (!state.menu) return;
+    state.menu.menu.remove();
+    state.menu.scrim.remove();
+    state.menu = null;
+  }
+
+  async function addOptions(cell) {
+    const picked = await Bridge.chooseFiles({
+      title: `Choose files for ${cell.variable}`,
+      types: cell.type === "Logo" ? ["png", "ai", "eps", "psd", "svg"] : [],
+      hint: { variable: cell.variable, type: cell.type }
+    });
+    if (picked.cancelled) return;
+    if (!picked.ok) { state.error = picked.error; App.repaint(); return; }
+
+    const answer = await Bridge.call("addOptions", { variable: cell.variable, paths: picked.paths });
+    if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
+    const n = answer.data.added;
+    state.good = true;
+    state.message = n
+      ? `${n} version${n === 1 ? "" : "s"} added to ${cell.variable}. Nothing is in the comps until one is picked.`
+      : `${cell.variable} already had ${picked.paths.length === 1 ? "that file" : "those files"}.`;
+    await reload();
+  }
+
+  async function doRenameOption(cell) {
+    const r = state.renameOption;
+    const answer = await Bridge.call("renameOption", { variable: cell.variable, path: r.path, name: r.to });
+    if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
+    state.renameOption = null;
+    await reload();
+  }
+
+  async function forgetOption(cell, o) {
+    const answer = await Bridge.call("forgetOption", { variable: cell.variable, path: o.path });
+    if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
+    const still = answer.data.stillUsedBy;
+    state.good = true;
+    /* Taking it off the list changes no comp, and saying so is the
+       whole point: the file is already in the project. */
+    state.message = still.length
+      ? `${o.name} is off the list. No comp changed — ${still.join(", ")} still ${still.length === 1 ? "uses" : "use"} that file.`
+      : `${o.name} is off the list. No comp changed.`;
+    await reload();
+  }
+
+  function dotsIcon() {
+    return UI.svg(14, 4,
+      '<circle cx="2" cy="2" r="1.3" fill="currentColor"/><circle cx="7" cy="2" r="1.3" fill="currentColor"/>' +
+      '<circle cx="12" cy="2" r="1.3" fill="currentColor"/>');
   }
 
   /* Paste a link, fetch it beside the project, place it. */

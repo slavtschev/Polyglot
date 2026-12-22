@@ -422,6 +422,11 @@
                     return;
                 }
                 d.content[market][name] = { file: path, scale: scale };
+                /* A file set here joins the variable's options, so the
+                   next market picks it from a list instead of finding
+                   it on disk again. The library builds itself out of
+                   use: nobody has to set one up first. */
+                remember(d, name, path);
             });
 
             return PGHost.ok({
@@ -435,6 +440,166 @@
         });
     });
 
+    /* ---------- the options a variable can be set to ---------- */
+
+    /* One list per variable, each entry {name, path}. The path is what
+       is stored, not an imported item: every market imports into its
+       own Assets folder, since removing a market takes its folder with
+       it (host/localise.jsx). */
+    function optionsFor(data, name) {
+        var all = data.options || {};
+        return PGGet(all, name) || [];
+    }
+
+    function indexOfPath(list, path) {
+        var i;
+        for (i = 0; i < list.length; i++) {
+            if (list[i].path === path) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /* "/films/bg-forest-v2.mp4" -> "bg-forest-v2". The file's own name
+       is the best first guess at what a person calls this version, and
+       it can be renamed. */
+    function nameFromPath(path) {
+        var cut = String(path).replace(/\\/g, "/");
+        var last = cut.substring(cut.lastIndexOf("/") + 1);
+        var dot = last.lastIndexOf(".");
+        return (dot > 0 ? last.substring(0, dot) : last) || last;
+    }
+
+    function remember(d, name, path) {
+        if (!d.options) {
+            d.options = {};
+        }
+        if (!d.options[name]) {
+            d.options[name] = [];
+        }
+        if (indexOfPath(d.options[name], path) === -1) {
+            d.options[name].push({ name: nameFromPath(path), path: path });
+        }
+    }
+
+    /* Several at once, so a background that comes in ten versions is
+       set up in one go rather than ten. Nothing is placed: these are
+       the choices, and a market still has to be given one. */
+    PGHost.register("addOptions", function (args) {
+        var name = args ? String(args.variable) : "";
+        var paths = (args && args.paths) ? args.paths : [];
+        var data = PGStore.read();
+        var variable = variableNamed(data, name);
+        var missing = [];
+        var i;
+
+        if (!variable) {
+            return PGHost.fail("There is no variable called '" + name + "'.");
+        }
+        if (variable.type === "Text") {
+            return PGHost.fail("'" + name + "' takes words, not files.");
+        }
+        for (i = 0; i < paths.length; i++) {
+            if (!(new File(String(paths[i]))).exists) {
+                missing.push(String(paths[i]));
+            }
+        }
+        if (missing.length) {
+            return PGHost.fail(missing.length === 1
+                ? "There is no file at " + missing[0] + "."
+                : missing.length + " of those files are not there any more.");
+        }
+
+        return PGHost.undoGroup("Polyglot: add options to '" + name + "'", function () {
+            var was = optionsFor(data, name).length;
+            var after = PGStore.update(function (d) {
+                var j;
+                for (j = 0; j < paths.length; j++) {
+                    remember(d, name, String(paths[j]));
+                }
+            });
+            var now = optionsFor(after, name);
+            return PGHost.ok({ variable: name, options: now, added: now.length - was });
+        });
+    });
+
+    PGHost.register("renameOption", function (args) {
+        var name = args ? String(args.variable) : "";
+        var path = args ? String(args.path) : "";
+        var to = (args && args.name !== undefined && args.name !== null) ? String(args.name) : "";
+        var data = PGStore.read();
+        var list = optionsFor(data, name);
+        var at = indexOfPath(list, path);
+        var i;
+
+        to = to.replace(/^\s+/, "").replace(/\s+$/, "");
+        if (at === -1) {
+            return PGHost.fail("'" + name + "' has no option for that file.");
+        }
+        if (!to.length) {
+            return PGHost.fail("An option needs a name.");
+        }
+        if (to.length > 64) {
+            return PGHost.fail("That name is too long. Keep it under 64 characters.");
+        }
+        for (i = 0; i < list.length; i++) {
+            if (i !== at && list[i].name === to) {
+                return PGHost.fail("'" + name + "' already has an option called '" + to + "'.");
+            }
+        }
+
+        return PGHost.undoGroup("Polyglot: rename an option of '" + name + "'", function () {
+            var after = PGStore.update(function (d) {
+                d.options[name][at].name = to;
+            });
+            return PGHost.ok({ variable: name, options: optionsFor(after, name) });
+        });
+    });
+
+    /* Taking an option off the list changes no comp: a market that was
+       given this file keeps it, because the file is already in the
+       project. It only stops being offered. */
+    PGHost.register("forgetOption", function (args) {
+        var name = args ? String(args.variable) : "";
+        var path = args ? String(args.path) : "";
+        var data = PGStore.read();
+        var at = indexOfPath(optionsFor(data, name), path);
+
+        if (at === -1) {
+            return PGHost.fail("'" + name + "' has no option for that file.");
+        }
+
+        return PGHost.undoGroup("Polyglot: forget an option of '" + name + "'", function () {
+            var after = PGStore.update(function (d) {
+                d.options[name].splice(at, 1);
+            });
+            return PGHost.ok({
+                variable: name,
+                options: optionsFor(after, name),
+                stillUsedBy: usersOf(after, name, path)
+            });
+        });
+    });
+
+    /* Which markets have been given this file. The caller passes the
+       live markets where it already has them: working them out means
+       walking the whole project, and the table asks this once per
+       option. */
+    function usersOf(data, name, path, markets) {
+        var content = data.content || {};
+        var out = [];
+        var live = markets || PGLocalised.markets();
+        var i, cell;
+        for (i = 0; i < live.length; i++) {
+            cell = PGGet(PGGet(content, live[i]) || {}, name);
+            if (cell && cell.file === path) {
+                out.push(live[i]);
+            }
+        }
+        return out;
+    }
+
     function variableNamed(data, name) {
         var i;
         for (i = 0; i < data.variables.length; i++) {
@@ -443,6 +608,28 @@
             }
         }
         return null;
+    }
+
+    /* Per file variable: its options, each with the markets using it. */
+    function optionStates(data, variables, markets) {
+        var out = {};
+        var i, j, list, made;
+        for (i = 0; i < variables.length; i++) {
+            if (variables[i].type === "Text") {
+                continue;
+            }
+            list = optionsFor(data, variables[i].name);
+            made = [];
+            for (j = 0; j < list.length; j++) {
+                made.push({
+                    name: list[j].name,
+                    path: list[j].path,
+                    usedBy: usersOf(data, variables[i].name, list[j].path, markets)
+                });
+            }
+            out[variables[i].name] = made;
+        }
+        return out;
     }
 
     /* Per text variable: whether scaling is on, and what its layers are.
@@ -510,6 +697,16 @@
            every one of them. */
         var fitting = fitStates(data, variables);
 
+        /* Only markets the project still has comps for. A market whose
+           comps were deleted by hand keeps its text, but there is
+           nothing to type into until it is localised again. */
+        var live = PGLocalised.markets();
+
+        /* The files each Footage or Logo variable can be set to, and
+           which markets have been given each one. Worked out once for
+           the whole table rather than per cell. */
+        var choices = optionStates(data, variables, live);
+
         var master = { market: null, label: "Master", cells: [] };
         for (j = 0; j < variables.length; j++) {
             v = variables[j];
@@ -522,11 +719,6 @@
                 set: true
             });
         }
-
-        /* Only markets the project still has comps for. A market whose
-           comps were deleted by hand keeps its text, but there is
-           nothing to type into until it is localised again. */
-        var live = PGLocalised.markets();
 
         for (i = 0; i < live.length; i++) {
             market = live[i];
@@ -553,6 +745,10 @@
                     /* Footage and Logo: the file this market uses, and
                        how far it had to be scaled to fit. */
                     file: fileFor(content, market, v.name),
+                    /* Footage and Logo: the versions this variable has
+                       and which markets use them, so a market is picked
+                       from a list rather than found on disk again. */
+                    options: v.type === "Text" ? null : PGGet(choices, v.name),
                     enlargedTo: worstScale(content, market, v.name),
                     /* what the fit came out at, so Content can show it
                        beside the text the way the board does. The worst
