@@ -260,30 +260,6 @@ const Sample = (() => {
     };
   }
 
-  /* as host/naming.jsx: only a prefix that says master, never one that
-     is merely shared - every output of one campaign shares its name */
-  const MASTERISH = ["master", "mstr", "mst", "source", "src", "original",
-                     "orig", "template", "tmpl", "main", "base", "en", "eng"];
-
-  function commonPrefix(names) {
-    if (!names || names.length < 2) return "";
-    let shared = String(names[0]);
-    for (const other of names.slice(1)) {
-      let n = 0;
-      while (n < shared.length && n < other.length && shared[n] === other[n]) n++;
-      shared = shared.slice(0, n);
-      if (!shared) return "";
-    }
-    const at = shared.lastIndexOf("_");
-    if (at < 1) return "";
-    shared = shared.slice(0, at + 1);
-    if (shared.length >= String(names[0]).length) return "";
-    const words = shared.slice(0, -1).split("_");
-    let keep = 0;
-    while (keep < words.length && MASTERISH.includes(words[keep].toLowerCase())) keep++;
-    return keep === 0 ? "" : words.slice(0, keep).join("_") + "_";
-  }
-
   function localiseOne(args) {
     /* as the host does: the first market settles the scheme */
     if (!answers.naming) {
@@ -392,6 +368,13 @@ const Sample = (() => {
     if (name === "setFile") {
       const v = answers.getVariables.variables.find((x) => x.name === args.variable);
       if (!v) return { ok: false, error: `There is no variable called '${args.variable}'.` };
+      if (args.id) {
+        /* as the host: an item already in the project is used where it
+           stands, and the store keeps the path it points at */
+        const inProject = answer("projectFootage", {}).data.footage.find((f) => f.id === args.id);
+        if (!inProject) return { ok: false, error: "That footage is not in this project any more." };
+        args = { ...args, path: inProject.path };
+      }
       if (v.type === "Text") return { ok: false, error: `'${args.variable}' takes words, not a file.` };
       if (!answers.localised.markets.includes(args.market)) {
         return { ok: false, error: `'${args.market}' has not been localised yet.` };
@@ -488,6 +471,17 @@ const Sample = (() => {
       answers.getVariables.variables = next;
       return { ok: true, data: { variables: next } };
     }
+    if (name === "projectFootage") {
+      /* the kind of thing a real project has: the master's own footage,
+         in the folders somebody made for it */
+      return { ok: true, data: { footage: [
+        { id: 901, name: "bg-loop.mp4", path: "/Users/you/BlackFriday/Footage/bg-loop.mp4", folder: "Footage", missing: false },
+        { id: 902, name: "confetti.mov", path: "/Users/you/BlackFriday/Footage/confetti.mov", folder: "Footage/Overlays", missing: false },
+        { id: 903, name: "product-01.jpg", path: "/Users/you/BlackFriday/Stills/product-01.jpg", folder: "Stills", missing: false },
+        { id: 904, name: "product-02.jpg", path: "/Users/you/BlackFriday/Stills/product-02.jpg", folder: "Stills", missing: false },
+        { id: 905, name: "old-cutdown.mov", path: "/Users/you/Archive/old-cutdown.mov", folder: "Archive", missing: true }
+      ] } };
+    }
     if (name === "addOptions") {
       const v = answers.getVariables.variables.find((x) => x.name === args.variable);
       if (!v) return { ok: false, error: `There is no variable called '${args.variable}'.` };
@@ -518,9 +512,11 @@ const Sample = (() => {
       return { ok: true, data: { variable: args.variable, options: optionsOf(args.variable), stillUsedBy } };
     }
     if (name === "setVariableGroup") {
-      const v = vars().find((x) => x.name === args.name);
-      if (!v) return { ok: false, error: `There is no variable called '${args.name}'.` };
-      v.group = (args.group || "").trim();
+      const names = args.names || [args.name];
+      const found = names.map((n) => vars().find((x) => x.name === n));
+      const missing = names[found.findIndex((x) => !x)];
+      if (missing !== undefined) return { ok: false, error: `There is no variable called '${missing}'.` };
+      for (const v of found) v.group = (args.group || "").trim();
       if (args.order) {
         const next = args.order.map((n) => vars().find((x) => x.name === n));
         if (next.some((x) => !x) || next.length !== vars().length) {
@@ -528,7 +524,21 @@ const Sample = (() => {
         }
         answers.getVariables.variables = next;
       }
-      return { ok: true, data: { variables: vars() } };
+      return { ok: true, data: { variables: vars(), moved: names.length } };
+    }
+    if (name === "duplicateVariable") {
+      const at = vars().findIndex((x) => x.name === args.name);
+      if (at === -1) return { ok: false, error: `There is no variable called '${args.name}'.` };
+      const checked = checkName(args.to, null);
+      if (!checked.ok) return { ok: false, error: checked.error };
+      const source = vars()[at];
+      vars().splice(at + 1, 0, {
+        name: checked.name, type: source.type, group: source.group || "", marks: 0
+      });
+      if (SETTINGS[args.name]) {
+        SETTINGS[checked.name] = JSON.parse(JSON.stringify(SETTINGS[args.name]));
+      }
+      return { ok: true, data: { variables: vars(), name: checked.name } };
     }
     if (name === "renameGroup") {
       let moved = 0;
@@ -767,19 +777,22 @@ const Sample = (() => {
         return { text: cell.text || "", from: null };
       };
       for (const market of answers.localised.markets) {
+        /* the comps the market has, so Open comp has one even where
+           nothing was scaled - as the host now gives */
+        const comps = OUTPUTS.map((c) => nameFor(c, market, schemeNow()));
         for (const v of vars) {
           const key = `${market}/${v.name}`;
           const cell = (content[market] && content[market][v.name]) || null;
           if (v.type !== "Text") {
             items.push({ key, market, variable: v.name, type: v.type, issue: "missing-file",
-              says: "No file added. The master file is used.", against: "",
+              says: "No file added. The master file is used.", against: "", comps,
               accepted: accepted[key] === "" });
             continue;
           }
           const r = resolve(market, v.name);
           if (!r.text) {
             items.push({ key, market, variable: v.name, type: v.type, issue: "missing",
-              says: "No text entered. The master text is used.", against: "",
+              says: "No text entered. The master text is used.", against: "", comps,
               accepted: accepted[key] === "" });
             continue;
           }
@@ -789,7 +802,7 @@ const Sample = (() => {
             if (worst && worst[1] < 70) {
               items.push({ key, market, variable: v.name, type: v.type, issue: "scaled",
                 says: `Scaled to ${Math.round(worst[1])}%.`, percent: worst[1],
-                worstComp: worst[0], fit, text: r.text, from: r.from,
+                worstComp: worst[0], fit, text: r.text, from: r.from, comps,
                 against: r.text, accepted: accepted[key] === r.text });
             }
           }
@@ -848,7 +861,6 @@ const Sample = (() => {
         place: how.place, strip: how.strip, chosen: !!how.set,
         preview: names.map((f) => ({ from: f, to: nameFor(f, market, how) })),
         market, outputs: OUTPUTS.length,
-        suggestion: commonPrefix(OUTPUTS),
         localised: made
       } };
     }

@@ -130,14 +130,13 @@ together, so it is a setting in Organise — prefix or suffix — shown
 against three of the project's own comps rather than an invented
 example.
 
-A master often carries a prefix of its own, and `SE_MASTER_BlackFriday`
-is nobody's idea of a name, so the scheme carries what to strip.
-Polyglot offers it rather than asking for it: if every output starts
-with the same word *and that word says master* — master, mstr, src,
-template, base, en and a few others — it says so and offers to replace
-it. A shared prefix alone is not enough to go on, because the outputs of
-one campaign nearly always share its name, and offering to strip
-`BlackFriday_` would leave `SE_16x9`.
+Taking a prefix off the master's own names was offered for a while —
+`SE_MASTER_BlackFriday` is nobody's idea of a name — and it is not any
+more: the rule that decides what counts as a master prefix fits far too
+many names to be safe advice, and the cost of getting it wrong is a
+comp nobody can find. A project that was given one keeps it, since
+every comp it has made is named that way; it is read and carried, never
+set.
 
 Changing the scheme renames the comps already made, and is not offered
 as a choice: Polyglot finds a localised comp by building its name, so
@@ -156,6 +155,16 @@ A project that has never been asked is read, not guessed: one with
 markets already localised was localised by a build that only ever wrote
 suffixes, so that is what its comps are called. The first market a new
 project localises settles the scheme and writes it down.
+
+A market's folder holds the market's work and nothing else. The
+master's own top folder — often `EN`, or `Master`, or the campaign's
+name — is not repeated inside it: a project whose comps live in `EN`
+was making `Localised/SE/Output/EN`, which reads as the wrong market
+inside the right one. A folder deeper down with that same name is the
+same marker, so it is renamed to the market instead. Polyglot works out
+which folder that is by looking at where the master's output comps
+live; when they are spread across several top folders there is nothing
+that means "the master", and nothing is dropped.
 
 ## Groups
 
@@ -180,6 +189,13 @@ still a group and a name, separately. Dragging a row onto a row of
 another group moves it there, in one undo step, because that is one
 gesture.
 
+Several variables can be ticked and filed in one go, which is one undo
+step rather than twenty trips through the same menu. A variable can
+also be duplicated: same type, same group, same fit settings, a name of
+its own, placed right after the one it came from. The marks are not
+copied, because a mark names one variable - the copy starts
+unconnected, which is what "similar" means here.
+
 Type - Text, Footage, Logo - is not a category. It says how a thing is
 written into After Effects, not what it is for, which is why three of
 them cannot organise a list that people think about as headlines, legal
@@ -196,9 +212,18 @@ same file on disk again, and each option shows the other markets on it,
 so which market got which version is one glance rather than a tour of
 the markets.
 
-What is stored is the path, not an imported item. Every market imports
-into its own Assets folder, because removing a market takes that folder
-with it, so an option is a choice rather than a thing in the project.
+A file can come from three places: chosen on disk, pasted as a link, or
+picked from the footage already in the project. The third is used where
+it stands rather than imported a second time — it is the person's own
+footage, in their own folders, and a copy of it in the market's Assets
+would be the same file twice in one project. Only items that still
+point at a file are offered, since a solid or a placeholder has nothing
+to put in the store and nothing for Export to find.
+
+What is stored is the path, not an imported item. A market that imports
+does so into its own Assets folder, because removing a market takes
+that folder with it, so an option is a choice rather than a thing in
+the project.
 
 Taking an option off the list changes no comp: the file a market was
 given is already in its comps. The panel says so, and names the markets
@@ -209,6 +234,11 @@ half - a second axis, Awareness and Consideration across every market,
 which multiplies the comps - is a product decision and is not built.
 
 ## Content
+
+The All/Flagged switch is only drawn when it would divide the list.
+Early on every market is flagged — a Footage variable with no file yet
+counts as missing — so the two were the same list and the switch read
+as broken; it says what it would have said instead.
 
 A list of markets, then one market as a form. Board D-08 draws a table,
 markets down and variables across, in a **1472px** panel; board D-09
@@ -331,6 +361,12 @@ came out at in each, the one that failed outlined in coral, and the
 master text beside the market's. The actions depend on the issue, as
 board D-11 has them — scaled text offers Accept, Edit text, Change
 settings and Open comp; a missing file leads with Add file.
+
+Every item carries the comps it is about, not only the ones that were
+scaled, so Open comp has one to open on all of them — it used to do
+nothing on a missing-content item, because only a scaled one knew a
+comp's name. After Effects comes forward when a comp opens and the
+panel may be behind it, so the panel says which one it opened.
 
 Accept is stored against the content it was accepted for, so changing
 the text brings the item back rather than leaving it hidden.

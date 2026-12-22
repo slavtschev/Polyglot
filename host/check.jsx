@@ -36,7 +36,7 @@
         var scaled = [];
         var enlarged = [];
 
-        var i, j, market, v, cell, resolved, key;
+        var i, j, market, v, cell, resolved, key, marketComps;
 
         /* The markets with comps, not the markets asked for: there is
            nothing to check in a market whose comps are gone. */
@@ -44,6 +44,10 @@
 
         for (i = 0; i < live.length; i++) {
             market = live[i];
+            /* Every item gets the comps it is about, so Open comp has
+               something to open: only the scaled ones knew a comp
+               before, and on the rest the button did nothing. */
+            marketComps = PGLocalised.compsOf(market);
 
             for (j = 0; j < data.variables.length; j++) {
                 v = data.variables[j];
@@ -58,6 +62,7 @@
                             market: market, variable: v.name, type: v.type,
                             issue: "missing",
                             says: "No text entered. The master text is used.",
+                            comps: marketComps,
                             against: ""
                         }, accepted, key, "");
                         continue;
@@ -72,6 +77,7 @@
                             says: "Scaled to " + Math.round(worst.percent) + "%.",
                             percent: worst.percent,
                             worstComp: worst.comp,
+                            comps: marketComps,
                             fit: cell.fit || {},
                             text: resolved.text,
                             from: resolved.from,
@@ -86,6 +92,7 @@
                         market: market, variable: v.name, type: v.type,
                         issue: "missing-file",
                         says: "No file added. The master file is used.",
+                        comps: marketComps,
                         against: ""
                     }, accepted, key, "");
                 }

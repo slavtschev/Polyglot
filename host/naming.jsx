@@ -106,69 +106,6 @@ var PGName = (function () {
        "BlackFriday_" off BlackFriday_16x9 would leave SE_16x9. So a
        prefix is only suggested when it says master rather than when it
        merely repeats. */
-    var MASTERISH = ["master", "mstr", "mst", "source", "src", "original",
-                     "orig", "template", "tmpl", "main", "base", "en", "eng"];
-
-    function looksMasterish(word) {
-        var w = String(word).toLowerCase();
-        var i;
-        for (i = 0; i < MASTERISH.length; i++) {
-            if (MASTERISH[i] === w) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /* The longest prefix, up to and including a separator, that every one
-       of these names starts with, when it is one of those words:
-       "MASTER_" from MASTER_A and MASTER_B. Offered to the person rather
-       than asked of them, because a project that has one usually has it
-       on everything. */
-    function commonPrefix(names) {
-        if (!names || names.length < 2) {
-            return "";
-        }
-        var shared = String(names[0]);
-        var i, j, a, b, n;
-
-        for (i = 1; i < names.length; i++) {
-            a = shared;
-            b = String(names[i]);
-            n = 0;
-            while (n < a.length && n < b.length && a.charAt(n) === b.charAt(n)) {
-                n++;
-            }
-            shared = a.substring(0, n);
-            if (!shared.length) {
-                return "";
-            }
-        }
-
-        /* only up to the last separator: "BlackFriday_16x9" and
-           "BlackFriday_9x16" share "BlackFriday_" and not "BlackFriday_1" */
-        var at = shared.lastIndexOf(SEP);
-        if (at < 1) {
-            return "";
-        }
-        shared = shared.substring(0, at + 1);
-        /* and never the whole name */
-        if (shared.length >= String(names[0]).length) {
-            return "";
-        }
-
-        /* Only the words at the front that say master, not the whole
-           shared run: MASTER_BlackFriday_16x9 and MASTER_BlackFriday_9x16
-           share "MASTER_BlackFriday_", and taking all of it off would
-           leave SE_16x9 with the campaign gone. */
-        var words = shared.substring(0, shared.length - 1).split(SEP);
-        var keep = 0;
-        while (keep < words.length && looksMasterish(words[keep])) {
-            keep++;
-        }
-        return keep === 0 ? "" : words.slice(0, keep).join(SEP) + SEP;
-    }
-
     return {
         separator: SEP,
         scheme: scheme,
@@ -176,7 +113,6 @@ var PGName = (function () {
         strip: strip,
         isFor: isFor,
         carries: carries,
-        preview: preview,
-        commonPrefix: commonPrefix
+        preview: preview
     };
 })();

@@ -301,6 +301,11 @@ const App = (() => {
   async function goToStep(id) {
     const step = STEPS.find((s) => s.id === id);
     if (!step) return;
+    /* A step only exists inside Setup, so going to one goes there.
+       Without this a button on another tab set the step behind it and
+       nothing on screen moved - which is what Content's "+ Market"
+       did. */
+    state.tab = "setup";
     state.step = id;
     /* Entering a step closes anything it had drilled into, so the rail
        always takes you to the step itself. */

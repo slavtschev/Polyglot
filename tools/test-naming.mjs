@@ -53,19 +53,10 @@ is("never asked, comps made", N.scheme({ markets: ["SE"] }).place, "suffix");
 is("asked", N.scheme({ markets: ["SE"], naming: { place: "prefix", strip: "" } }).place, "prefix");
 is("asked, remembered", N.scheme({ markets: [], naming: { place: "suffix" } }).set, true);
 
-/* ---- the suggestion ---- */
-is("a master prefix", N.commonPrefix(["MASTER_A_16x9", "MASTER_A_9x16"]), "MASTER_");
-is("lower case", N.commonPrefix(["master_A", "master_B"]), "master_");
-is("a campaign name is not a master prefix",
-   N.commonPrefix(["BlackFriday_16x9", "BlackFriday_9x16"]), "");
-is("nothing shared", N.commonPrefix(["A_16x9", "B_9x16"]), "");
-is("one name tells you nothing", N.commonPrefix(["MASTER_A"]), "");
-/* Only the words at the front, so the campaign name survives. */
-is("not the campaign name too",
-   N.commonPrefix(["MASTER_BlackFriday_16x9", "MASTER_BlackFriday_9x16"]), "MASTER_");
-is("masterish but not at the front",
-   N.commonPrefix(["Acme_MASTER_A", "Acme_MASTER_B"]), "");
-is("two masterish words", N.commonPrefix(["SRC_MASTER_A", "SRC_MASTER_B"]), "SRC_MASTER_");
+/* A strip is no longer offered - "remove from the start" fitted too many
+   names to be safe advice - but one already stored is still honoured, so
+   a project given one keeps finding its comps. */
+is("a stored strip still comes off", N.nameFor("MASTER_16x9", "SE", stripped), "SE_16x9");
 
 /* ---- the preview ---- */
 is("three at most", N.preview(["A", "B", "C", "D"], "SE", prefix).length, 3);

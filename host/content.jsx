@@ -143,6 +143,55 @@
        They cost nothing on disk - both point at the same file - and it
        means removing a market can take its folder without reaching into
        another market's comps and leaving them with no footage. */
+    function itemWithId(id) {
+        var proj = app.project;
+        var i;
+        for (i = 1; i <= proj.numItems; i++) {
+            if (proj.item(i).id === id) {
+                return proj.item(i);
+            }
+        }
+        return null;
+    }
+
+    /* The footage already in the project, so a market can be given a
+       file that is there rather than a second copy of it. Only items
+       that still point at a file on disk: a solid or a placeholder has
+       nothing to put in the store, and nothing for Export to find. */
+    PGHost.register("projectFootage", function () {
+        var proj = app.project;
+        var out = [];
+        var i, item;
+        for (i = 1; i <= proj.numItems; i++) {
+            item = proj.item(i);
+            if (item instanceof FootageItem && item.file) {
+                out.push({
+                    id: item.id,
+                    name: item.name,
+                    path: item.file.fsName,
+                    folder: folderPathOf(item),
+                    missing: item.footageMissing === true
+                });
+            }
+        }
+        out.sort(byName);
+        return PGHost.ok({ footage: out });
+    });
+
+    function byName(a, b) {
+        return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+    }
+
+    function folderPathOf(item) {
+        var parts = [];
+        var folder = item.parentFolder;
+        while (folder && folder !== app.project.rootFolder) {
+            parts.unshift(folder.name);
+            folder = folder.parentFolder;
+        }
+        return parts.join("/");
+    }
+
     function importOnce(path, market) {
         var folder = assetsFolder(market);
         var i, it;
@@ -359,9 +408,23 @@
         var market = (args && args.market) ? String(args.market) : null;
         var name = (args && args.variable) ? String(args.variable) : null;
         var path = (args && args.path) ? String(args.path) : null;
+        /* A file already in the project is used where it stands rather
+           than imported a second time: it is the person's own footage,
+           in their own folders, and a copy of it in the market's Assets
+           would be the same file twice in one project. */
+        var already = (args && args.id) ? itemWithId(Number(args.id)) : null;
 
         if (!market || !name) {
             return PGHost.fail("Polyglot was not told which market and variable this file is for.");
+        }
+        if (args && args.id && !already) {
+            return PGHost.fail("That footage is not in this project any more.");
+        }
+        if (already) {
+            if (!(already instanceof FootageItem) || !already.file) {
+                return PGHost.fail("'" + already.name + "' is not a file Polyglot can place.");
+            }
+            path = already.file.fsName;
         }
 
         var data = PGStore.read();
@@ -382,7 +445,7 @@
                 return PGHost.fail("'" + market + "' has not been localised yet.");
             }
 
-            var item = path ? importOnce(path, market) : null;
+            var item = already || (path ? importOnce(path, market) : null);
             var settings = PGGet(data.settings || {}, name) || {};
             var touched = 0;
             var scale = {};

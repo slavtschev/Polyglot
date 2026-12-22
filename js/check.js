@@ -23,7 +23,8 @@ const Check = (() => {
     error: null,
     item: null,      /* the key of the item being reviewed */
     group: "issue",  /* issue | market */
-    busy: false
+    busy: false,
+    opened: null     /* the comp just opened in After Effects */
   };
 
   async function load() {
@@ -39,6 +40,7 @@ const Check = (() => {
 
   function onEnter() {
     state.item = null;
+    state.opened = null;
   }
 
   /* what the shell puts on the tab */
@@ -136,8 +138,15 @@ const Check = (() => {
     if (!item) { state.item = null; return list(); }
 
     return el("div", {}, [
-      el("button", { class: "back", type: "button", onclick: () => { state.item = null; App.repaint(); } },
+      el("button", { class: "back", type: "button",
+        onclick: () => { state.item = null; state.opened = null; App.repaint(); } },
         ["‹ Items"]),
+      state.error ? problem(state.error) : null,
+      state.error ? gap(2) : null,
+      state.opened
+        ? el("div", { class: "msg ok", style: "margin-bottom:10px" },
+             [el("b", { text: `${state.opened} ` }), "is open in After Effects."])
+        : null,
       label(`${item.market} · ${item.variable}`),
       el("h2", { class: "t", style: "margin-top:10px;font-size:26px", text: headlineFor(item) }),
       el("p", { class: "s", text: explainFor(item) }),
@@ -240,8 +249,14 @@ const Check = (() => {
       kind: item.accepted ? "" : "pri",
       onclick: () => toggleAccept(item)
     });
+    /* The worst comp where one is known - that is the one worth
+       looking at - and otherwise the market's first. A market whose
+       comps are gone has none, and then the button says so by being
+       off rather than by doing nothing when pressed. */
+    const comp = item.worstComp || firstComp(item);
     const openComp = button("Open comp", {
-      onclick: () => openComp_(item.worstComp || firstComp(item))
+      disabled: !comp,
+      onclick: () => openComp_(comp)
     });
 
     if (item.issue === "missing-file") {
@@ -279,7 +294,8 @@ const Check = (() => {
   function firstComp(item) {
     const fit = item.fit || {};
     const names = Object.keys(fit);
-    return names.length ? names[0] : null;
+    if (names.length) return names[0];
+    return (item.comps && item.comps.length) ? item.comps[0] : null;
   }
 
   async function toggleAccept(item) {
@@ -293,7 +309,11 @@ const Check = (() => {
   async function openComp_(comp) {
     if (!comp) return;
     const answer = await Bridge.call("openComp", { comp });
-    if (!answer.ok) { state.error = answer.error; App.repaint(); }
+    /* Say which one opened: After Effects comes forward and the panel
+       may be behind it, so the only trace left is here. */
+    state.error = answer.ok ? null : answer.error;
+    state.opened = answer.ok ? comp : null;
+    App.repaint();
   }
 
   function goEdit(item) {

@@ -28,7 +28,12 @@ const Variables = (() => {
     collapsed: {},
     search: "",
     grouping: null,     /* {name, group, error} while filing a variable */
-    renamingGroup: null /* {from, to, error} */
+    renamingGroup: null,/* {from, to, error} */
+    duplicating: null,  /* {from, to, error} while copying one */
+    /* Names ticked for something to be done to all of them at once.
+       Filing twenty variables one at a time is twenty trips through
+       the same menu. */
+    picked: new Set()
   };
 
   async function load() {
@@ -40,6 +45,12 @@ const Variables = (() => {
     state.confirmDelete = null;
     state.grouping = null;
     state.renamingGroup = null;
+    state.duplicating = null;
+    /* a variable that has gone cannot stay ticked */
+    if (state.list) {
+      const here = new Set(state.list.map((v) => v.name));
+      for (const name of [...state.picked]) if (!here.has(name)) state.picked.delete(name);
+    }
   }
 
   async function reload() {
@@ -60,6 +71,7 @@ const Variables = (() => {
 
     if (state.renaming) { body.appendChild(renameForm()); return; }
     if (state.confirmDelete) { body.appendChild(deleteForm()); return; }
+    if (state.duplicating) { body.appendChild(duplicateForm()); return; }
     if (state.grouping) { body.appendChild(groupForm()); return; }
     if (state.renamingGroup) { body.appendChild(groupRenameForm()); return; }
 
@@ -69,6 +81,7 @@ const Variables = (() => {
       state.error ? problem(state.error) : null,
       state.error ? gap(2) : null,
       searchBox(),
+      pickedBar(),
       state.list.length ? listing() : emptyList(),
       state.list.length ? hr() : gap(2),
       newVariable()
@@ -87,6 +100,28 @@ const Variables = (() => {
       oninput: (e) => { state.search = e.target.value; App.repaint(); }
     });
     return el("div", { style: "margin-bottom:14px" }, [input]);
+  }
+
+  /* What can be done to everything ticked. Only shown once something
+     is: an empty bar above every list would be furniture. */
+  function pickedBar() {
+    const n = state.picked.size;
+    if (!n) return null;
+    return el("div", { class: "picked-bar" }, [
+      el("span", { class: "nm", text: `${n} chosen` }),
+      button("Group…", { small: true,
+        onclick: () => {
+          state.grouping = { names: [...state.picked], group: "", error: null };
+          App.repaint();
+        } }),
+      button("Clear", { small: true, kind: "gh",
+        onclick: () => { state.picked.clear(); App.repaint(); } })
+    ]);
+  }
+
+  function togglePick(name) {
+    if (state.picked.has(name)) state.picked.delete(name); else state.picked.add(name);
+    App.repaint();
   }
 
   /* The list itself: sections while nothing is typed, a flat list of
@@ -142,6 +177,17 @@ const Variables = (() => {
       searching
         ? el("span", { class: "grip", style: "opacity:0" }, [gripIcon()])
         : el("span", { class: "grip", title: "Drag to reorder" }, [gripIcon()]),
+      /* Ticking several and filing them in one go: twenty variables
+         through the same menu one at a time is the thing this is
+         here to stop. */
+      el("button", {
+        class: "tick-box",
+        type: "button",
+        role: "checkbox",
+        "aria-checked": state.picked.has(v.name) ? "true" : "false",
+        "aria-label": `Choose ${v.name}`,
+        onclick: (e) => { e.stopPropagation(); togglePick(v.name); }
+      }, [UI.sq(state.picked.has(v.name) ? "ok" : "todo")]),
       el("span", { class: "label", style: "font-weight:600" }, [
         v.name,
         /* The group is shown on the row only while searching, where
@@ -190,6 +236,12 @@ const Variables = (() => {
     }, [
       el("button", { class: "it", type: "button", text: "Rename…",
         onclick: () => { closeMenu(); state.renaming = { from: name, to: name, error: null }; App.repaint(); } }),
+      el("button", { class: "it", type: "button", text: "Duplicate…",
+        onclick: () => {
+          closeMenu();
+          state.duplicating = { from: name, to: `${name} 2`, error: null };
+          App.repaint();
+        } }),
       el("button", { class: "it", type: "button", text: v && v.group ? "Group…" : "Put in a group…",
         onclick: () => {
           closeMenu();
@@ -239,18 +291,29 @@ const Variables = (() => {
 
   function groupForm() {
     const g = state.grouping;
+    const names = g.names || [g.name];
     const input = el("input", {
       class: "in v", type: "text", value: g.group, placeholder: "No group",
       "aria-label": "Group",
-      oninput: (e) => { g.group = e.target.value; },
+      /* The button underneath says either "put them there" or "take
+         them out" depending on this field, so it repaints as the field
+         is typed into rather than lagging a word behind. */
+      "data-keep-focus": "variables:group",
+      oninput: (e) => { g.group = e.target.value; App.repaint(); },
       onkeydown: (e) => { if (e.key === "Enter") doGroup(); }
     });
-    queueMicrotask(() => { input.focus(); input.select(); });
+    if (!g.touched) {
+      g.touched = true;
+      queueMicrotask(() => { input.focus(); input.select(); });
+    }
 
     const already = Groups.names(state.list).filter((n) => n !== g.group);
 
     return el("div", {}, [
-      heading("Put it in a group", `Where ${g.name} sits in the list.`),
+      heading(names.length === 1 ? "Put it in a group" : "Put them in a group",
+        names.length === 1
+          ? `Where ${names[0]} sits in the list.`
+          : `Where ${names.join(", ")} sit in the list.`),
       gap(2),
       input,
       gap(2),
@@ -267,9 +330,13 @@ const Variables = (() => {
 
   async function doGroup() {
     const g = state.grouping;
-    const answer = await Bridge.call("setVariableGroup", { name: g.name, group: g.group.trim() });
+    const answer = await Bridge.call("setVariableGroup", {
+      names: g.names || [g.name],
+      group: g.group.trim()
+    });
     if (!answer.ok) { g.error = answer.error; App.repaint(); return; }
     state.grouping = null;
+    state.picked.clear();
     await reload();
   }
 
@@ -306,6 +373,42 @@ const Variables = (() => {
   async function dissolve(section) {
     const answer = await Bridge.call("renameGroup", { from: section.name, to: "" });
     if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    await reload();
+  }
+
+  /* ---------- duplicate ---------- */
+
+  /* The name is the only thing a duplicate needs, and it is almost
+     always a small change to the one it came from - so the field opens
+     with that name in it, selected. */
+  function duplicateForm() {
+    const d = state.duplicating;
+    const source = state.list.find((v) => v.name === d.from);
+    const input = el("input", {
+      class: "in v", type: "text", value: d.to, "aria-label": "Name of the copy",
+      oninput: (e) => { d.to = e.target.value; },
+      onkeydown: (e) => { if (e.key === "Enter") doDuplicate(); }
+    });
+    queueMicrotask(() => { input.focus(); input.select(); });
+
+    return el("div", {}, [
+      heading("Duplicate the variable", `A copy of ${d.from}.`),
+      gap(2),
+      input,
+      gap(2),
+      d.error ? problem(d.error) : null,
+      d.error ? gap(2) : null,
+      note(source
+        ? `Same type (${source.type})${source.group ? `, same group (${source.group})` : ""}, same fit settings. The copy starts unconnected: a mark on a layer names one variable, so nothing is connected to this one yet.`
+        : "The copy starts unconnected.")
+    ]);
+  }
+
+  async function doDuplicate() {
+    const d = state.duplicating;
+    const answer = await Bridge.call("duplicateVariable", { name: d.from, to: d.to.trim() });
+    if (!answer.ok) { d.error = answer.error; App.repaint(); return; }
+    state.duplicating = null;
     await reload();
   }
 
@@ -508,11 +611,14 @@ const Variables = (() => {
       };
     }
     if (state.grouping) {
+      const many = (state.grouping.names || []).length > 1;
       return {
         status: null,
         actions: [
           button("Cancel", { onclick: () => { state.grouping = null; App.repaint(); } }),
-          button(state.grouping.group.trim() ? "Put it there" : "Take it out", { kind: "pri", onclick: doGroup })
+          button(state.grouping.group.trim() ? (many ? "Put them there" : "Put it there")
+                                             : (many ? "Take them out" : "Take it out"),
+            { kind: "pri", onclick: doGroup })
         ]
       };
     }
@@ -522,6 +628,15 @@ const Variables = (() => {
         actions: [
           button("Cancel", { onclick: () => { state.renamingGroup = null; App.repaint(); } }),
           button("Rename", { kind: "pri", onclick: doRenameGroup })
+        ]
+      };
+    }
+    if (state.duplicating) {
+      return {
+        status: null,
+        actions: [
+          button("Cancel", { onclick: () => { state.duplicating = null; App.repaint(); } }),
+          button("Duplicate", { kind: "pri", onclick: doDuplicate })
         ]
       };
     }

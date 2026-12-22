@@ -233,6 +233,7 @@ var PGLocalised = {};
             var folders = {
                 market: market,
                 precompsAt: ROOT + "/" + market + "/" + PRECOMPS,
+                top: masterTop(outputs),        /* the master's own folder, not repeated */
                 made: {}                        /* path -> folder, on first use */
             };
 
@@ -245,7 +246,8 @@ var PGLocalised = {};
 
                 copy = output.duplicate();
                 copy.name = PGName.nameFor(output.name, market, how);
-                folder = ensureFolder(ROOT + "/" + market + "/" + OUTPUT + withPath(pathOf(output)));
+                folder = ensureFolder(ROOT + "/" + market + "/" + OUTPUT +
+                    withPath(pathOf(output, market, folders.top)));
                 copy.parentFolder = folder;
                 made.comps.push(copy.name);
 
@@ -306,7 +308,7 @@ var PGLocalised = {};
             /* in the shape it had, as the outputs are: a market with
                forty precomp copies in one folder is a folder nobody
                reads twice */
-            copy.parentFolder = precompsFolder(folders, pathOf(source));
+            copy.parentFolder = precompsFolder(folders, pathOf(source, market, folders.top));
             copies[source.id] = copy;
             made.precomps.push(copy.name);
 
@@ -361,20 +363,67 @@ var PGLocalised = {};
         return null;
     }
 
-    /* Where an output sits, so the market copy can sit in the same shape.
-       The project root and the Output folder itself are not repeated. */
-    function pathOf(item) {
+    /* The folders an item sits under, outermost first. */
+    function ancestorNames(item) {
         var parts = [];
         var folder = item.parentFolder;
         while (folder && folder !== app.project.rootFolder) {
             parts.unshift(folder.name);
             folder = folder.parentFolder;
         }
-        /* The top folder is not repeated inside the market's own: a comp
-           from Output/Digital goes to <market>/Output/Digital, and a
-           precomp from Precomps/Loops to <market>/Precomps/Loops. */
-        if (parts.length && (parts[0] === "Output" || parts[0] === PRECOMPS)) {
+        return parts;
+    }
+
+    /* The folder the master's own comps live in, when they all live in
+       one: often "EN", "Master" or the campaign's name. It is the
+       master's marker, and it is what a market's folder replaces - so
+       it has no business being copied inside one. Null when the outputs
+       are spread across several top folders or sit at the root, because
+       then there is nothing that means "the master". */
+    function masterTop(outputs) {
+        var top = null;
+        var i, parts;
+        for (i = 0; i < outputs.length; i++) {
+            parts = ancestorNames(outputs[i]);
+            if (!parts.length) {
+                return null;
+            }
+            if (top === null) {
+                top = parts[0];
+            } else if (top !== parts[0]) {
+                return null;
+            }
+        }
+        return top;
+    }
+
+    function sameName(a, b) {
+        return String(a).toLowerCase() === String(b).toLowerCase();
+    }
+
+    /* Where an item sits, so the market copy can sit in the same shape.
+       The project root is not repeated, nor the Output or Precomps
+       folder itself, nor the master's own top folder: a project whose
+       comps live in EN was making Localised/SE/Output/EN, which reads
+       as the wrong market inside the right one. A folder deeper down
+       with that same name is the same marker, so it is renamed to the
+       market rather than dropped. */
+    function pathOf(item, market, top) {
+        var parts = ancestorNames(item);
+        var i;
+
+        if (top && parts.length && parts[0] === top) {
             parts.shift();
+        }
+        if (parts.length && (parts[0] === OUTPUT || parts[0] === PRECOMPS)) {
+            parts.shift();
+        }
+        if (top && market) {
+            for (i = 0; i < parts.length; i++) {
+                if (sameName(parts[i], top)) {
+                    parts[i] = market;
+                }
+            }
         }
         return parts.join("/");
     }
@@ -464,6 +513,25 @@ var PGLocalised = {};
             }
         }
         return live;
+    };
+
+    /* A market's comps, by name, in the order the outputs are listed.
+       Check needs one to open, and building the name is not enough: an
+       output comp that was never localised has no comp to open. */
+    PGLocalised.compsOf = function (market) {
+        var data = PGStore.read();
+        var how = PGName.scheme(data);
+        var index = compIndex();
+        var outputs = outputComps();
+        var out = [];
+        var i, name;
+        for (i = 0; i < outputs.length; i++) {
+            name = PGName.nameFor(outputs[i].name, market, how);
+            if (PGHas(index, name)) {
+                out.push(name);
+            }
+        }
+        return out;
     };
 
     PGHost.register("localisedState", function () {
@@ -585,7 +653,6 @@ var PGLocalised = {};
             market: market,
             outputs: names.length,
             /* the prefix every output already shares, if there is one */
-            suggestion: PGName.commonPrefix(names),
             /* how many comps a change would rename */
             localised: made
         });
@@ -597,8 +664,15 @@ var PGLocalised = {};
        as missing, and the project would hold two schemes at once. */
     PGHost.register("setNaming", function (args) {
         var place = (args && args.place === "suffix") ? "suffix" : "prefix";
-        var strip = (args && args.strip) ? String(args.strip) : "";
         var data = PGStore.read();
+        /* Polyglot no longer offers to take a prefix off the master's
+           names - "remove from the start" fitted too many names to be
+           safe advice - but a project that was given one keeps it, or
+           every comp it has made would want renaming. It is read and
+           carried, never set. */
+        var strip = (args && args.strip !== undefined && args.strip !== null)
+            ? String(args.strip)
+            : (PGName.scheme(data).strip || "");
         var was = PGName.scheme(data);
         var now = { place: place, strip: strip, set: true };
 

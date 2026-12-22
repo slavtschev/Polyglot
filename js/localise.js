@@ -47,9 +47,13 @@ const Localise = (() => {
     state.existing = existing.ok ? existing.data : null;
     state.error = existing.ok ? null : existing.error;
 
-    /* Ticked = asked for, which includes a market whose comps have been
-       deleted: it should be ticked, so that creating puts it back. */
-    const chosen = state.existing ? (state.existing.chosen || state.existing.markets) : [];
+    /* Ticked = what the project has, not what it was once asked for.
+       A market whose comps were deleted by hand is not localised any
+       more, and leaving it ticked made Polyglot look like it was
+       remembering something the project had stopped saying - it would
+       also quietly make the comps again on the next Create. It is
+       listed below as gone, where it can be made again or forgotten. */
+    const chosen = state.existing ? state.existing.markets : [];
     if (chosen.length) {
       state.chosen = new Set(chosen);
       if (state.phase === "choose" && state.existing.complete) state.phase = "done";

@@ -120,12 +120,22 @@
        into another is one gesture and should be one undo step. The
        order is checked the same way reorderVariables checks it. */
     PGHost.register("setVariableGroup", function (args) {
-        var name = args ? String(args.name) : "";
+        /* One name or many: filing twenty variables one at a time would
+           be twenty undo steps for one decision. */
+        var names = (args && args.names) ? args.names : [String(args ? args.name : "")];
         var data = PGStore.read();
-        var found = indexOfName(data.variables, name);
+        var at = [];
+        var i, found;
 
-        if (found === -1) {
-            return PGHost.fail("There is no variable called '" + name + "'.");
+        for (i = 0; i < names.length; i++) {
+            found = indexOfName(data.variables, String(names[i]));
+            if (found === -1) {
+                return PGHost.fail("There is no variable called '" + names[i] + "'.");
+            }
+            at.push(found);
+        }
+        if (!at.length) {
+            return PGHost.fail("Polyglot was not told which variable to group.");
         }
         var grouped = checkGroup(args ? args.group : "");
         if (!grouped.ok) {
@@ -141,14 +151,19 @@
             }
         }
 
-        return PGHost.undoGroup("Polyglot: group '" + name + "'", function () {
+        var said = at.length === 1 ? "'" + names[0] + "'" : at.length + " variables";
+
+        return PGHost.undoGroup("Polyglot: group " + said, function () {
             var after = PGStore.update(function (d) {
-                d.variables[found].group = grouped.group;
+                var k;
+                for (k = 0; k < at.length; k++) {
+                    d.variables[at[k]].group = grouped.group;
+                }
                 if (sorted) {
                     d.variables = inThisOrder(d.variables, order).list;
                 }
             });
-            return PGHost.ok({ variables: after.variables });
+            return PGHost.ok({ variables: after.variables, moved: at.length });
         });
     });
 
@@ -176,6 +191,48 @@
             return PGHost.ok({ variables: after.variables, moved: moved });
         });
     });
+
+    /* A copy of one variable, next to it: same type, same group, same
+       fit settings, and a name of its own. The marks are not copied -
+       a mark names one variable, so the copy starts unconnected, which
+       is what "similar" means here. */
+    PGHost.register("duplicateVariable", function (args) {
+        var from = args ? String(args.name) : "";
+        var data = PGStore.read();
+        var found = indexOfName(data.variables, from);
+
+        if (found === -1) {
+            return PGHost.fail("There is no variable called '" + from + "'.");
+        }
+        var checked = checkName(args ? args.to : nextName(data.variables, from), data.variables, null);
+        if (!checked.ok) {
+            return PGHost.fail(checked.error);
+        }
+
+        return PGHost.undoGroup("Polyglot: duplicate '" + from + "'", function () {
+            var after = PGStore.update(function (d) {
+                var source = d.variables[found];
+                var copy = { name: checked.name, type: source.type, group: source.group || "" };
+                d.variables.splice(found + 1, 0, copy);
+                /* the fit settings come with it: a duplicate that fits
+                   differently from the one it was copied from is a
+                   surprise, not a copy */
+                if (d.settings && d.settings[from]) {
+                    d.settings[checked.name] = JSON.parse(JSON.stringify(d.settings[from]));
+                }
+            });
+            return PGHost.ok({ variables: after.variables, name: checked.name });
+        });
+    });
+
+    /* "title" -> "title 2", and on past anything already taken. */
+    function nextName(variables, from) {
+        var n = 2;
+        while (indexOfName(variables, from + " " + n) !== -1 && n < 100) {
+            n++;
+        }
+        return from + " " + n;
+    }
 
     PGHost.register("renameVariable", function (args) {
         var from = args ? String(args.from) : "";

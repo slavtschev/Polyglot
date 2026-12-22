@@ -33,6 +33,7 @@ const Content = (() => {
     fitting: null,     /* the variable whose fit switch is working */
     collapsed: {},     /* groups folded away, per market */
     options: null,     /* {variable, market} while its versions are open */
+    inProject: null,   /* {variable, footage, search} while picking from the project */
     renameOption: null,/* {path, to} while one is being renamed */
     menu: null         /* an open version menu */
   };
@@ -75,6 +76,7 @@ const Content = (() => {
     state.link = null;
     state.options = null;
     state.renameOption = null;
+    state.inProject = null;
   }
 
   function render(body) {
@@ -99,22 +101,32 @@ const Content = (() => {
     const flagged = t.rows.filter(isFlagged);
     const shown = state.filter === "flagged" ? flagged : t.rows;
 
+    /* The switch is only shown when it would divide the list. Early on
+       every market is flagged - a Footage variable with no file yet
+       counts as missing - so All and Flagged were the same list and the
+       switch looked broken. It says what it would say instead. */
+    const divides = flagged.length > 0 && flagged.length < t.rows.length;
+
     return el("div", {}, [
       heading("Markets", "Choose a market to enter its content."),
       gap(2),
       el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:12px" }, [
-        el("div", { class: "sg" }, [
-          el("button", { class: state.filter === "all" ? "on" : "", type: "button",
-            text: `All ${t.rows.length}`, onclick: () => { state.filter = "all"; App.repaint(); } }),
-          el("button", { class: state.filter === "flagged" ? "on" : "", type: "button",
-            text: `Flagged ${flagged.length}`, onclick: () => { state.filter = "flagged"; App.repaint(); } })
-        ]),
+        divides
+          ? el("div", { class: "sg" }, [
+              el("button", { class: state.filter === "all" ? "on" : "", type: "button",
+                text: `All ${t.rows.length}`, onclick: () => { state.filter = "all"; App.repaint(); } }),
+              el("button", { class: state.filter === "flagged" ? "on" : "", type: "button",
+                text: `Flagged ${flagged.length}`,
+                onclick: () => { state.filter = "flagged"; App.repaint(); } })
+            ])
+          : el("span", { class: "m", text: flagged.length
+              ? `All ${t.rows.length} need something`
+              : `${t.rows.length} market${t.rows.length === 1 ? "" : "s"}, nothing flagged` }),
         button("+ Market", { small: true, onclick: () => App.goToStep("localise") })
       ]),
       gap(2),
       masterRow(),
-      ...shown.map(marketRow),
-      shown.length === 0 ? note("Nothing flagged.") : null
+      ...(divides ? shown : t.rows).map(marketRow)
     ]);
   }
 
@@ -374,6 +386,7 @@ const Content = (() => {
     const linking = state.link && state.link.variable === cell.variable;
     const options = cell.options || [];
     const picking = state.options && state.options.variable === cell.variable;
+    const inProject = state.inProject && state.inProject.variable === cell.variable;
 
     return el("div", {}, [
       el("div", { class: "file-row" }, [
@@ -396,6 +409,14 @@ const Content = (() => {
           button(has ? "Replace" : "Add file", {
             small: true,
             onclick: () => pickFile(row, cell)
+          }),
+          /* The third way in: footage that is in the project already,
+             which is neither on disk nor at a link as far as a person
+             is concerned - it is right there in the project panel. */
+          button("In project", {
+            small: true,
+            kind: "gh",
+            onclick: () => openFromProject(row, cell)
           }),
           /* Once there is a list to pick from, the way to open it. */
           options.length
@@ -423,9 +444,91 @@ const Content = (() => {
         ])
       ]),
       linking ? linkForm(row, cell) : null,
+      inProject ? projectList(row, cell) : null,
       /* The versions themselves, under the file they replace. */
       picking ? versions(row, cell, options) : (options.length ? inUse(cell, options) : null)
     ]);
+  }
+
+  /* ---------- footage already in the project ---------- */
+
+  async function openFromProject(row, cell) {
+    if (state.inProject && state.inProject.variable === cell.variable) {
+      state.inProject = null;
+      App.repaint();
+      return;
+    }
+    state.inProject = { variable: cell.variable, footage: null, search: "" };
+    App.repaint();
+
+    const answer = await Bridge.call("projectFootage");
+    if (!answer.ok) { state.inProject = null; state.message = answer.error; state.good = false; App.repaint(); return; }
+    state.inProject.footage = answer.data.footage;
+    App.repaint();
+  }
+
+  function projectList(row, cell) {
+    const p = state.inProject;
+    if (!p.footage) return el("div", { class: "versions" }, [note("Reading the project…")]);
+
+    const q = p.search.trim().toLowerCase();
+    const found = q
+      ? p.footage.filter((f) => `${f.name} ${f.folder}`.toLowerCase().includes(q))
+      : p.footage;
+
+    return el("div", { class: "versions" }, [
+      el("div", { class: "field-head", style: "margin:0 0 10px" }, [
+        el("span", { class: "nm", text: "In the project" }),
+        el("span", { class: "state", text: `${p.footage.length} footage item${p.footage.length === 1 ? "" : "s"}` })
+      ]),
+      p.footage.length > 8
+        ? el("input", {
+            class: "in v", type: "search", placeholder: "Search", value: p.search,
+            "aria-label": "Search the project's footage",
+            "data-keep-focus": "project:search",
+            oninput: (e) => { p.search = e.target.value; App.repaint(); }
+          })
+        : null,
+      p.footage.length > 8 ? gap() : null,
+      !p.footage.length
+        ? note("No footage in this project yet. Add a file or paste a link instead.")
+        : (!found.length
+            ? note(`Nothing matches “${p.search.trim()}”.`)
+            : el("div", {}, found.slice(0, 40).map((f) => {
+                const here = f.path === cell.file;
+                return el("button", {
+                  class: `r vr${here ? " on" : ""}`,
+                  type: "button",
+                  disabled: f.missing,
+                  onclick: () => takeFromProject(row, cell, f)
+                }, [
+                  UI.sq(f.missing ? "warn" : (here ? "ok" : "todo")),
+                  el("span", { class: "label", text: f.name }),
+                  el("span", { class: "m", text: f.missing ? "file missing" : f.folder })
+                ]);
+              }))),
+      found.length > 40 ? note(`${found.length - 40} more. Search to narrow it down.`) : null,
+      gap(2),
+      el("div", { class: "chips" }, [
+        button("Done", { small: true, kind: "gh",
+          onclick: () => { state.inProject = null; App.repaint(); } })
+      ]),
+      gap(2),
+      note("Used where it stands, not imported again: it is already in this project.")
+    ]);
+  }
+
+  async function takeFromProject(row, cell, f) {
+    state.inProject = null;
+    state.busy = cell.variable;
+    App.repaint();
+
+    const answer = await Bridge.call("setFile", { market: row.market, variable: cell.variable, id: f.id });
+    state.busy = null;
+    if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
+    state.good = true;
+    state.message = `${f.name} is in ${row.market}'s comps.`;
+    await reload();
   }
 
   /* A background that comes in ten versions is one variable with ten
