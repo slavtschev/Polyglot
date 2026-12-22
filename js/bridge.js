@@ -20,7 +20,12 @@ const Bridge = (() => {
 
   function call(name, args = {}) {
     if (!inHost) {
-      return Promise.resolve(Sample.answer(name, args));
+      /* Copied, because the host's answer arrives as JSON over the
+         bridge and shares nothing with what the host holds. Handing the
+         panel the sample's own objects let it compare a thing with
+         itself: Refresh saw no change because both sides of the
+         comparison were the same object. */
+      return Promise.resolve(Sample.answer(name, args)).then(copy);
     }
     return new Promise((resolve) => {
       const payload = JSON.stringify(args).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -36,6 +41,16 @@ const Bridge = (() => {
         }
       });
     });
+  }
+
+  /* Resolved first: some sample answers are promises, so copying the
+     value as it came back would serialise the promise itself. */
+  function copy(answer) {
+    try {
+      return JSON.parse(JSON.stringify(answer));
+    } catch (e) {
+      return answer;
+    }
   }
 
   /* After Effects tells the panel when the project changes, so the header

@@ -171,7 +171,40 @@ const Sample = (() => {
     }
   };
 
-  answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
+  /* rows is the truth here, as the project is in the host: markets,
+     chosen, gone and complete are all counted from it. */
+  answers.localised = { markets: [], chosen: [], gone: [], outputs: OUTPUTS, rows: [], complete: false };
+
+  function recount() {
+    const l = answers.localised;
+    for (const r of l.rows) {
+      r.present = r.cells.filter(Boolean).length;
+      r.of = r.cells.length;
+      r.state = r.present === 0 ? "gone" : (r.present === r.of ? "ok" : "partial");
+    }
+    l.chosen = l.rows.map((r) => r.market);
+    l.markets = l.rows.filter((r) => r.present > 0).map((r) => r.market);
+    l.gone = l.rows.filter((r) => r.present === 0).map((r) => r.market);
+    l.complete = l.rows.length > 0 && l.rows.every((r) => r.present === r.of);
+    return l;
+  }
+
+  /* Sample only, and the reason the sample exists: deleting a market's
+     comps by hand in After Effects is the state this whole pass is
+     about, and there is no After Effects in the browser.
+       Sample.pretendDeleted("SE")      - all of SE's comps
+       Sample.pretendDeleted("SE", 2)   - two of them */
+  function pretendDeleted(market, howMany) {
+    const row = answers.localised.rows.find((r) => r.market === market);
+    if (!row) return false;
+    let left = (howMany === undefined) ? row.cells.length : howMany;
+    for (let i = 0; i < row.cells.length && left > 0; i++) {
+      if (row.cells[i]) { row.cells[i] = false; left--; }
+    }
+    recount();
+    return true;
+  }
+  answers.customMarkets = [];
   answers.content = {};
   answers.accepted = {};
   answers.presets = [
@@ -185,14 +218,14 @@ const Sample = (() => {
   answers.matchFolders = true;
 
   function localiseOne(args) {
-    if (!answers.localised.markets.includes(args.market)) {
-      answers.localised.markets.push(args.market);
-      answers.localised.rows.push({ market: args.market, cells: [true, true, true, true, true], present: 5, of: 5 });
+    const row = answers.localised.rows.find((r) => r.market === args.market);
+    if (row) {
+      /* localising again makes only the comps that are missing */
+      row.cells = row.cells.map(() => true);
+    } else {
+      answers.localised.rows.push({ market: args.market, cells: [true, true, true, true, true] });
     }
-    /* the host works this out; a sample that leaves it false sends the
-       panel back to the chooser instead of the done screen */
-    answers.localised.complete = answers.localised.rows.length > 0 &&
-      answers.localised.rows.every((r) => r.present === r.of);
+    recount();
     return { ok: true, data: { market: args.market, comps: OUTPUTS, precomps: ["bg_loop", "grain"], created: 7 } };
   }
 
@@ -455,8 +488,13 @@ const Sample = (() => {
     if (name === "exportTree") {
       const outs = OUTPUTS.map((c, i) => ({ comp: c, id: 10 + i, folder: i < 3 ? "Digital" : "TVC", market: null }));
       const loc = [];
-      for (const m of answers.localised.markets) {
-        OUTPUTS.forEach((c, i) => loc.push({ comp: `${c}_${m}`, id: 1000 + loc.length, folder: i < 3 ? "Digital" : "TVC", market: m }));
+      /* the comps that exist, as the host does it: a market missing two
+         of its five offers three, not five */
+      for (const row of answers.localised.rows) {
+        OUTPUTS.forEach((c, i) => {
+          if (!row.cells[i]) return;
+          loc.push({ comp: `${c}_${row.market}`, id: 1000 + loc.length, folder: i < 3 ? "Digital" : "TVC", market: row.market });
+        });
       }
       const open = (answers.checkCache || []).length;
       return { ok: true, data: {
@@ -594,15 +632,59 @@ const Sample = (() => {
       return { ok: true, data: { comp: args.comp } };
     }
     if (name === "localisedState") {
-      return { ok: true, data: answers.localised };
+      return { ok: true, data: recount() };
+    }
+    if (name === "forgetMarkets") {
+      const wanted = args.markets || [];
+      const held = answers.localised.rows.filter((r) => wanted.includes(r.market) && r.present > 0);
+      if (held.length) {
+        return { ok: false, error: `${held.map((r) => r.market).join(", ")} still ${held.length === 1 ? "has comps" : "have comps"} in the project. Use Remove to delete them.` };
+      }
+      answers.localised.rows = answers.localised.rows.filter((r) => !wanted.includes(r.market));
+      for (const code of wanted) delete answers.content[code];
+      recount();
+      return { ok: true, data: { markets: wanted } };
+    }
+    if (name === "forgetMissingOutputs") {
+      return { ok: true, data: { dropped: [] } };
+    }
+    if (name === "getCustomMarkets") {
+      return { ok: true, data: { markets: answers.customMarkets } };
+    }
+    if (name === "addCustomMarket") {
+      const code = String(args.code || "").trim();
+      const taken = answers.customMarkets.some((m) => m.code.toLowerCase() === code.toLowerCase());
+      if (taken) return { ok: false, error: `${code} is already a market in this project.` };
+      if (!/^[A-Za-z0-9_-]{1,12}$/.test(code)) {
+        return { ok: false, error: `'${code}' is not a market code Polyglot can use in a comp name.` };
+      }
+      answers.customMarkets.push({ code, name: String(args.name || "").trim() });
+      return { ok: true, data: { markets: answers.customMarkets } };
+    }
+    if (name === "forgetCustomMarket") {
+      if (answers.localised.chosen.includes(args.code)) {
+        return { ok: false, error: `${args.code} has been localised. Remove its comps first.` };
+      }
+      answers.customMarkets = answers.customMarkets.filter((m) => m.code !== args.code);
+      return { ok: true, data: { markets: answers.customMarkets } };
     }
     if (name === "localisePlan") {
       const outputs = 5;
+      /* as the host does: only the comps that are not there yet */
+      let already = 0;
+      let fresh = 0;
+      for (const market of args.markets) {
+        const row = answers.localised.rows.find((r) => r.market === market);
+        const have = row ? row.cells.filter(Boolean).length : 0;
+        already += have;
+        if (!have) fresh++;
+      }
+      const comps = args.markets.length * outputs - already;
       return { ok: true, data: {
-        markets: args.markets.length, outputs,
-        comps: args.markets.length * outputs,
+        markets: args.markets.length, outputs, comps, already,
         precompsPerMarket: 2,
-        totalItems: args.markets.length * (outputs + 2),
+        precomps: fresh * 2,
+        totalItems: comps + fresh * 2,
         outputNames: OUTPUTS
       } };
     }
@@ -616,16 +698,16 @@ const Sample = (() => {
          so the sample does the same */
       const asked = (args && args.markets && args.markets.length)
         ? args.markets
-        : answers.localised.markets.slice();
+        : answers.localised.chosen.slice();
       const going = answers.localised.rows.filter((r) => asked.includes(r.market));
       const removed = going.reduce((t, r) => t + r.present, 0);
 
       answers.localised.rows = answers.localised.rows.filter((r) => !asked.includes(r.market));
-      answers.localised.markets = answers.localised.markets.filter((m) => !asked.includes(m));
-      answers.localised.complete = answers.localised.rows.length > 0 &&
-        answers.localised.rows.every((r) => r.present === r.of);
+      recount();
 
-      for (const market of asked) delete answers.content[market];
+      /* The host keeps the text: the comps can be made again, and
+         somebody was paid to write it. The sample used to delete it,
+         which made the panel look right for the wrong reason. */
       return { ok: true, data: { removed, markets: asked } };
     }
     if (name === "connectSelected") {
@@ -652,5 +734,5 @@ const Sample = (() => {
     return { ok: true, data: answers[name] };
   }
 
-  return { chooseFile, fetchLink, answer };
+  return { chooseFile, fetchLink, answer, pretendDeleted };
 })();

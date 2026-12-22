@@ -141,9 +141,47 @@
     }
 
 
+    /* The chosen outputs are stored by item id, and an id whose comp has
+       been deleted is simply not found again: the comp used to drop out
+       of every count with nothing said. Say it instead. */
     PGHost.register("getOutputs", function () {
         var data = PGStore.read();
-        return PGHost.ok({ outputs: data.outputs });
+        var live = [];
+        var missing = [];
+        var i, item;
+
+        for (i = 0; i < data.outputs.length; i++) {
+            item = itemById(data.outputs[i].id);
+            if (item && item instanceof CompItem) {
+                live.push({ id: item.id, name: item.name });
+            } else {
+                missing.push(data.outputs[i].name);
+            }
+        }
+
+        return PGHost.ok({ outputs: live, missing: missing });
+    });
+
+    /* Forgets output comps that are no longer in the project. Nothing in
+       the project changes, so it is not an undo step. */
+    PGHost.register("forgetMissingOutputs", function () {
+        var dropped = [];
+
+        PGStore.update(function (d) {
+            var kept = [];
+            var i, item;
+            for (i = 0; i < d.outputs.length; i++) {
+                item = itemById(d.outputs[i].id);
+                if (item && item instanceof CompItem) {
+                    kept.push(d.outputs[i]);
+                } else {
+                    dropped.push(d.outputs[i].name);
+                }
+            }
+            d.outputs = kept;
+        });
+
+        return PGHost.ok({ dropped: dropped });
     });
 
     /* The panel sends the whole set, not a change, so the store always

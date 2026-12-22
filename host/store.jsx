@@ -56,6 +56,10 @@ var PGStore = (function () {
             variables: [],
             outputs: [],
             markets: [],
+            /* markets this project added for itself, as {code, name}.
+               They are here rather than in the extension's config file so
+               that they travel with the .aep and survive a reinstall. */
+            customMarkets: [],
             /* fit settings per variable: {forAll, perLayer} */
             settings: {},
             content: {},

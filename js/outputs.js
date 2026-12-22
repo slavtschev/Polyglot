@@ -20,6 +20,7 @@ const Outputs = (() => {
     tree: null,
     error: null,
     chosen: new Set(),      /* comp ids */
+    missing: [],            /* chosen comps the project no longer has */
     open: new Set(),        /* folder ids that are expanded */
     loaded: false
   };
@@ -33,6 +34,9 @@ const Outputs = (() => {
     state.error = tree.ok ? null : tree.error;
     state.tree = tree.ok ? tree.data.tree : null;
     state.loaded = true;
+    /* Output comps deleted from the project since they were chosen. They
+       are stored by id, so they silently stopped counting. */
+    state.missing = (stored.ok && stored.data.missing) ? stored.data.missing : [];
 
     if (!state.tree) return;
 
@@ -110,10 +114,29 @@ const Outputs = (() => {
     append(body,
       heading("Select the output comps", "Shown as in the project. Tick a folder to select everything in it."),
       gap(2),
+      state.missing.length ? missingBox() : null,
+      state.missing.length ? gap(2) : null,
       el("div", {}, rows(state.tree, 0)),
       gap(2),
       note("Comps selected in the Project panel are ticked automatically.")
     );
+  }
+
+  function missingBox() {
+    const n = state.missing.length;
+    return el("div", { class: "msg bad" }, [
+      el("b", { text: `${n} chosen output${n === 1 ? "" : "s"} no longer in the project. ` }),
+      state.missing.join(", "),
+      el("span", { text: " — " }),
+      button("Forget them", { small: true, kind: "gh", onclick: forgetMissing })
+    ]);
+  }
+
+  async function forgetMissing() {
+    const answer = await Bridge.call("forgetMissingOutputs");
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    await load();
+    App.repaint();
   }
 
   /* One row per folder or comp, indented by depth with a hairline guide

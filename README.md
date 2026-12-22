@@ -41,7 +41,9 @@ is built, and the first two Setup steps work against a real project:
   next answer; and both the default and any market font have a Remove
   of their own. With no default font Polyglot writes the words and
   leaves each layer in the face it already has.
-- **Outputs** — the project's folders and comps as a tree. Ticking a
+- **Outputs** — the project's folders and comps as a tree. A chosen comp
+  that has since been deleted is named rather than silently dropping out
+  of every count, since the choice is stored by item id. Ticking a
   folder ticks everything in it, a part-ticked folder shows the part
   mark, and comps selected in After Effects' Project panel arrive ticked.
   The chosen comps go to the store when the step is left, so a half-made
@@ -71,6 +73,9 @@ is built, and the first two Setup steps work against a real project:
 
 - **Localise** — choose markets by search or by group, see the total
   before anything is made, then watch the grid fill market by market.
+  The catalogue holds 37 markets and a project can add its own, which
+  are kept in the project rather than in the extension's config file so
+  that they survive a reinstall and travel with the .aep.
   What is ticked is listed as chips with an × on each, because a group
   adds a dozen at once and finding one row again is not an answer.
   Only precomps that hold a connected layer are copied, so a market gets
@@ -81,6 +86,24 @@ is built, and the first two Setup steps work against a real project:
   Organise: `Localised/<MARKET>/Output/…` for the comps you deliver, in
   whatever sub-folders they had, and `Localised/<MARKET>/Precomps` for
   the copies made to feed them. They used to sit in one heap.
+
+  **What the panel believes comes from the project, not from the store.**
+  The store says which markets were asked for; only the comps say which
+  of them are there. Every refresh counts them, so a market shows as
+  localised, as missing some comps, or as having none left — and the
+  last of those is a market whose comps someone deleted in After
+  Effects. Content, Check and Export work on the markets that have
+  comps, which is why a deleted market stops offering rows to fill in
+  and comps to render. Its text is kept: someone was paid to write it,
+  the comps can be made again, and Content's **Write again** puts it
+  back. **Forget** drops a market that has no comps left; it refuses
+  while any of them exist, because that is Remove's job.
+
+  Refresh says what it found — "7 comps gone, SE has no comps left", or
+  "Checked the project — nothing changed". A button that reports nothing
+  cannot be told from one that does nothing, and for a while this one
+  really did nothing, because the question it asked was answered from
+  the store.
 
 Board D-07, rebuilding the comps from the master, is not built. Removing
 is: a market at a time from the "Already localised" list, or all of them
@@ -103,7 +126,10 @@ written says "Not applied", and so does the market in the list, so
 nothing is lost by walking away.
 
 A market can take its text from another ("= DE"), and its footage and
-logo stay its own.
+logo stay its own. **Write again** writes a market's stored text into
+the comps as it stands, for when the two have come apart — comps
+deleted and made again hold the master's words while the store still
+holds the market's.
 
 Footage and logo take a file two ways: **Add file**, which opens CEP's
 own dialog, and **Link**, which fetches the file over https and saves it

@@ -34,6 +34,7 @@ const App = (() => {
     project: null,
     projectError: null,
     localised: false,          /* until Localise has run, three tabs stay off */
+    census: null,              /* the last answer from localisedState */
     loading: true
   };
 
@@ -46,16 +47,27 @@ const App = (() => {
     dom.steps = document.getElementById("steps");
     dom.body = document.getElementById("body");
     dom.foot = document.getElementById("foot");
+    dom.said = document.getElementById("said");
 
-    dom.refresh.addEventListener("click", refresh);
-    Bridge.onProjectChange(refresh);
+    dom.refresh.addEventListener("click", () => refresh(true));
+    Bridge.onProjectChange(() => refresh());
 
+    /* The market list, config file and the project's own, before the
+       first paint: every tab names a market somewhere. */
+    await Markets.ready();
     await refresh();
   }
 
-  async function refresh() {
+  /* Pressing Refresh asks After Effects what is there now. It used to
+     answer silently, which is indistinguishable from doing nothing -
+     and when a market's comps had been deleted by hand it really did
+     nothing, because the panel believed the store. So: read the project,
+     then say what changed. */
+  async function refresh(said) {
     state.loading = true;
     paint();
+
+    const before = census();
 
     const [info, localised] = await Promise.all([
       Bridge.call("projectInfo"),
@@ -63,15 +75,56 @@ const App = (() => {
     ]);
     state.project = info.ok ? info.data : null;
     state.projectError = info.ok ? null : info.error;
-    /* Content, Check and Export unlock once there are comps to work on. */
+    /* Content, Check and Export unlock once there are comps to work on.
+       localisedState counts comps in the project, so a market whose
+       comps are gone no longer keeps them unlocked. */
     state.localised = localised.ok && localised.data.markets.length > 0;
+    state.census = localised.ok ? localised.data : null;
 
     const view = currentStep().view;
     if (view) {
       await view.load();
     }
     state.loading = false;
+    if (said) report(before, census());
     paint();
+  }
+
+  /* A short description of what the project holds, so two of them can be
+     compared. Counting comps is the point: the markets alone would not
+     notice ten of a market's twelve comps going. */
+  function census() {
+    const c = state.census;
+    if (!c) return null;
+    return {
+      markets: c.markets.slice().sort().join(","),
+      comps: (c.rows || []).reduce((n, r) => n + r.present, 0),
+      gone: (c.gone || []).slice().sort().join(",")
+    };
+  }
+
+  function report(before, after) {
+    if (!after) { say("Polyglot could not read the project.", true); return; }
+    if (!before) { say(`${after.comps} localised comp${after.comps === 1 ? "" : "s"} in the project.`); return; }
+
+    const changes = [];
+    if (after.comps !== before.comps) {
+      const d = after.comps - before.comps;
+      changes.push(`${Math.abs(d)} comp${Math.abs(d) === 1 ? "" : "s"} ${d > 0 ? "added" : "gone"}`);
+    }
+    const went = after.gone.split(",").filter((m) => m && !before.gone.includes(m));
+    if (went.length) changes.push(`${went.join(", ")} ${went.length === 1 ? "has" : "have"} no comps left`);
+    const came = before.gone.split(",").filter((m) => m && !after.gone.includes(m));
+    if (came.length) changes.push(`${came.join(", ")} is back`);
+
+    say(changes.length ? changes.join(", ") + "." : "Checked the project — nothing changed.", changes.length);
+  }
+
+  function say(text, changed) {
+    clear(dom.said);
+    dom.said.hidden = false;
+    dom.said.className = `p-said${changed ? " changed" : ""}`;
+    dom.said.append(el("b", { text: "Refresh" }), el("span", { text }));
   }
 
   function currentStep() {
@@ -226,6 +279,9 @@ const App = (() => {
   async function refreshLocked() {
     const answer = await Bridge.call("localisedState");
     state.localised = answer.ok && answer.data.markets.length > 0;
+    /* Kept in step, or the next Refresh reports comps appearing that the
+       panel itself had just made. */
+    state.census = answer.ok ? answer.data : null;
     paintTabs();
   }
 

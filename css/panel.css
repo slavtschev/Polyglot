@@ -657,3 +657,18 @@ textarea.in.edited { border-color: var(--coral-b); }
   .p-tab { font-size: 12.5px; gap: 5px; }
   .p-tab .n { display: none; }
 }
+
+/* ---- what Refresh found ---------------------------------------- */
+
+.p-said {
+  padding: 7px 16px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--inset);
+  font: 500 11px/1.45 var(--font-sans);
+  color: var(--ink-2);
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.p-said b { color: var(--ink); font-weight: 600; }
+.p-said.changed b { color: var(--lime); }

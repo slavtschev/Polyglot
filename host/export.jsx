@@ -44,14 +44,19 @@
             }
         }
 
-        for (i = 0; i < data.markets.length; i++) {
-            localised = localised.concat(compsForMarket(data, data.markets[i]));
+        /* Only markets whose comps are in the project. Offering to
+           render a market that has none is how a render queue ends up
+           with items pointing at nothing. */
+        var live = PGLocalised.markets();
+
+        for (i = 0; i < live.length; i++) {
+            localised = localised.concat(compsForMarket(data, live[i]));
         }
 
         return PGHost.ok({
             master: master,
             localised: localised,
-            markets: data.markets,
+            markets: live,
             folders: foldersIn(master),
             presets: data.presets || [],
             folderPresets: data.folderPresets || {},

@@ -452,6 +452,37 @@ const Content = (() => {
     await reload();
   }
 
+  /* Writes the market's stored text into the comps again, as it stands.
+     Needed whenever the comps and the store have come apart: comps
+     deleted and made again hold the master's words, while the store
+     still holds the market's. Replays setContent, which is the one path
+     that writes text, so fitting and the stored percentages stay the
+     work of a single piece of code. */
+  async function writeAgain(row) {
+    const stored = row.cells.filter((c) => c.type === "Text" && c.set && c.text && !c.from);
+    if (!stored.length) return;
+
+    state.busy = true;
+    App.repaint();
+
+    for (const cell of stored) {
+      const answer = await Bridge.call("setContent", {
+        market: row.market, variable: cell.variable, text: cell.text
+      });
+      if (!answer.ok) {
+        state.busy = null;
+        state.message = answer.error;
+        state.good = false;
+        App.repaint();
+        return;
+      }
+    }
+    state.busy = null;
+    state.good = true;
+    state.message = `Written into the comps again: ${stored.length} field${stored.length === 1 ? "" : "s"}.`;
+    await reload();
+  }
+
   async function setInherit(row, from) {
     for (const cell of row.cells) {
       if (cell.type !== "Text") continue;
@@ -470,15 +501,11 @@ const Content = (() => {
     await reload();
   }
 
-  const NAMES = {
-    SE: "Svenska", DK: "Dansk", NO: "Norsk", FI: "Suomi", IS: "Íslenska",
-    DE: "Deutsch", AT: "Österreich", CH: "Schweiz", NL: "Nederlands", BE: "België",
-    ES: "Español", PT: "Português", MX: "México", BR: "Brasil", FR: "Français",
-    IT: "Italiano", PL: "Polski", GR: "Ελληνικά", BG: "Български", TR: "Türkçe"
-  };
-
+  /* One list of markets, in markets.js. This was a table of twenty
+     hard-coded names that had already drifted from the catalogue and
+     knew nothing of a market the project added itself. */
   function marketName(code) {
-    return NAMES[code] || code;
+    return Markets.nameOf(code);
   }
 
   /* ---------- footer ---------- */
@@ -505,6 +532,13 @@ const Content = (() => {
             onclick: () => openMarket(rows[at - 1].market) }),
           button("Next market", { small: true, disabled: at === rows.length - 1,
             onclick: () => openMarket(rows[at + 1].market) }),
+          /* Only where there is stored text to write, which is also the
+             only time the comps and the store can disagree. */
+          row.cells.some((c) => c.type === "Text" && c.set && c.text && !c.from)
+            ? button("Write again", { small: true, kind: "gh", disabled: !!state.busy,
+                title: "Write this market's text into the comps again",
+                onclick: () => writeAgain(row) })
+            : null,
           /* The write, as its own act. Nothing reaches After Effects
              until this is pressed. */
           button(state.busy ? "Applying…" : `Apply ${waiting.length || ""}`.trim(), {

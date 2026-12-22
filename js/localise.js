@@ -28,48 +28,40 @@ const Localise = (() => {
     plan: null,
     existing: null,         /* what is already localised */
     progress: null,         /* {done, total, market, comp, failed:[]} */
+    adding: null,           /* {code, name, error} while adding a market */
     cancel: false,
     error: null
   };
 
   async function load() {
-    /* The catalogue is static config for the panel, not something After
-       Effects knows, so it is read straight from the extension folder.
-       The manifest allows file access, which a CEP panel needs to read
-       its own files. */
-    const [cat, existing] = await Promise.all([
-      catalogue(),
-      Bridge.call("localisedState")
-    ]);
+    const existing = await Bridge.call("localisedState");
 
-    if (cat) {
-      state.markets = cat.markets;
-      state.groups = cat.groups;
+    /* Markets.ready() has already run in the shell; this is the list as
+       it stands now, the project's own markets included. */
+    if (Markets.loaded()) {
+      state.markets = Markets.all();
+      state.groups = Markets.groups();
     } else {
       state.error = "Polyglot could not read its list of markets (config/markets.json).";
     }
     state.existing = existing.ok ? existing.data : null;
     state.error = existing.ok ? null : existing.error;
 
-    if (state.existing && state.existing.markets.length) {
-      state.chosen = new Set(state.existing.markets);
+    /* Ticked = asked for, which includes a market whose comps have been
+       deleted: it should be ticked, so that creating puts it back. */
+    const chosen = state.existing ? (state.existing.chosen || state.existing.markets) : [];
+    if (chosen.length) {
+      state.chosen = new Set(chosen);
       if (state.phase === "choose" && state.existing.complete) state.phase = "done";
     }
-    await refreshPlan();
-  }
-
-  let cached = null;
-
-  async function catalogue() {
-    if (cached) return cached;
-    try {
-      const response = await fetch("config/markets.json");
-      if (!response.ok) return null;
-      cached = await response.json();
-      return cached;
-    } catch (e) {
-      return null;
+    /* Done is a claim about the project, so it has to be given up when
+       the project stops backing it: comps deleted by hand put the step
+       back to the chooser, where the missing markets can be seen and
+       made again. */
+    if (state.phase === "done" && state.existing && !state.existing.complete) {
+      state.phase = "choose";
     }
+    await refreshPlan();
   }
 
   async function refreshPlan() {
@@ -82,6 +74,7 @@ const Localise = (() => {
   function onEnter() {
     if (state.phase === "running") return;
     state.phase = "choose";
+    state.adding = null;
   }
 
   /* ---------- render ---------- */
@@ -102,11 +95,7 @@ const Localise = (() => {
       ]);
     }
 
-    const shown = state.markets.filter((m) => {
-      const q = state.query.toLowerCase();
-      return !q || m.code.toLowerCase().includes(q) ||
-        m.name.toLowerCase().includes(q) || m.english.toLowerCase().includes(q);
-    });
+    const shown = state.markets.filter((m) => Markets.matches(m, state.query));
 
     return el("div", {}, [
       heading("Choose the markets", "Search for a country or language, or add a group."),
@@ -123,14 +112,122 @@ const Localise = (() => {
       shown.length
         ? el("div", {}, shown.map(marketRow))
         : note("No market matches that."),
+      gap(2),
+      /* A market the catalogue does not have. Offered under the list
+         rather than above it, because it is the answer to a search that
+         found nothing, and the form opens with the search text already
+         in it. */
+      state.adding ? addForm() : el("div", { class: "chips" }, [
+        button("+ Add a market", { small: true, kind: "gh", onclick: openAdd }),
+        ...ownChips()
+      ]),
       state.plan ? hr() : null,
       state.plan ? planBox() : null,
       /* Markets already made stay reachable from here. Rebuilding the
          comps from the master is its own screen in the design (D-07) and
          is not built yet; removing one market, or all of them, is here. */
-      already() ? hr() : null,
-      already() ? localisedSection() : null
+      /* Shown whenever the store holds a market, not only when comps
+         exist: a market whose comps are gone is exactly the one a person
+         needs to see and act on. */
+      knownMarkets() ? hr() : null,
+      knownMarkets() ? localisedSection() : null
     ]);
+  }
+
+  /* ---------- a market of the project's own ---------- */
+
+  function openAdd() {
+    /* "CL" typed into the search means the code; "Chile" means the name.
+       Either way it is what the person was looking for, so it starts the
+       form off rather than making them type it twice. */
+    const typed = state.query.trim();
+    const looksLikeCode = /^[A-Za-z0-9_-]{1,12}$/.test(typed) && typed === typed.toUpperCase();
+    state.adding = {
+      code: looksLikeCode ? typed : "",
+      name: looksLikeCode ? "" : typed,
+      error: null
+    };
+    App.repaint();
+  }
+
+  /* The project's own markets, with the way to take one back out. The
+     rows are buttons, so the × cannot live inside one. */
+  function ownChips() {
+    const own = (state.markets || []).filter((m) => m.own);
+    if (!own.length) return [];
+    return [
+      el("span", { class: "l", style: "margin:0 2px 0 8px", text: "This project" }),
+      ...own.map((m) => button(`${m.code} ×`, {
+        small: true, kind: "gh",
+        title: `Forget ${m.name}`,
+        onclick: () => forgetOwn(m.code)
+      }))
+    ];
+  }
+
+  async function forgetOwn(code) {
+    const answer = await Markets.forget(code);
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    state.markets = Markets.all();
+    state.chosen.delete(code);
+    state.error = null;
+    await refreshPlan();
+    App.repaint();
+  }
+
+  function addForm() {
+    const d = state.adding;
+    const why = Markets.whyNot(d.code, d.name);
+
+    const code = el("input", {
+      class: "in v mn", type: "text", placeholder: "Code", value: d.code,
+      "aria-label": "Market code", maxlength: "12",
+      "data-keep-focus": "market:code",
+      oninput: (e) => { d.code = e.target.value; d.error = null; App.repaint(); }
+    });
+    const name = el("input", {
+      class: "in v", type: "text", placeholder: "Name", value: d.name,
+      "aria-label": "Market name",
+      "data-keep-focus": "market:name",
+      oninput: (e) => { d.name = e.target.value; d.error = null; App.repaint(); },
+      onkeydown: (e) => { if (e.key === "Enter" && !why) doAdd(); }
+    });
+
+    return el("div", { class: "bx" }, [
+      label("Add a market"),
+      gap(),
+      el("div", { style: "display:flex;gap:8px" }, [
+        el("div", { style: "width:92px;flex:none" }, [code]),
+        el("div", { style: "flex:1" }, [name])
+      ]),
+      gap(2),
+      note("The code becomes part of every comp name, so keep it short: MENA, CL, EE. The name is only ever read in the panel. It is saved in this project, not in Polyglot, so it travels with the file."),
+      d.error ? gap(2) : null,
+      d.error ? problem(d.error) : null,
+      gap(2),
+      el("div", { class: "chips" }, [
+        button("Add", { small: true, disabled: !!why, onclick: doAdd }),
+        button("Cancel", { small: true, kind: "gh", onclick: () => { state.adding = null; App.repaint(); } }),
+        /* The reason the button is off, where the button is, rather than
+           as a problem for something the person has not done yet. */
+        why && (d.code || d.name) ? el("span", { class: "m", text: why }) : null
+      ])
+    ]);
+  }
+
+  async function doAdd() {
+    const d = state.adding;
+    const answer = await Markets.add(d.code, d.name);
+    if (!answer.ok) { d.error = answer.error; App.repaint(); return; }
+
+    const code = d.code.trim();
+    state.markets = Markets.all();
+    state.adding = null;
+    state.query = "";
+    /* Someone who adds a market wants it, so it arrives ticked. */
+    state.chosen.add(code);
+    await refreshPlan();
+    App.repaint();
   }
 
   /* What is ticked, in one place, with the way to untick it. A group
@@ -160,40 +257,83 @@ const Localise = (() => {
      something and would not have. */
   function localisedSection() {
     const e = state.existing;
+    const rows = e.rows || [];
+    const gone = rows.filter((r) => r.state === "gone");
+    const partial = rows.filter((r) => r.state === "partial");
+
     return el("div", {}, [
-      label("Already localised"),
+      label("In the project"),
       gap(),
-      note(`${already()} comp${already() === 1 ? "" : "s"} in the project. Ticking a market that is already there creates nothing new.`),
+      note(`${already()} comp${already() === 1 ? "" : "s"}, counted in the project itself. Ticking a market that is already there creates nothing new.`),
       gap(2),
-      ...e.markets.map((code, i) => {
-        const row_ = el("div", { class: `r${i === e.markets.length - 1 ? " last" : ""}` }, [
-          el("span", { class: "sq ok" }),
-          el("span", { class: "label" }, [
-            el("span", { class: "mn", style: "font-weight:600;margin-right:10px", text: code }),
-            nameOf(code)
-          ]),
-          button("Remove", { small: true, kind: "gh", onclick: () => removeMarkets([code]) })
-        ]);
-        return row_;
-      }),
+      ...rows.map((r, i) => marketState(r, i === rows.length - 1)),
+      /* A market can only be missing comps because someone deleted them
+         in After Effects, so say what Polyglot will and will not do
+         about it rather than quietly putting the status right. */
+      gone.length || partial.length ? gap(2) : null,
+      gone.length
+        ? note(`${gone.map((r) => r.market).join(", ")} ${gone.length === 1 ? "has" : "have"} no comps left in this project. The text entered for ${gone.length === 1 ? "it" : "them"} is still here — create the comps again, then press Write again in Content to put it back, or forget the market to drop it from the panel.`)
+        : null,
+      partial.length ? gap() : null,
+      partial.length
+        ? note(`${partial.map((r) => r.market).join(", ")} ${partial.length === 1 ? "is" : "are"} missing some comps. Creating again makes only the missing ones.`)
+        : null,
       gap(2),
-      e.markets.length > 1
-        ? el("div", { class: "chips" }, [
-            button("Remove them all", { small: true, kind: "gh", onclick: () => removeMarkets(e.markets.slice()) })
-          ])
-        : null
+      el("div", { class: "chips" }, [
+        e.markets.length > 1
+          ? button("Remove them all", { small: true, kind: "gh", onclick: () => removeMarkets(e.markets.slice()) })
+          : null,
+        gone.length > 1
+          ? button("Forget them all", { small: true, kind: "gh", onclick: () => forget(gone.map((r) => r.market)) })
+          : null
+      ])
     ]);
   }
 
+  /* One market, and what the project says about it. */
+  function marketState(r, last) {
+    const mark = r.state === "ok" ? "ok" : (r.state === "partial" ? "warn" : "todo");
+    const says = r.state === "ok"
+      ? `${r.present} of ${r.of}`
+      : (r.state === "partial" ? `${r.present} of ${r.of} — ${r.of - r.present} missing` : "no comps");
+
+    return el("div", { class: `r${last ? " last" : ""}` }, [
+      el("span", { class: `sq ${mark}` }),
+      el("span", { class: "label" }, [
+        el("span", { class: "mn", style: "font-weight:600;margin-right:10px", text: r.market }),
+        nameOf(r.market)
+      ]),
+      el("span", { class: "m mn", style: "margin-right:10px", text: says }),
+      r.state === "gone"
+        ? button("Forget", { small: true, kind: "gh", onclick: () => forget([r.market]) })
+        : button("Remove", { small: true, kind: "gh", onclick: () => removeMarkets([r.market]) })
+    ]);
+  }
+
+  /* Drops a market Polyglot has no comps for. Nothing in the project
+     changes, so this is not an undo step and does not pretend to be. */
+  async function forget(markets) {
+    state.error = null;
+    const answer = await Bridge.call("forgetMarkets", { markets });
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    for (const code of markets) state.chosen.delete(code);
+    await load();
+    await App.refreshLocked();
+    App.repaint();
+  }
+
   function nameOf(code) {
-    const found = (state.markets || []).find((m) => m.code === code);
-    return found ? found.name : code;
+    return Markets.nameOf(code);
   }
 
   async function unchoose(...codes) {
     for (const code of codes) state.chosen.delete(code);
     await refreshPlan();
     App.repaint();
+  }
+
+  function knownMarkets() {
+    return state.existing && state.existing.rows ? state.existing.rows.length : 0;
   }
 
   function already() {
@@ -214,6 +354,7 @@ const Localise = (() => {
       el("span", { class: `ck${on ? " on" : ""}`, role: "checkbox", "aria-checked": on ? "true" : "false" }),
       el("span", { class: "mn", style: "font-weight:600;min-width:28px", text: m.code }),
       el("span", { class: "label", text: m.name }),
+      m.own && !already ? el("span", { class: "m", text: "this project" }) : null,
       already ? el("span", { class: "m k", text: "localised" }) : null
     ]);
   }
@@ -233,9 +374,15 @@ const Localise = (() => {
         el("div", { class: "big", style: "margin-top:8px" }, [String(p.comps), el("span", { text: "comps" })]),
         el("div", { class: "mn", style: "margin-top:6px;color:var(--ink-3)",
           text: `${p.markets} market${p.markets === 1 ? "" : "s"} × ${p.outputs} output${p.outputs === 1 ? "" : "s"}` }),
-        p.precompsPerMarket
+        p.precomps
           ? el("div", { class: "mn", style: "margin-top:4px;color:var(--ink-3)",
-              text: `+ ${p.precompsPerMarket * p.markets} precomps copied` })
+              text: `+ ${p.precomps} precomps copied` })
+          : null,
+        /* Localising again makes only what is missing, so the count has
+           to say what it is leaving alone. */
+        p.already
+          ? el("div", { class: "mn", style: "margin-top:4px;color:var(--ink-3)",
+              text: `${p.already} already in the project, left alone` })
           : null
       ]),
       grid([...state.chosen].map(() => new Array(p.outputs).fill("todo")))
@@ -276,7 +423,7 @@ const Localise = (() => {
         el("div", {}, [el("div", { class: "big", text: String(comps) }), gap(), label("Comps created")])
       ]),
       gap(3),
-      e ? gridWithLabels(e.rows.map((r) => r.cells.map((c) => c ? "ok" : "bad")), e.markets) : null,
+      e ? gridWithLabels(e.rows.map((r) => r.cells.map((c) => c ? "ok" : "bad")), e.rows.map((r) => r.market)) : null,
       failed.length ? gap(2) : null,
       failed.length
         ? el("div", { class: "msg bad" }, [el("b", { text: `${failed.length} failed. ` }), failed.join("; ")])

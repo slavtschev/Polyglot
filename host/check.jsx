@@ -38,8 +38,12 @@
 
         var i, j, market, v, cell, resolved, key;
 
-        for (i = 0; i < data.markets.length; i++) {
-            market = data.markets[i];
+        /* The markets with comps, not the markets asked for: there is
+           nothing to check in a market whose comps are gone. */
+        var live = PGLocalised.markets();
+
+        for (i = 0; i < live.length; i++) {
+            market = live[i];
 
             for (j = 0; j < data.variables.length; j++) {
                 v = data.variables[j];

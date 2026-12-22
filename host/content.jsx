@@ -432,8 +432,13 @@
             });
         }
 
-        for (i = 0; i < data.markets.length; i++) {
-            market = data.markets[i];
+        /* Only markets the project still has comps for. A market whose
+           comps were deleted by hand keeps its text, but there is
+           nothing to type into until it is localised again. */
+        var live = PGLocalised.markets();
+
+        for (i = 0; i < live.length; i++) {
+            market = live[i];
             cells = [];
             flagged = 0;
 
@@ -545,14 +550,14 @@
         if (!variable) {
             return PGHost.fail("There is no variable called '" + name + "'.");
         }
-        if (!contains(data.markets, market)) {
-            return PGHost.fail("'" + market + "' has not been localised yet.");
+        if (!contains(PGLocalised.markets(), market)) {
+            return PGHost.fail("'" + market + "' has no comps in this project. Localise it again first.");
         }
         if (from && from === market) {
             return PGHost.fail("A market cannot take its text from itself.");
         }
-        if (from && !contains(data.markets, from)) {
-            return PGHost.fail("'" + from + "' has not been localised yet.");
+        if (from && !contains(PGLocalised.markets(), from)) {
+            return PGHost.fail("'" + from + "' has no comps in this project.");
         }
         if (variable.type !== "Text") {
             return PGHost.fail("Only text is typed here. " + variable.type + " takes a file, which is not built yet.");
