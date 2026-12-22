@@ -46,8 +46,11 @@
             market = live[i];
             /* Every item gets the comps it is about, so Open comp has
                something to open: only the scaled ones knew a comp
-               before, and on the rest the button did nothing. */
-            marketComps = PGLocalised.compsOf(market);
+               before, and on the rest the button did nothing. Not the
+               market's comps, though - the ones this variable is
+               actually in, or the button opens a comp the person was
+               not asking about. */
+            marketComps = compsByVariable(PGLocalised.compsOf(market));
 
             for (j = 0; j < data.variables.length; j++) {
                 v = data.variables[j];
@@ -62,7 +65,7 @@
                             market: market, variable: v.name, type: v.type,
                             issue: "missing",
                             says: "No text entered. The master text is used.",
-                            comps: marketComps,
+                            comps: PGGet(marketComps, v.name) || [],
                             against: ""
                         }, accepted, key, "");
                         continue;
@@ -77,7 +80,7 @@
                             says: "Scaled to " + Math.round(worst.percent) + "%.",
                             percent: worst.percent,
                             worstComp: worst.comp,
-                            comps: marketComps,
+                            comps: PGGet(marketComps, v.name) || [],
                             fit: cell.fit || {},
                             text: resolved.text,
                             from: resolved.from,
@@ -92,7 +95,7 @@
                         market: market, variable: v.name, type: v.type,
                         issue: "missing-file",
                         says: "No file added. The master file is used.",
-                        comps: marketComps,
+                        comps: PGGet(marketComps, v.name) || [],
                         against: ""
                     }, accepted, key, "");
                 }
@@ -167,6 +170,66 @@
         var i;
         for (i = 1; i <= proj.numItems; i++) {
             if (proj.item(i).id === id) {
+                return proj.item(i);
+            }
+        }
+        return null;
+    }
+
+    /* For one market's comps: which of them each variable is in, by
+       the mark on a layer, counting layers inside precomps as being in
+       the comp that uses them - that is the comp a person wants to
+       look at, not the precomp three levels down. */
+    function compsByVariable(names) {
+        var out = {};
+        var i, comp;
+        for (i = 0; i < names.length; i++) {
+            comp = compNamed(names[i]);
+            if (comp) {
+                collect(comp, comp.name, 0, {}, out);
+            }
+        }
+        return out;
+
+        function collect(c, rootName, depth, seen, into) {
+            if (depth > 12) {
+                return;
+            }
+            var j, layer, mark;
+            for (j = 1; j <= c.numLayers; j++) {
+                layer = c.layer(j);
+                mark = PGMarks.parse(layer.comment);
+                if (mark) {
+                    if (!PGHas(into, mark)) {
+                        into[mark] = [];
+                    }
+                    if (!has(into[mark], rootName)) {
+                        into[mark].push(rootName);
+                    }
+                }
+                if (layer.source && layer.source instanceof CompItem && !seen[layer.source.id]) {
+                    seen[layer.source.id] = true;
+                    collect(layer.source, rootName, depth + 1, seen, into);
+                }
+            }
+        }
+
+        function has(list, value) {
+            var k;
+            for (k = 0; k < list.length; k++) {
+                if (list[k] === value) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    function compNamed(name) {
+        var proj = app.project;
+        var i;
+        for (i = 1; i <= proj.numItems; i++) {
+            if (proj.item(i) instanceof CompItem && proj.item(i).name === name) {
                 return proj.item(i);
             }
         }
@@ -338,15 +401,35 @@
     /* Open the comp a problem is in, so the person can look at it. */
     PGHost.register("openComp", function (args) {
         var name = args ? String(args.comp) : "";
-        var proj = app.project;
-        var i, item;
-        for (i = 1; i <= proj.numItems; i++) {
-            item = proj.item(i);
-            if (item instanceof CompItem && item.name === name) {
-                item.openInViewer();
-                return PGHost.ok({ comp: name });
+        var variable = (args && args.variable) ? String(args.variable) : null;
+        var comp = compNamed(name);
+        var picked = 0;
+        var layers, i;
+
+        if (!comp) {
+            return PGHost.fail("Polyglot could not find the comp '" + name + "'.");
+        }
+
+        comp.openInViewer();
+
+        /* Select the layers the item is about, so the comp opens on the
+           thing itself rather than on a comp and a hunt. Only the ones
+           at this level: a layer inside a precomp cannot be selected
+           without opening the precomp, which is not what was asked
+           for. */
+        if (variable) {
+            for (i = 1; i <= comp.numLayers; i++) {
+                comp.layer(i).selected = false;
+            }
+            layers = marked(comp, variable);
+            for (i = 0; i < layers.length; i++) {
+                if (layers[i].containingComp === comp) {
+                    layers[i].selected = true;
+                    picked++;
+                }
             }
         }
-        return PGHost.fail("Polyglot could not find the comp '" + name + "'.");
+
+        return PGHost.ok({ comp: name, selected: picked });
     });
 }());

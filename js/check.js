@@ -144,8 +144,12 @@ const Check = (() => {
       state.error ? problem(state.error) : null,
       state.error ? gap(2) : null,
       state.opened
-        ? el("div", { class: "msg ok", style: "margin-bottom:10px" },
-             [el("b", { text: `${state.opened} ` }), "is open in After Effects."])
+        ? el("div", { class: "msg ok", style: "margin-bottom:10px" }, [
+            el("b", { text: `${state.opened.comp} ` }),
+            state.opened.selected
+              ? `is open, with ${state.opened.selected === 1 ? "the layer" : `${state.opened.selected} layers`} selected.`
+              : "is open in After Effects. The layer is inside a precomp."
+          ])
         : null,
       label(`${item.market} · ${item.variable}`),
       el("h2", { class: "t", style: "margin-top:10px;font-size:26px", text: headlineFor(item) }),
@@ -256,7 +260,7 @@ const Check = (() => {
     const comp = item.worstComp || firstComp(item);
     const openComp = button("Open comp", {
       disabled: !comp,
-      onclick: () => openComp_(comp)
+      onclick: () => openComp_(comp, item.variable)
     });
 
     if (item.issue === "missing-file") {
@@ -306,13 +310,15 @@ const Check = (() => {
     await reload();
   }
 
-  async function openComp_(comp) {
+  async function openComp_(comp, variable) {
     if (!comp) return;
-    const answer = await Bridge.call("openComp", { comp });
+    const answer = await Bridge.call("openComp", { comp, variable });
     /* Say which one opened: After Effects comes forward and the panel
        may be behind it, so the only trace left is here. */
     state.error = answer.ok ? null : answer.error;
-    state.opened = answer.ok ? comp : null;
+    state.opened = answer.ok
+      ? { comp, selected: answer.data.selected }
+      : null;
     App.repaint();
   }
 

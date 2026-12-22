@@ -477,8 +477,11 @@ const Sample = (() => {
       return { ok: true, data: { footage: [
         { id: 901, name: "bg-loop.mp4", path: "/Users/you/BlackFriday/Footage/bg-loop.mp4", folder: "Footage", missing: false },
         { id: 902, name: "confetti.mov", path: "/Users/you/BlackFriday/Footage/confetti.mov", folder: "Footage/Overlays", missing: false },
+        { id: 906, name: "sparkle.mov", path: "/Users/you/BlackFriday/Footage/sparkle.mov", folder: "Footage/Overlays", missing: false },
+        { id: 907, name: "street-plate.mp4", path: "/Users/you/BlackFriday/Footage/Plates/street.mp4", folder: "Footage/Plates", missing: false },
         { id: 903, name: "product-01.jpg", path: "/Users/you/BlackFriday/Stills/product-01.jpg", folder: "Stills", missing: false },
         { id: 904, name: "product-02.jpg", path: "/Users/you/BlackFriday/Stills/product-02.jpg", folder: "Stills", missing: false },
+        { id: 908, name: "key-art.psd", path: "/Users/you/BlackFriday/key-art.psd", folder: "", missing: false },
         { id: 905, name: "old-cutdown.mov", path: "/Users/you/Archive/old-cutdown.mov", folder: "Archive", missing: true }
       ] } };
     }
@@ -779,20 +782,24 @@ const Sample = (() => {
       for (const market of answers.localised.markets) {
         /* the comps the market has, so Open comp has one even where
            nothing was scaled - as the host now gives */
-        const comps = OUTPUTS.map((c) => nameFor(c, market, schemeNow()));
+        /* the comps a variable is actually in, as the host works out
+           from the marks: cta is missing from one format */
+        const compsFor = (v) => OUTPUTS
+          .filter((c) => !(v === "cta" && /1x1$/.test(c)))
+          .map((c) => nameFor(c, market, schemeNow()));
         for (const v of vars) {
           const key = `${market}/${v.name}`;
           const cell = (content[market] && content[market][v.name]) || null;
           if (v.type !== "Text") {
             items.push({ key, market, variable: v.name, type: v.type, issue: "missing-file",
-              says: "No file added. The master file is used.", against: "", comps,
+              says: "No file added. The master file is used.", against: "", comps: compsFor(v.name),
               accepted: accepted[key] === "" });
             continue;
           }
           const r = resolve(market, v.name);
           if (!r.text) {
             items.push({ key, market, variable: v.name, type: v.type, issue: "missing",
-              says: "No text entered. The master text is used.", against: "", comps,
+              says: "No text entered. The master text is used.", against: "", comps: compsFor(v.name),
               accepted: accepted[key] === "" });
             continue;
           }
@@ -802,7 +809,7 @@ const Sample = (() => {
             if (worst && worst[1] < 70) {
               items.push({ key, market, variable: v.name, type: v.type, issue: "scaled",
                 says: `Scaled to ${Math.round(worst[1])}%.`, percent: worst[1],
-                worstComp: worst[0], fit, text: r.text, from: r.from, comps,
+                worstComp: worst[0], fit, text: r.text, from: r.from, comps: compsFor(v.name),
                 against: r.text, accepted: accepted[key] === r.text });
             }
           }
@@ -833,7 +840,10 @@ const Sample = (() => {
       return { ok: true, data: { accepted: answers.accepted } };
     }
     if (name === "openComp") {
-      return { ok: true, data: { comp: args.comp } };
+      /* as the host: the layers at this level, which for the sample's
+         one point-text format is none */
+      const inside = args.variable === "title" && /4x5$/.test(String(args.comp));
+      return { ok: true, data: { comp: args.comp, selected: inside ? 0 : 1 } };
     }
     if (name === "localisedState") {
       return { ok: true, data: recount() };

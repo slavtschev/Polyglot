@@ -56,8 +56,14 @@ const Localise = (() => {
     const chosen = state.existing ? state.existing.markets : [];
     if (chosen.length) {
       state.chosen = new Set(chosen);
-      if (state.phase === "choose" && state.existing.complete) state.phase = "done";
+      /* A project where everything asked for exists opens on Done -
+         unless somebody came here to add a market, in which case Done
+         is the one screen that cannot help them. */
+      if (state.phase === "choose" && state.existing.complete && !wantChooser) {
+        state.phase = "done";
+      }
     }
+    wantChooser = false;
     /* Done is a claim about the project, so it has to be given up when
        the project stops backing it: comps deleted by hand put the step
        back to the chooser, where the missing markets can be seen and
@@ -73,6 +79,15 @@ const Localise = (() => {
     const answer = await Bridge.call("localisePlan", { markets: [...state.chosen] });
     state.plan = answer.ok ? answer.data : null;
     if (!answer.ok) state.error = answer.error;
+  }
+
+  /* Set by whoever sends a person here to add a market - Content's
+     "+ Market" - and spent by the next load. Without it they land on
+     Done, which lists what exists and offers no way to add to it. */
+  let wantChooser = false;
+
+  function addMarkets() {
+    wantChooser = true;
   }
 
   function onEnter() {
@@ -433,7 +448,12 @@ const Localise = (() => {
         ? el("div", { class: "msg bad" }, [el("b", { text: `${failed.length} failed. ` }), failed.join("; ")])
         : null,
       hr(),
-      note("To add or remove a market, or rebuild the comps from the master, return to this step."),
+      el("div", { class: "chips" }, [
+        button("Add a market", { small: true, kind: "pri",
+          onclick: () => { state.phase = "choose"; App.repaint(); } })
+      ]),
+      gap(2),
+      note("Adding one leaves the markets already made alone: only the comps that are not there yet are created."),
       gap(2),
       /* Spike 3a: Edit > Undo reverts one market, not all of them. Saying
          so, and offering the action that does revert all of them. */
@@ -551,7 +571,10 @@ const Localise = (() => {
       const comps = e ? e.rows.reduce((n, r) => n + r.present, 0) : 0;
       return {
         status: { state: "ok", text: `All ${comps} created` },
-        actions: [button("Next: Content", { kind: "pri", arrow: true, onclick: () => App.goToTab("content") })]
+        actions: [
+          button("Add a market", { onclick: () => { state.phase = "choose"; App.repaint(); } }),
+          button("Next: Content", { kind: "pri", arrow: true, onclick: () => App.goToTab("content") })
+        ]
       };
     }
 
@@ -564,5 +587,5 @@ const Localise = (() => {
     };
   }
 
-  return { load, render, footer, onEnter, title: "Localise" };
+  return { load, render, footer, onEnter, addMarkets, title: "Localise" };
 })();

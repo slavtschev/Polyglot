@@ -286,17 +286,21 @@ const Organise = (() => {
       market,
       stage: market === "" ? "market" : "font",
       query: "",
-      chosen: null
+      chosen: null,
+      adding: false,
+      error: null
     };
     App.repaint();
   }
 
-  /* The markets this project knows, plus the ones Polyglot ships names
-     for, minus those that already have a font of their own. */
+  /* The markets this project knows, plus the whole catalogue and the
+     project's own custom markets, minus those that already have a font
+     of their own. This used to be a short hard-coded list of its own,
+     which left a market somebody had added nowhere to be found. */
   function marketsToOffer() {
     const taken = state.settings.marketFonts || {};
     const fromProject = state.settings.markets || [];
-    const all = new Set([...fromProject, ...Object.keys(NAMES)]);
+    const all = new Set([...fromProject, ...Markets.all().map((m) => m.code)]);
     return [...all].filter((m) => !(m in taken)).sort();
   }
 
@@ -321,15 +325,60 @@ const Organise = (() => {
       return node;
     });
 
+    /* A market nobody has heard of yet. Fonts are often the first
+       thing set for a new market - the words cannot be typed until
+       they can be read - so it can be added from here rather than
+       only from Localise. */
+    const typed = pick.query.trim();
+    const spare = typed && !codes.some((c) => c.toLowerCase() === typed.toLowerCase())
+      ? Markets.whyNot(typed.toUpperCase(), typed.toUpperCase())
+      : "not asked";
+
     return el("div", {}, [
       heading("Which market?", "The font you choose next is used for this market only."),
       gap(2),
-      search("Search markets", (e) => { pick.query = e.target.value; App.repaint(); }, pick.query),
+      search("Search markets, or type a new code", (e) => { pick.query = e.target.value; App.repaint(); }, pick.query),
       gap(2),
-      el("div", {}, list.length ? list : [note("Every market Polyglot knows already has a font.")]),
+      el("div", {}, list.length ? list : [note(typed ? `No market matches “${typed}”.` : "Every market Polyglot knows already has a font.")]),
+      pick.error ? el("div", { class: "msg bad", style: "margin-top:10px" }, [pick.error]) : null,
+      spare === null
+        ? el("div", { style: "margin-top:10px" }, [
+            el("div", { class: "chips" }, [
+              button(pick.adding ? "Adding…" : `Add ${typed.toUpperCase()}`, {
+                small: true, kind: "pri", disabled: !!pick.adding,
+                onclick: () => addMarketForFont(pick, typed.toUpperCase())
+              })
+            ]),
+            gap(),
+            note("It joins this project's markets, so Localise and Content have it too.")
+          ])
+        : null,
+      typeof spare === "string" && spare !== "not asked" && !list.length
+        ? note(spare)
+        : null,
       gap(2),
       note("Markets not listed here use the default font.")
     ]);
+  }
+
+  /* Add it to the project, then carry straight on to the font: the
+     person came here to set one. */
+  async function addMarketForFont(pick, code) {
+    pick.adding = true;
+    pick.error = null;
+    App.repaint();
+
+    const answer = await Markets.add(code, code);
+    pick.adding = false;
+    if (!answer.ok) {
+      pick.error = answer.error;
+      App.repaint();
+      return;
+    }
+    pick.market = code;
+    pick.stage = "font";
+    pick.query = "";
+    App.repaint();
   }
 
   function fontChooser() {
@@ -601,16 +650,8 @@ const Organise = (() => {
     return "Aa Bb Cc";
   }
 
-  /* Only the markets Polyglot knows; the rest arrive with Localise. */
-  const NAMES = {
-    BG: "Bulgarian", JP: "Japanese", SE: "Swedish", DK: "Danish", DE: "German",
-    AT: "Austrian", NL: "Dutch", ES: "Spanish", MX: "Mexican", FR: "French",
-    IT: "Italian", NO: "Norwegian", FI: "Finnish", GR: "Greek", PL: "Polish",
-    TR: "Turkish", IL: "Hebrew", SA: "Arabic", KR: "Korean", CN: "Chinese"
-  };
-
   function marketName(code) {
-    return NAMES[String(code).toUpperCase()] || String(code);
+    return Markets.nameOf(String(code).toUpperCase());
   }
 
   return { load, render, footer, title: "Organise" };

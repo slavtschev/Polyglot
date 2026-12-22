@@ -104,9 +104,13 @@ const Variables = (() => {
 
   /* What can be done to everything ticked. Only shown once something
      is: an empty bar above every list would be furniture. */
+  /* Several picked: what can be done to a set, above the list. One
+     picked has its actions under the row itself instead - see
+     rowActions - because on a long list a bar at the top is a scroll
+     away from the thing it acts on. */
   function pickedBar() {
     const n = state.picked.size;
-    if (!n) return null;
+    if (n < 2) return null;
     return el("div", { class: "picked-bar" }, [
       el("span", { class: "nm", text: `${n} chosen` }),
       button("Group…", { small: true,
@@ -116,6 +120,26 @@ const Variables = (() => {
         } }),
       button("Clear", { small: true, kind: "gh",
         onclick: () => { state.picked.clear(); App.repaint(); } })
+    ]);
+  }
+
+  /* Everything the three dots held, where the eye already is. */
+  function rowActions(v) {
+    return el("div", { class: "row-acts" }, [
+      button("Duplicate…", { small: true,
+        onclick: () => {
+          state.duplicating = { from: v.name, to: `${v.name} 2`, error: null };
+          App.repaint();
+        } }),
+      button("Rename…", { small: true, kind: "gh",
+        onclick: () => { state.renaming = { from: v.name, to: v.name, error: null }; App.repaint(); } }),
+      button(v.group ? "Group…" : "Put in a group…", { small: true, kind: "gh",
+        onclick: () => {
+          state.grouping = { name: v.name, group: v.group || "", error: null };
+          App.repaint();
+        } }),
+      button("Delete…", { small: true, kind: "gh",
+        onclick: () => { state.confirmDelete = { name: v.name, marks: v.marks }; App.repaint(); } })
     ]);
   }
 
@@ -164,9 +188,21 @@ const Variables = (() => {
   function rowFor(v, i, searching) {
     /* While a search is on, what is on screen is not the stored order,
        so dragging it would reorder something other than what is seen. */
+    const picked = state.picked.has(v.name);
+    /* The row itself is the selector. Everything a person can do to a
+       variable used to be behind the three dots, which is two clicks
+       and a read of a menu before anything happens; now the row picks
+       it and the actions are on the bar above the list. */
     const row = el("div", {
-      class: "r",
+      class: `r pick${picked ? " on" : ""}`,
       style: "min-height:46px",
+      role: "button",
+      tabindex: "0",
+      "aria-pressed": picked ? "true" : "false",
+      onclick: () => togglePick(v.name),
+      onkeydown: (e) => {
+        if (e.key === " " || e.key === "Enter") { e.preventDefault(); togglePick(v.name); }
+      },
       draggable: searching ? "false" : "true",
       ondragstart: (e) => onDragStart(e, i),
       ondragover: (e) => onDragOver(e, i),
@@ -180,14 +216,7 @@ const Variables = (() => {
       /* Ticking several and filing them in one go: twenty variables
          through the same menu one at a time is the thing this is
          here to stop. */
-      el("button", {
-        class: "tick-box",
-        type: "button",
-        role: "checkbox",
-        "aria-checked": state.picked.has(v.name) ? "true" : "false",
-        "aria-label": `Choose ${v.name}`,
-        onclick: (e) => { e.stopPropagation(); togglePick(v.name); }
-      }, [UI.sq(state.picked.has(v.name) ? "ok" : "todo")]),
+      el("span", { class: "tick-box" }, [UI.sq(picked ? "ok" : "todo")]),
       el("span", { class: "label", style: "font-weight:600" }, [
         v.name,
         /* The group is shown on the row only while searching, where
@@ -198,15 +227,13 @@ const Variables = (() => {
         /* The type, and nothing else. How many outputs a variable is
            connected in is Connect's business, and that is where the
            design shows it. */
-        el("span", { class: "tg", text: v.type }),
-        el("button", {
-          class: "dots",
-          type: "button",
-          "aria-label": `Menu for ${v.name}`,
-          onclick: (e) => { e.stopPropagation(); openMenu(v.name, e.currentTarget); }
-        }, [dotsIcon()])
+        el("span", { class: "tg", text: v.type })
       ])
     ]);
+
+    if (picked && state.picked.size === 1) {
+      return el("div", { class: "picked-wrap" }, [row, rowActions(v)]);
+    }
     return row;
   }
 
@@ -224,38 +251,6 @@ const Variables = (() => {
   }
 
   /* ---------- the menu ---------- */
-
-  function openMenu(name, anchor) {
-    closeMenu();
-    const v = state.list.find((x) => x.name === name);
-    const box = anchor.getBoundingClientRect();
-
-    const menu = el("div", {
-      class: "mnu",
-      style: `top:${box.bottom + 6}px; right:${window.innerWidth - box.right}px`
-    }, [
-      el("button", { class: "it", type: "button", text: "Rename…",
-        onclick: () => { closeMenu(); state.renaming = { from: name, to: name, error: null }; App.repaint(); } }),
-      el("button", { class: "it", type: "button", text: "Duplicate…",
-        onclick: () => {
-          closeMenu();
-          state.duplicating = { from: name, to: `${name} 2`, error: null };
-          App.repaint();
-        } }),
-      el("button", { class: "it", type: "button", text: v && v.group ? "Group…" : "Put in a group…",
-        onclick: () => {
-          closeMenu();
-          state.grouping = { name, group: (v && v.group) || "", error: null };
-          App.repaint();
-        } }),
-      el("button", { class: "it danger", type: "button", text: "Delete…",
-        onclick: () => { closeMenu(); state.confirmDelete = { name, marks: v ? v.marks : 0 }; App.repaint(); } })
-    ]);
-
-    const scrim = el("button", { class: "mnu-scrim", type: "button", "aria-label": "Close menu", onclick: closeMenu });
-    document.body.append(scrim, menu);
-    state.menuFor = { menu, scrim };
-  }
 
   function closeMenu() {
     if (!state.menuFor) return;

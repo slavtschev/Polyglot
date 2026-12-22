@@ -39,7 +39,12 @@ is built, and the first two Setup steps work against a real project:
 - **Organise** — the two checks, the suggested structure, the names of
   the localised comps, and the fonts,
   with the default and per-market font saved into the project's XMP.
-  A market font is added through a market step first, then the font; a
+  A market font is added through a market step first, then the font.
+  That step offers the whole market catalogue and the project's own
+  custom markets, and a code it has never seen can be typed in and
+  added from there — fonts are often the first thing set for a new
+  market, since the words cannot be read until they can be rendered,
+  and the market joins the project rather than only the font table. A
   chooser lists the fonts the project already uses above the two
   thousand installed, because a font one market uses is usually the
   next answer; and both the default and any market font have a Remove
@@ -189,6 +194,15 @@ still a group and a name, separately. Dragging a row onto a row of
 another group moves it there, in one undo step, because that is one
 gesture.
 
+The row is the selector: clicking a variable picks it, and its actions
+— duplicate, rename, group, delete — appear directly underneath it.
+They were behind a three-dot menu, which is two clicks and a read of a
+menu before anything happens, and the menu is gone now that the row
+carries them. Underneath rather than in a bar at the top, because on a
+long list a bar at the top is a scroll away from the thing it acts on;
+with two or more picked there is no one row to sit under, so the bar
+comes back with what can be done to a set.
+
 Several variables can be ticked and filed in one go, which is one undo
 step rather than twenty trips through the same menu. A variable can
 also be duplicated: same type, same group, same fit settings, a name of
@@ -212,13 +226,26 @@ same file on disk again, and each option shows the other markets on it,
 so which market got which version is one glance rather than a tour of
 the markets.
 
-A file can come from three places: chosen on disk, pasted as a link, or
+A file can come from three places — swap from project, upload asset,
+download asset, in that order, which is the order they are reached
+for. The three sit on a row of their own under the name: at 460px they
+do not fit beside it.
+
+The project is the first of them: chosen on disk, pasted as a link, or
 picked from the footage already in the project. The third is used where
 it stands rather than imported a second time — it is the person's own
 footage, in their own folders, and a copy of it in the market's Assets
 would be the same file twice in one project. Only items that still
 point at a file are offered, since a solid or a placeholder has nothing
 to put in the store and nothing for Export to find.
+
+The project's footage is browsed by its folders, not listed flat. A
+flat list is fine for the five items a new project has and unusable in
+a project with any history in it; people know where they filed
+something, so the fastest way to a file is the path they filed it
+under. Searching flattens it again, because then the path is the thing
+not known. Folders carry what is deeper inside them in their count — a
+folder that said 0 would be a folder nobody opens.
 
 What is stored is the path, not an imported item. A market that imports
 does so into its own Assets folder, because removing a market takes
@@ -365,8 +392,17 @@ settings and Open comp; a missing file leads with Add file.
 Every item carries the comps it is about, not only the ones that were
 scaled, so Open comp has one to open on all of them — it used to do
 nothing on a missing-content item, because only a scaled one knew a
-comp's name. After Effects comes forward when a comp opens and the
-panel may be behind it, so the panel says which one it opened.
+comp's name. The comps are the ones that variable is actually in, read
+from the marks: a market's first output comp is the wrong one to open
+when the variable is not in it, and that is what "the wrong comp"
+turned out to mean. A layer inside a precomp counts as being in the
+comp that uses it, which is the comp a person wants to look at.
+
+Opening one selects the item's layers where they are at the top level,
+so the comp opens on the thing itself rather than on a comp and a
+hunt. After Effects comes forward when a comp opens and the panel may
+be behind it, so the panel says which one it opened and whether it
+found the layer.
 
 Accept is stored against the content it was accepted for, so changing
 the text brings the item back rather than leaving it hidden.
@@ -387,6 +423,17 @@ folder's shape under each market.
 
 "N items not reviewed" is a warning and never a block, as the brief
 says: Send stays enabled and the warning links to Check.
+
+Both send buttons need three things — comps ticked, a preset, and a
+folder to save into — and used to sit there disabled when one was
+missing, which reads as a broken panel rather than as a step not done.
+The reason is now said twice: beside the buttons, where the eye goes
+when a button will not press, and at the top of the screen, where it
+can be fixed. A project with no preset is offered a standard one —
+Best Settings and H.264 where the installation has it, chosen from the
+templates After Effects reports rather than from a name typed in here,
+since those names differ between versions and languages — so a first
+export is not a detour through a settings screen.
 
 There are two ways out, and the **Render Queue** is the one the panel
 leads with: the comps land in After Effects' own queue with their

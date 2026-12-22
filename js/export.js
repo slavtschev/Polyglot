@@ -83,6 +83,7 @@ const Export = (() => {
     return el("div", {}, [
       heading("Choose what to export", "Each folder uses its own preset. A single comp can use another."),
       gap(2),
+      ...blockers(),
       el("div", { style: "display:flex;justify-content:space-between;gap:12px" }, [
         el("div", { style: "display:flex;gap:8px" }, [
           button("All", { small: true, onclick: () => tickAll(true) }),
@@ -122,6 +123,77 @@ const Export = (() => {
           ])
         : null
     ]);
+  }
+
+  /* What stands between here and a render, said where it can be
+     fixed. The two buttons at the bottom used to be off with no
+     reason given, which reads as a broken panel rather than as a
+     step not done. */
+  function blockers() {
+    const d = state.data;
+    const out = [];
+
+    if (!d.presets.length) {
+      out.push(el("div", { class: "msg bad" }, [
+        el("b", { text: "No preset yet. " }),
+        "A preset is the Render Queue settings a comp is added with — render settings and an output module. Nothing can be queued without one."
+      ]));
+      out.push(gap());
+      out.push(el("div", { class: "chips" }, [
+        button(state.busy === "standard" ? "Making…" : "Use a standard preset", {
+          small: true, kind: "pri", disabled: !!state.busy, onclick: standardPreset
+        }),
+        button("Make one", { small: true,
+          onclick: () => { state.screen = "presets"; App.repaint(); } })
+      ]));
+      out.push(gap(2));
+    }
+    if (!d.saveTo) {
+      out.push(el("div", { class: "msg bad" }, [
+        el("b", { text: "No folder chosen. " }),
+        "The renders need somewhere to go; it is set under Save to, below."
+      ]));
+      out.push(gap(2));
+    }
+    return out;
+  }
+
+  /* The preset most people would have made: After Effects' own Best
+     Settings, and H.264 where this installation has it. Offered so
+     that a first export is not a detour through a settings screen. */
+  async function standardPreset() {
+    state.busy = "standard";
+    App.repaint();
+
+    const templates = await Bridge.call("renderTemplates");
+    if (!templates.ok) { state.busy = false; state.error = templates.error; App.repaint(); return; }
+
+    const t = templates.data;
+    const render = pick(t.render, ["Best Settings", "Current Settings"]);
+    const output = pick(t.output, [
+      "H.264 - Match Render Settings - 15 Mbps", "H.264", "Lossless"
+    ]);
+    if (!render || !output) {
+      state.busy = false;
+      state.error = "After Effects offered no render templates to make a preset from.";
+      App.repaint();
+      return;
+    }
+
+    const answer = await Bridge.call("savePreset", { name: "Standard", render, output });
+    state.busy = false;
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    state.error = null;
+    await reload();
+  }
+
+  /* The first of `wanted` this installation has, else the first it has
+     at all: template names differ between versions and languages. */
+  function pick(have, wanted) {
+    for (const name of wanted) {
+      if (have.includes(name)) return name;
+    }
+    return have.length ? have[0] : null;
   }
 
   /* Master and Localised, with each row's preset on the right. */
@@ -496,8 +568,14 @@ const Export = (() => {
 
     const n = state.ticked.size;
     const ready = n > 0 && state.data.presets.length > 0 && state.data.saveTo;
+    /* The reason the buttons are off, where the buttons are. */
+    const why = !n
+      ? "Nothing ticked"
+      : (!state.data.presets.length
+          ? "No preset yet"
+          : (!state.data.saveTo ? "No folder chosen" : null));
     return {
-      status: { state: n ? "ok" : "todo", text: n ? `${n} comp${n === 1 ? "" : "s"}` : "Nothing ticked" },
+      status: { state: ready ? "ok" : "todo", text: why || `${n} comp${n === 1 ? "" : "s"}` },
       actions: [
         button(state.busy === "ame" ? "Sending…" : "Media Encoder", {
           small: true, disabled: !ready || !!state.busy, onclick: () => send("ame")

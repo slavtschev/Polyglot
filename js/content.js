@@ -122,7 +122,11 @@ const Content = (() => {
           : el("span", { class: "m", text: flagged.length
               ? `All ${t.rows.length} need something`
               : `${t.rows.length} market${t.rows.length === 1 ? "" : "s"}, nothing flagged` }),
-        button("+ Market", { small: true, onclick: () => App.goToStep("localise") })
+        /* Straight to the chooser, not to Localise's Done screen,
+           which lists the markets that exist and offers no way to add
+           one. */
+        button("+ Market", { small: true,
+          onclick: () => { Localise.addMarkets(); App.goToStep("localise"); } })
       ]),
       gap(2),
       masterRow(),
@@ -405,43 +409,44 @@ const Content = (() => {
           ]),
           el("span", { class: "mn", text: has ? baseName(cell.file) : "No file yet" })
         ]),
-        el("div", { class: "chips", style: "flex:none" }, [
-          button(has ? "Replace" : "Add file", {
-            small: true,
-            onclick: () => pickFile(row, cell)
-          }),
-          /* The third way in: footage that is in the project already,
-             which is neither on disk nor at a link as far as a person
-             is concerned - it is right there in the project panel. */
-          button("In project", {
-            small: true,
-            kind: "gh",
-            onclick: () => openFromProject(row, cell)
-          }),
-          /* Once there is a list to pick from, the way to open it. */
-          options.length
-            ? button(`Versions ${options.length}`, {
-                small: true,
-                kind: "gh",
-                onclick: () => {
-                  state.options = picking ? null : { variable: cell.variable, market: row.market };
-                  App.repaint();
-                }
-              })
-            : null,
-          /* The other half of the same job. Assets arrive as links as
-             often as they arrive as files, and saving one to the desktop
-             first was a step nobody needed. */
-          Bridge.canFetchLinks()
-            ? button("Link", {
-                small: true,
-                onclick: () => {
-                  state.link = linking ? null : { variable: cell.variable, url: "", error: null };
-                  App.repaint();
-                }
-              })
-            : null
-        ])
+      ]),
+      /* Three ways to a file, on their own row: at 460px they do not
+         fit beside the name, and the one people reach for most - what
+         is already in the project - comes first. */
+      el("div", { class: "chips asset-ways" }, [
+        button("Swap from project", {
+          small: true,
+          kind: inProject ? "" : "gh",
+          onclick: () => openFromProject(row, cell)
+        }),
+        button("Upload asset", {
+          small: true,
+          kind: "gh",
+          onclick: () => pickFile(row, cell)
+        }),
+        /* Assets arrive as links as often as they arrive as files, and
+           saving one to the desktop first was a step nobody needed. */
+        Bridge.canFetchLinks()
+          ? button("Download asset", {
+              small: true,
+              kind: "gh",
+              onclick: () => {
+                state.link = linking ? null : { variable: cell.variable, url: "", error: null };
+                App.repaint();
+              }
+            })
+          : null,
+        /* Once there is a list to pick from, the way to open it. */
+        options.length
+          ? button(`Versions ${options.length}`, {
+              small: true,
+              kind: "gh",
+              onclick: () => {
+                state.options = picking ? null : { variable: cell.variable, market: row.market };
+                App.repaint();
+              }
+            })
+          : null
       ]),
       linking ? linkForm(row, cell) : null,
       inProject ? projectList(row, cell) : null,
@@ -458,7 +463,7 @@ const Content = (() => {
       App.repaint();
       return;
     }
-    state.inProject = { variable: cell.variable, footage: null, search: "" };
+    state.inProject = { variable: cell.variable, footage: null, search: "", at: "" };
     App.repaint();
 
     const answer = await Bridge.call("projectFootage");
@@ -467,14 +472,20 @@ const Content = (() => {
     App.repaint();
   }
 
+  /* The project's own folders, walked the way they are walked in After
+     Effects. A flat list of everything was unusable in a project with
+     any history in it: people know where their footage is, and the
+     fastest way to a file is the path they filed it under. Searching
+     flattens it, because then the path is the thing not known. */
   function projectList(row, cell) {
     const p = state.inProject;
     if (!p.footage) return el("div", { class: "versions" }, [note("Reading the project…")]);
 
     const q = p.search.trim().toLowerCase();
-    const found = q
-      ? p.footage.filter((f) => `${f.name} ${f.folder}`.toLowerCase().includes(q))
-      : p.footage;
+    const searching = !!q;
+    const found = p.footage.filter((f) => `${f.name} ${f.folder}`.toLowerCase().includes(q));
+    const here = searching ? found : p.footage.filter((f) => f.folder === p.at);
+    const folders = searching ? [] : foldersUnder(p.footage, p.at);
 
     return el("div", { class: "versions" }, [
       el("div", { class: "field-head", style: "margin:0 0 10px" }, [
@@ -483,31 +494,47 @@ const Content = (() => {
       ]),
       p.footage.length > 8
         ? el("input", {
-            class: "in v", type: "search", placeholder: "Search", value: p.search,
+            class: "in v", type: "search", placeholder: "Search every folder", value: p.search,
             "aria-label": "Search the project's footage",
             "data-keep-focus": "project:search",
             oninput: (e) => { p.search = e.target.value; App.repaint(); }
           })
         : null,
       p.footage.length > 8 ? gap() : null,
+      searching ? null : crumbs(p),
       !p.footage.length
-        ? note("No footage in this project yet. Add a file or paste a link instead.")
-        : (!found.length
-            ? note(`Nothing matches “${p.search.trim()}”.`)
-            : el("div", {}, found.slice(0, 40).map((f) => {
-                const here = f.path === cell.file;
-                return el("button", {
-                  class: `r vr${here ? " on" : ""}`,
-                  type: "button",
-                  disabled: f.missing,
-                  onclick: () => takeFromProject(row, cell, f)
-                }, [
-                  UI.sq(f.missing ? "warn" : (here ? "ok" : "todo")),
-                  el("span", { class: "label", text: f.name }),
-                  el("span", { class: "m", text: f.missing ? "file missing" : f.folder })
-                ]);
-              }))),
-      found.length > 40 ? note(`${found.length - 40} more. Search to narrow it down.`) : null,
+        ? note("No footage in this project yet. Upload one or paste a link instead.")
+        : null,
+      p.footage.length && searching && !found.length
+        ? note(`Nothing matches “${p.search.trim()}”.`)
+        : null,
+      /* folders first, as a project panel has them */
+      el("div", {}, folders.map((f) =>
+        el("button", {
+          class: "r vr", type: "button",
+          onclick: () => { p.at = p.at ? `${p.at}/${f.name}` : f.name; App.repaint(); }
+        }, [
+          folderIcon(),
+          el("span", { class: "label", text: f.name }),
+          el("span", { class: "m", text: `${f.count}` })
+        ]))),
+      el("div", {}, here.slice(0, 60).map((f) => {
+        const mine = f.path === cell.file;
+        return el("button", {
+          class: `r vr${mine ? " on" : ""}`,
+          type: "button",
+          disabled: f.missing,
+          onclick: () => takeFromProject(row, cell, f)
+        }, [
+          UI.sq(f.missing ? "warn" : (mine ? "ok" : "todo")),
+          el("span", { class: "label", text: f.name }),
+          el("span", { class: "m", text: f.missing ? "file missing" : (searching ? f.folder : "") })
+        ]);
+      })),
+      here.length > 60 ? note(`${here.length - 60} more. Search to narrow it down.`) : null,
+      !searching && !folders.length && !here.length
+        ? note("Nothing in this folder.")
+        : null,
       gap(2),
       el("div", { class: "chips" }, [
         button("Done", { small: true, kind: "gh",
@@ -516,6 +543,52 @@ const Content = (() => {
       gap(2),
       note("Used where it stands, not imported again: it is already in this project.")
     ]);
+  }
+
+  /* The folders directly under `at`, with how much footage is in each,
+     counting what is deeper down - a folder that says 0 would be a
+     folder nobody opens. */
+  function foldersUnder(footage, at) {
+    const prefix = at ? `${at}/` : "";
+    const count = {};
+    for (const f of footage) {
+      if (at ? !f.folder.startsWith(prefix) : !f.folder) {
+        if (!at && f.folder) {
+          const head = f.folder.split("/")[0];
+          count[head] = (count[head] || 0) + 1;
+        }
+        continue;
+      }
+      const rest = f.folder.slice(prefix.length);
+      if (!rest) continue;
+      const head = rest.split("/")[0];
+      count[head] = (count[head] || 0) + 1;
+    }
+    return Object.keys(count).sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1)
+      .map((name) => ({ name, count: count[name] }));
+  }
+
+  /* Where you are, and the way back up. */
+  function crumbs(p) {
+    const parts = p.at ? p.at.split("/") : [];
+    return el("div", { class: "crumbs" }, [
+      el("button", {
+        class: "crumb", type: "button", text: "Project",
+        onclick: () => { p.at = ""; App.repaint(); }
+      }),
+      ...parts.map((name, i) => el("span", { class: "crumb-wrap" }, [
+        el("span", { class: "sep", text: "/" }),
+        el("button", {
+          class: "crumb", type: "button", text: name,
+          onclick: () => { p.at = parts.slice(0, i + 1).join("/"); App.repaint(); }
+        })
+      ]))
+    ]);
+  }
+
+  function folderIcon() {
+    return UI.svg(13, 11,
+      '<path d="M1 9.5v-8h3.6l1.2 1.6H12v6.4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>');
   }
 
   async function takeFromProject(row, cell, f) {
