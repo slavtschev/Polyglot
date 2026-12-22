@@ -30,7 +30,8 @@ const Content = (() => {
        moment a field lost focus, which meant every half-written line
        was an edit to the project and an undo step of its own. */
     drafts: {},
-    fitting: null      /* the variable whose fit switch is working */
+    fitting: null,     /* the variable whose fit switch is working */
+    collapsed: {}      /* groups folded away, per market */
   };
 
   function keyOf(market, variable) {
@@ -189,7 +190,7 @@ const Content = (() => {
           ])
         : null,
 
-      ...row.cells.map((cell) => cell.type === "Text" ? textField(row, cell) : fileField(row, cell)),
+      ...fields(row),
       gap(3),
       note("Nothing is written into the comps until you press Apply. Enter applies the field you are in; Shift+Enter adds a line break.")
     ]);
@@ -246,6 +247,33 @@ const Content = (() => {
       area,
       fitRow(cell)
     ]);
+  }
+
+  /* The fields, under the same headings Setup and Connect use. This is
+     the third screen that reads the variable list down, and the longest:
+     a market with thirty fields is a scroll, and the headings are what
+     make it a page with parts. Folding is per market, so a person who
+     is only changing the legal lines can shut the rest away. */
+  function fields(row) {
+    const one = (cell) => cell.type === "Text" ? textField(row, cell) : fileField(row, cell);
+
+    if (!Groups.any(row.cells)) {
+      return row.cells.map(one);
+    }
+    return Groups.sections(row.cells)
+      .map((section) => {
+        const key = `${row.market}\u0000${section.name}`;
+        const folded = !!state.collapsed[key];
+        return el("div", { class: "grp" }, [
+          section.name
+            ? Groups.head(section, {
+                folded,
+                onFold: () => { state.collapsed[key] = !folded; App.repaint(); }
+              })
+            : Groups.looseHead(section, true),
+          folded ? null : el("div", {}, section.items.map(one))
+        ]);
+      });
   }
 
   /* Scale-to-fit, under the words it applies to. It lived in Connect,

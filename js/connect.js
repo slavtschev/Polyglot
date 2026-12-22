@@ -24,7 +24,8 @@ const Connect = (() => {
     settingsFor: null,   /* a variable name while its settings are open */
     showAll: new Set(),  /* variables whose whole output list is open */
     message: null,
-    good: false          /* whether that message is good news */
+    good: false,         /* whether that message is good news */
+    collapsed: {}        /* groups folded away, this screen's own business */
   };
 
   /* Coming into the step from the rail leaves the settings behind. */
@@ -113,8 +114,29 @@ const Connect = (() => {
       gap(2),
       state.message ? el("div", { class: `msg ${state.good ? "ok" : "bad"}` }, [state.message]) : null,
       state.message ? gap(2) : null,
-      el("div", {}, state.variables.map(variableBlock))
+      listing()
     );
+  }
+
+  /* The same sections Setup shows, in the same order: this is the
+     second of the three screens that read the variable list down, and
+     a person who filed them should find them filed here too. */
+  function listing() {
+    if (!Groups.any(state.variables)) {
+      return el("div", {}, state.variables.map(variableBlock));
+    }
+    return el("div", {}, Groups.sections(state.variables).map((section) => {
+      const folded = !!state.collapsed[section.name];
+      return el("div", { class: "grp" }, [
+        section.name
+          ? Groups.head(section, {
+              folded,
+              onFold: () => { state.collapsed[section.name] = !folded; App.repaint(); }
+            })
+          : Groups.looseHead(section, true),
+        folded ? null : el("div", {}, section.items.map(variableBlock))
+      ]);
+    }));
   }
 
   /* ---------- one variable ---------- */

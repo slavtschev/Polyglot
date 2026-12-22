@@ -82,12 +82,14 @@ const Sample = (() => {
     getVariables: {
       types: ["Text", "Footage", "Logo"],
       variables: [
-        { name: "title",      type: "Text",    marks: 5 },
-        { name: "tagline",    type: "Text",    marks: 5 },
-        { name: "cta",        type: "Text",    marks: 4 },
-        { name: "background", type: "Footage", marks: 5 },
-        { name: "scene",      type: "Footage", marks: 0 },
-        { name: "logo",       type: "Logo",    marks: 0 }
+        /* Two in a group and three loose, so the headings and the
+           "not in a group" section are both on screen in the preview. */
+        { name: "title",      type: "Text",    marks: 5, group: "Headline" },
+        { name: "tagline",    type: "Text",    marks: 5, group: "Headline" },
+        { name: "cta",        type: "Text",    marks: 4, group: "" },
+        { name: "background", type: "Footage", marks: 5, group: "" },
+        { name: "scene",      type: "Footage", marks: 0, group: "" },
+        { name: "logo",       type: "Logo",    marks: 0, group: "" }
       ]
     }
   };
@@ -124,7 +126,7 @@ const Sample = (() => {
       const howMany = { title: 5, tagline: 5, cta: 4, background: 5, scene: 0, logo: 5 };
       return answers.getVariables.variables.map((v) => {
         const n = howMany[v.name] ?? 0;
-        return { name: v.name, type: v.type, outputs: connectedIn(n, v.name), connected: n, total: OUTPUTS.length };
+        return { name: v.name, type: v.type, group: v.group || "", outputs: connectedIn(n, v.name), connected: n, total: OUTPUTS.length };
       });
     }
   };
@@ -421,7 +423,7 @@ const Sample = (() => {
       }
       const checked = checkName(args.name, null);
       if (!checked.ok) return { ok: false, error: checked.error };
-      vars().push({ name: checked.name, type: args.type, marks: 0 });
+      vars().push({ name: checked.name, type: args.type, marks: 0, group: (args.group || "").trim() });
       return { ok: true, data: { variables: vars() } };
     }
     if (name === "renameVariable") {
@@ -447,6 +449,26 @@ const Sample = (() => {
       }
       answers.getVariables.variables = next;
       return { ok: true, data: { variables: next } };
+    }
+    if (name === "setVariableGroup") {
+      const v = vars().find((x) => x.name === args.name);
+      if (!v) return { ok: false, error: `There is no variable called '${args.name}'.` };
+      v.group = (args.group || "").trim();
+      if (args.order) {
+        const next = args.order.map((n) => vars().find((x) => x.name === n));
+        if (next.some((x) => !x) || next.length !== vars().length) {
+          return { ok: false, error: "Polyglot could not reorder the variables: the list it was given does not match the project." };
+        }
+        answers.getVariables.variables = next;
+      }
+      return { ok: true, data: { variables: vars() } };
+    }
+    if (name === "renameGroup") {
+      let moved = 0;
+      for (const v of vars()) {
+        if ((v.group || "") === args.from) { v.group = (args.to || "").trim(); moved++; }
+      }
+      return { ok: true, data: { variables: vars(), moved } };
     }
     if (name === "setOutputs") {
       answers.getOutputs.outputs = args.outputs;
@@ -521,7 +543,7 @@ const Sample = (() => {
       const vars = answers.getVariables.variables;
       const content = answers.content;
       const master = { market: null, label: "Master", cells: vars.map((v) => ({
-        variable: v.name, type: v.type, from: null, set: true,
+        variable: v.name, type: v.type, group: v.group || "", from: null, set: true,
         text: v.type === "Text" ? ({ title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" }[v.name] || "") : ""
       })) };
       const resolve = (market, name2, depth = 0) => {
@@ -546,7 +568,7 @@ const Sample = (() => {
           const file = (cellNow && cellNow.file) || null;
           if (v.type !== "Text" && !file) missing++;
           return {
-            variable: v.name, type: v.type, text: r.text, from: r.from,
+            variable: v.name, type: v.type, group: v.group || "", text: r.text, from: r.from,
             set: v.type === "Text" ? !!r.text : !!file,
             file,
             scaledTo: worst !== null && worst < 100 ? worst : null,

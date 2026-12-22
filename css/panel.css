@@ -694,3 +694,37 @@ textarea.in.edited { border-color: var(--coral-b); }
 .fit-row .m { color: var(--ink-3); }
 .fit-row .sp { margin-left: auto; text-align: right; }
 .fit-row .sq { margin: 0; }
+
+/* ---- variables, gathered under headings ------------------------ */
+
+.grp + .grp { margin-top: 18px; }
+.grp-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 2px 8px;
+  font: 600 var(--text-s)/1 var(--font-mono);
+  letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2);
+}
+.grp-head .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grp-head .ct {
+  font: 500 10px/1 var(--font-mono); letter-spacing: 0; color: var(--ink-3);
+  background: var(--raised); border-radius: 8px; padding: 3px 7px;
+}
+.grp-head .dots { margin-left: auto; }
+/* no fold control, so the words line up with the groups above */
+.grp-head.loose { padding-left: 20px; color: var(--ink-3); }
+/* unless nothing above has one */
+.grp-head.loose.flush { padding-left: 2px; }
+
+.fold {
+  flex: none; width: 12px; height: 12px; padding: 0; border: 0; background: none;
+  color: var(--ink-3); display: flex; align-items: center; justify-content: center;
+  transition: transform .12s ease;
+}
+.fold.shut { transform: rotate(-90deg); }
+
+/* the group a variable is in, shown on its row while searching, where
+   there are no headings to read it from */
+.r .label .in-grp {
+  margin-left: 8px; font: 500 var(--text-s)/1 var(--font-mono);
+  letter-spacing: .04em; color: var(--ink-3);
+}

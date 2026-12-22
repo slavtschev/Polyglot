@@ -21,7 +21,14 @@ const Variables = (() => {
     menuFor: null,      /* variable name whose menu is open */
     renaming: null,     /* {from, to} while renaming */
     confirmDelete: null,
-    busy: false
+    busy: false,
+    /* Groups are a heading over the list, so what is folded away and
+       what is being searched for are the panel's business and are not
+       stored in the project. */
+    collapsed: {},
+    search: "",
+    grouping: null,     /* {name, group, error} while filing a variable */
+    renamingGroup: null /* {from, to, error} */
   };
 
   async function load() {
@@ -31,6 +38,8 @@ const Variables = (() => {
     state.menuFor = null;
     state.renaming = null;
     state.confirmDelete = null;
+    state.grouping = null;
+    state.renamingGroup = null;
   }
 
   async function reload() {
@@ -51,37 +60,94 @@ const Variables = (() => {
 
     if (state.renaming) { body.appendChild(renameForm()); return; }
     if (state.confirmDelete) { body.appendChild(deleteForm()); return; }
+    if (state.grouping) { body.appendChild(groupForm()); return; }
+    if (state.renamingGroup) { body.appendChild(groupRenameForm()); return; }
 
     append(body,
       heading("Define the variables", "Name what changes per market and choose its type."),
       gap(2),
       state.error ? problem(state.error) : null,
       state.error ? gap(2) : null,
-      state.list.length ? el("div", {}, state.list.map(rowFor)) : emptyList(),
+      searchBox(),
+      state.list.length ? listing() : emptyList(),
       state.list.length ? hr() : gap(2),
       newVariable()
     );
   }
 
-  function emptyList() {
-    return note("No variables yet. A variable is anything that changes per market — a headline, a product shot, a logo.");
+  /* Past eight or so, reading down the list to find one variable costs
+     more than typing three letters. Below that a search box is one more
+     thing on screen for nothing. */
+  function searchBox() {
+    if (!state.list || state.list.length < 9) return null;
+    const input = el("input", {
+      class: "in v", type: "search", placeholder: "Search variables",
+      value: state.search, "aria-label": "Search variables",
+      "data-keep-focus": "variables:search",
+      oninput: (e) => { state.search = e.target.value; App.repaint(); }
+    });
+    return el("div", { style: "margin-bottom:14px" }, [input]);
+  }
+
+  /* The list itself: sections while nothing is typed, a flat list of
+     what matches while something is. Searching across groups and then
+     showing the headings anyway would hide how few results there are. */
+  function listing() {
+    const found = state.list.filter((v) => Groups.matches(v, state.search));
+
+    if (state.search.trim()) {
+      return found.length
+        ? el("div", {}, found.map((v, i) => rowFor(v, i, true)))
+        : note(`Nothing matches “${state.search.trim()}”.`);
+    }
+
+    const order = Groups.flat(state.list);
+    const at = (v) => order.indexOf(v);
+
+    return el("div", {}, Groups.sections(state.list).map((section) => {
+      const folded = !!state.collapsed[section.name];
+      return el("div", { class: "grp" }, [
+        section.name
+          ? Groups.head(section, {
+              folded,
+              onFold: () => { state.collapsed[section.name] = !folded; App.repaint(); },
+              menu: el("button", {
+                class: "dots",
+                type: "button",
+                "aria-label": `Menu for the group ${section.name}`,
+                onclick: (e) => { e.stopPropagation(); openGroupMenu(section, e.currentTarget); }
+              }, [dotsIcon()])
+            })
+          : (Groups.any(state.list) ? Groups.looseHead(section, true) : null),
+        folded ? null : el("div", {}, section.items.map((v) => rowFor(v, at(v), false)))
+      ]);
+    }));
   }
 
   /* ---------- a variable ---------- */
 
-  function rowFor(v, i) {
+  function rowFor(v, i, searching) {
+    /* While a search is on, what is on screen is not the stored order,
+       so dragging it would reorder something other than what is seen. */
     const row = el("div", {
       class: "r",
       style: "min-height:46px",
-      draggable: "true",
+      draggable: searching ? "false" : "true",
       ondragstart: (e) => onDragStart(e, i),
       ondragover: (e) => onDragOver(e, i),
       ondragleave: (e) => e.currentTarget.classList.remove("drop-above", "drop-below"),
-      ondrop: (e) => onDrop(e, i),
+      ondrop: (e) => onDrop(e, i, v),
       ondragend: () => cleanDragMarks()
     }, [
-      el("span", { class: "grip", title: "Drag to reorder" }, [gripIcon()]),
-      el("span", { class: "label", text: v.name, style: "font-weight:600" }),
+      searching
+        ? el("span", { class: "grip", style: "opacity:0" }, [gripIcon()])
+        : el("span", { class: "grip", title: "Drag to reorder" }, [gripIcon()]),
+      el("span", { class: "label", style: "font-weight:600" }, [
+        v.name,
+        /* The group is shown on the row only while searching, where
+           there are no headings to read it from. */
+        searching && v.group ? el("span", { class: "in-grp", text: v.group }) : null
+      ]),
       el("span", { class: "m", style: "display:flex;align-items:center;gap:14px" }, [
         /* The type, and nothing else. How many outputs a variable is
            connected in is Connect's business, and that is where the
@@ -124,6 +190,12 @@ const Variables = (() => {
     }, [
       el("button", { class: "it", type: "button", text: "Rename…",
         onclick: () => { closeMenu(); state.renaming = { from: name, to: name, error: null }; App.repaint(); } }),
+      el("button", { class: "it", type: "button", text: v && v.group ? "Group…" : "Put in a group…",
+        onclick: () => {
+          closeMenu();
+          state.grouping = { name, group: (v && v.group) || "", error: null };
+          App.repaint();
+        } }),
       el("button", { class: "it danger", type: "button", text: "Delete…",
         onclick: () => { closeMenu(); state.confirmDelete = { name, marks: v ? v.marks : 0 }; App.repaint(); } })
     ]);
@@ -138,6 +210,103 @@ const Variables = (() => {
     state.menuFor.menu.remove();
     state.menuFor.scrim.remove();
     state.menuFor = null;
+  }
+
+  function openGroupMenu(section, anchor) {
+    closeMenu();
+    const box = anchor.getBoundingClientRect();
+
+    const menu = el("div", {
+      class: "mnu",
+      style: `top:${box.bottom + 6}px; right:${window.innerWidth - box.right}px`
+    }, [
+      el("button", { class: "it", type: "button", text: "Rename the group…",
+        onclick: () => {
+          closeMenu();
+          state.renamingGroup = { from: section.name, to: section.name, error: null };
+          App.repaint();
+        } }),
+      el("button", { class: "it", type: "button", text: "Take the group apart",
+        onclick: () => { closeMenu(); dissolve(section); } })
+    ]);
+
+    const scrim = el("button", { class: "mnu-scrim", type: "button", "aria-label": "Close menu", onclick: closeMenu });
+    document.body.append(scrim, menu);
+    state.menuFor = { menu, scrim };
+  }
+
+  /* ---------- groups ---------- */
+
+  function groupForm() {
+    const g = state.grouping;
+    const input = el("input", {
+      class: "in v", type: "text", value: g.group, placeholder: "No group",
+      "aria-label": "Group",
+      oninput: (e) => { g.group = e.target.value; },
+      onkeydown: (e) => { if (e.key === "Enter") doGroup(); }
+    });
+    queueMicrotask(() => { input.focus(); input.select(); });
+
+    const already = Groups.names(state.list).filter((n) => n !== g.group);
+
+    return el("div", {}, [
+      heading("Put it in a group", `Where ${g.name} sits in the list.`),
+      gap(2),
+      input,
+      gap(2),
+      already.length
+        ? el("div", { class: "chips" }, already.map((n) =>
+            button(n, { small: true, kind: "gh", onclick: () => { g.group = n; doGroup(); } })))
+        : null,
+      already.length ? gap(2) : null,
+      g.error ? problem(g.error) : null,
+      g.error ? gap(2) : null,
+      note("A group is a heading, nothing more. It does not touch the layers, and the marks on them do not change. Leave it empty to take the variable out of its group.")
+    ]);
+  }
+
+  async function doGroup() {
+    const g = state.grouping;
+    const answer = await Bridge.call("setVariableGroup", { name: g.name, group: g.group.trim() });
+    if (!answer.ok) { g.error = answer.error; App.repaint(); return; }
+    state.grouping = null;
+    await reload();
+  }
+
+  function groupRenameForm() {
+    const r = state.renamingGroup;
+    const input = el("input", {
+      class: "in v", type: "text", value: r.to, "aria-label": "New group name",
+      oninput: (e) => { r.to = e.target.value; },
+      onkeydown: (e) => { if (e.key === "Enter") doRenameGroup(); }
+    });
+    queueMicrotask(() => { input.focus(); input.select(); });
+
+    const count = state.list.filter((v) => (v.group || "") === r.from).length;
+    return el("div", {}, [
+      heading("Rename the group", `Currently called ${r.from}.`),
+      gap(2),
+      input,
+      gap(2),
+      r.error ? problem(r.error) : null,
+      r.error ? gap(2) : null,
+      note(`${count} variable${count === 1 ? "" : "s"} ${count === 1 ? "is" : "are"} in it. Nothing in the project changes: no layer carries a group.`)
+    ]);
+  }
+
+  async function doRenameGroup() {
+    const r = state.renamingGroup;
+    const answer = await Bridge.call("renameGroup", { from: r.from, to: r.to.trim() });
+    if (!answer.ok) { r.error = answer.error; App.repaint(); return; }
+    state.renamingGroup = null;
+    await reload();
+  }
+
+  /* Takes the heading away and leaves the variables where they are. */
+  async function dissolve(section) {
+    const answer = await Bridge.call("renameGroup", { from: section.name, to: "" });
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    await reload();
   }
 
   /* ---------- rename ---------- */
@@ -203,15 +372,19 @@ const Variables = (() => {
   /* ---------- new variable ---------- */
 
   function newVariable() {
+    const typed = Groups.split(state.draft.name);
     const input = el("input", {
       class: "in v", type: "text", placeholder: "Name", value: state.draft.name,
       "aria-label": "New variable name",
-      oninput: (e) => { state.draft.name = e.target.value; refreshAddButton(); },
+      /* Repaints on every keystroke so the line underneath can say what
+         a slash just did; the caret survives because the field says to
+         keep it (js/app.js). */
+      "data-keep-focus": "variables:new",
+      oninput: (e) => { state.draft.name = e.target.value; App.repaint(); },
       onkeydown: (e) => { if (e.key === "Enter") doAdd(); }
     });
 
-    const addButton = button("+ Add", { small: true, disabled: !state.draft.name.trim(), onclick: doAdd });
-    addButton.dataset.role = "add";
+    const addButton = button("+ Add", { small: true, disabled: !typed.name, onclick: doAdd });
 
     return el("div", {}, [
       label("New variable"),
@@ -228,15 +401,13 @@ const Variables = (() => {
         addButton
       ]),
       gap(2),
-      note(hintFor(state.draft.type))
+      /* Typing a slash is how a group is made, and the line under the
+         field is where that is learnt: a person types "Headline /
+         Awareness" once, sees what it did, and knows the rest. */
+      typed.group && typed.name
+        ? note(`Goes in the group ${typed.group}, called ${typed.name}.`)
+        : note(`${hintFor(state.draft.type)} Type “Headline ${Groups.separator} Awareness” to put it in a group.`)
     ]);
-  }
-
-  /* Typing should not repaint the whole step - that would lose the caret -
-     so the Add button is updated on its own. */
-  function refreshAddButton() {
-    const b = document.querySelector('#body [data-role="add"]');
-    if (b) b.disabled = !state.draft.name.trim();
   }
 
   function hintFor(type) {
@@ -246,9 +417,10 @@ const Variables = (() => {
   }
 
   async function doAdd() {
-    const name = state.draft.name.trim();
+    const typed = Groups.split(state.draft.name);
+    const name = typed.name;
     if (!name) return;
-    const answer = await Bridge.call("addVariable", { name, type: state.draft.type });
+    const answer = await Bridge.call("addVariable", { name, type: state.draft.type, group: typed.group });
     if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
     state.draft.name = "";
     state.error = null;
@@ -276,7 +448,7 @@ const Variables = (() => {
     e.currentTarget.classList.toggle("drop-below", !above);
   }
 
-  async function onDrop(e, i) {
+  async function onDrop(e, i, onto) {
     e.preventDefault();
     const box = e.currentTarget.getBoundingClientRect();
     const above = (e.clientY - box.top) < box.height / 2;
@@ -287,14 +459,25 @@ const Variables = (() => {
     if (to > dragFrom) to -= 1;
     const from = dragFrom;
     dragFrom = null;
-    if (to === from) return;
 
-    const next = state.list.slice();
+    /* Rows are indexed in the order on screen, which is the sections
+       one after another rather than the stored order. */
+    const next = Groups.flat(state.list);
+    const moved = next[from];
+    const joining = (onto.group || "") !== (moved.group || "");
+    if (to === from && !joining) return;
+
     next.splice(to, 0, next.splice(from, 1)[0]);
+    if (joining) moved.group = onto.group || "";
     state.list = next;
     App.repaint();
 
-    const answer = await Bridge.call("reorderVariables", { order: next.map((v) => v.name) });
+    /* Dropping a row into another group is one gesture, so the move and
+       the regrouping are one call and one undo step. */
+    const order = Groups.flat(next).map((v) => v.name);
+    const answer = joining
+      ? await Bridge.call("setVariableGroup", { name: moved.name, group: moved.group, order })
+      : await Bridge.call("reorderVariables", { order });
     if (!answer.ok) { state.error = answer.error; await reload(); }
   }
 
@@ -321,6 +504,24 @@ const Variables = (() => {
         actions: [
           button("Cancel", { onclick: () => { state.confirmDelete = null; App.repaint(); } }),
           button(`Delete ${state.confirmDelete.name}`, { kind: "dg", onclick: doDelete })
+        ]
+      };
+    }
+    if (state.grouping) {
+      return {
+        status: null,
+        actions: [
+          button("Cancel", { onclick: () => { state.grouping = null; App.repaint(); } }),
+          button(state.grouping.group.trim() ? "Put it there" : "Take it out", { kind: "pri", onclick: doGroup })
+        ]
+      };
+    }
+    if (state.renamingGroup) {
+      return {
+        status: null,
+        actions: [
+          button("Cancel", { onclick: () => { state.renamingGroup = null; App.repaint(); } }),
+          button("Rename", { kind: "pri", onclick: doRenameGroup })
         ]
       };
     }

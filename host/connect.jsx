@@ -108,6 +108,7 @@
             variables.push({
                 name: v.name,
                 type: v.type,
+                group: v.group || "",
                 outputs: perOutput,
                 connected: connectedCount,
                 total: outputs.length

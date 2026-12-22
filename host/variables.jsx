@@ -10,6 +10,15 @@
     one clears them, both inside the caller's single undo group. Leaving
     that out would quietly orphan every connection.
 
+    A variable also has a group, which is only organisation: a project
+    with thirty variables is one long list, and people think in roles -
+    headline, legal, product shot - rather than in Text and Footage,
+    which say how a thing is written into After Effects rather than what
+    it is for. The group is deliberately NOT part of the name, because
+    the name is the mark: renaming a group would otherwise rewrite every
+    mark on every layer in every localised comp, for a change of heading.
+    Names stay unique across the whole project for the same reason.
+
     ES3 only.
 */
 
@@ -61,6 +70,7 @@
             out.push({
                 name: v.name,
                 type: v.type,
+                group: v.group || "",
                 /* how many layers already carry this mark, so the panel can
                    warn before a delete throws connections away */
                 marks: counts[v.name] || 0
@@ -68,6 +78,16 @@
         }
         return PGHost.ok({ variables: out, types: TYPES });
     });
+
+    /* A group is a heading, so it is held to much less than a name. */
+    function checkGroup(group) {
+        var g = String(group === undefined || group === null ? "" : group)
+            .replace(/^\s+/, "").replace(/\s+$/, "");
+        if (g.length > 40) {
+            return { ok: false, error: "That group name is too long. Keep it under 40 characters." };
+        }
+        return { ok: true, group: g };
+    }
 
     PGHost.register("addVariable", function (args) {
         var type = (args && args.type) ? String(args.type) : "Text";
@@ -80,12 +100,80 @@
         if (!checked.ok) {
             return PGHost.fail(checked.error);
         }
+        var grouped = checkGroup(args ? args.group : "");
+        if (!grouped.ok) {
+            return PGHost.fail(grouped.error);
+        }
 
         return PGHost.undoGroup("Polyglot: add the variable '" + checked.name + "'", function () {
             var after = PGStore.update(function (d) {
-                d.variables.push({ name: checked.name, type: type });
+                d.variables.push({ name: checked.name, type: type, group: grouped.group });
             });
             return PGHost.ok({ variables: after.variables });
+        });
+    });
+
+    /* Moving a variable to another group, or out of one. Nothing in the
+       project changes: no mark says which group a variable is in.
+
+       An order may come with it, because dragging a row from one group
+       into another is one gesture and should be one undo step. The
+       order is checked the same way reorderVariables checks it. */
+    PGHost.register("setVariableGroup", function (args) {
+        var name = args ? String(args.name) : "";
+        var data = PGStore.read();
+        var found = indexOfName(data.variables, name);
+
+        if (found === -1) {
+            return PGHost.fail("There is no variable called '" + name + "'.");
+        }
+        var grouped = checkGroup(args ? args.group : "");
+        if (!grouped.ok) {
+            return PGHost.fail(grouped.error);
+        }
+
+        var order = (args && args.order) ? args.order : null;
+        var sorted = null;
+        if (order) {
+            sorted = inThisOrder(data.variables, order);
+            if (!sorted.ok) {
+                return PGHost.fail(sorted.error);
+            }
+        }
+
+        return PGHost.undoGroup("Polyglot: group '" + name + "'", function () {
+            var after = PGStore.update(function (d) {
+                d.variables[found].group = grouped.group;
+                if (sorted) {
+                    d.variables = inThisOrder(d.variables, order).list;
+                }
+            });
+            return PGHost.ok({ variables: after.variables });
+        });
+    });
+
+    /* Renaming a group renames it on every variable that is in it, which
+       is one store write rather than a mark rewritten on every layer -
+       the reason the group is not part of the name. */
+    PGHost.register("renameGroup", function (args) {
+        var from = args ? String(args.from) : "";
+        var grouped = checkGroup(args ? args.to : "");
+        if (!grouped.ok) {
+            return PGHost.fail(grouped.error);
+        }
+
+        return PGHost.undoGroup("Polyglot: rename the group '" + from + "'", function () {
+            var moved = 0;
+            var after = PGStore.update(function (d) {
+                var i;
+                for (i = 0; i < d.variables.length; i++) {
+                    if ((d.variables[i].group || "") === from) {
+                        d.variables[i].group = grouped.group;
+                        moved++;
+                    }
+                }
+            });
+            return PGHost.ok({ variables: after.variables, moved: moved });
         });
     });
 
@@ -147,31 +235,39 @@
     /* Reorder only: the names and types must match what is already stored,
        so a stale panel cannot rename or retype anything by sending a list. */
     PGHost.register("reorderVariables", function (args) {
-        var order = (args && args.order) ? args.order : [];
         var data = PGStore.read();
+        var sorted = inThisOrder(data.variables, (args && args.order) ? args.order : []);
+        if (!sorted.ok) {
+            return PGHost.fail(sorted.error);
+        }
+
+        return PGHost.undoGroup("Polyglot: reorder the variables", function () {
+            var after = PGStore.update(function (d) {
+                d.variables = sorted.list;
+            });
+            return PGHost.ok({ variables: after.variables });
+        });
+    });
+
+    /* The same variables in the order these names give, or why not. */
+    function inThisOrder(variables, order) {
         var reordered = [];
         var seen = {};
         var i, at;
 
         for (i = 0; i < order.length; i++) {
-            at = indexOfName(data.variables, String(order[i]));
+            at = indexOfName(variables, String(order[i]));
             if (at === -1 || PGHas(seen, order[i])) {
-                return PGHost.fail("Polyglot could not reorder the variables: the list it was given does not match the project.");
+                return { ok: false, error: "Polyglot could not reorder the variables: the list it was given does not match the project." };
             }
             seen[order[i]] = true;
-            reordered.push(data.variables[at]);
+            reordered.push(variables[at]);
         }
-        if (reordered.length !== data.variables.length) {
-            return PGHost.fail("Polyglot could not reorder the variables: the list it was given is missing some.");
+        if (reordered.length !== variables.length) {
+            return { ok: false, error: "Polyglot could not reorder the variables: the list it was given is missing some." };
         }
-
-        return PGHost.undoGroup("Polyglot: reorder the variables", function () {
-            var after = PGStore.update(function (d) {
-                d.variables = reordered;
-            });
-            return PGHost.ok({ variables: after.variables });
-        });
-    });
+        return { ok: true, list: reordered };
+    }
 
     function indexOfName(list, name) {
         var i;

@@ -28,6 +28,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `host/marks.jsx` | the `◆ name` a layer carries, as Spike 9 settled it |
 | `host/naming.jsx` | what a localised comp is called. Pure, and tested |
 | `js/markets.js` | the markets, config file and the project's own |
+| `js/groups.js` | the variable list, gathered under headings. Tested |
 | `tools/serve.py` | static server for the browser preview, no-store |
 
 ## State
@@ -155,6 +156,34 @@ A project that has never been asked is read, not guessed: one with
 markets already localised was localised by a build that only ever wrote
 suffixes, so that is what its comps are called. The first market a new
 project localises settles the scheme and writes it down.
+
+## Groups
+
+A variable has a group, and the group is only a heading. Thirty
+variables are one long list, read down three times over - in Setup, in
+Connect, and in Content for every market - so the three screens gather
+it the same way, from `js/groups.js`, and show the same sections in the
+same order. Past eight variables Setup also offers a search, which
+looks at the group as well as the name: typing "legal" finds everything
+filed under Legal even when no name says so.
+
+The group is deliberately not part of the name. The name is what the
+mark on a layer says, so renaming a group would otherwise rewrite every
+mark on every layer in every localised comp - for a change of heading.
+Instead it is a field of its own, renamed in one store write, and names
+stay unique across the whole project.
+
+Typing "Headline / Awareness" into the name field is how a group is
+usually made: it reads as a path, it saves a second field, and the line
+underneath says what it did while it is being typed. What is stored is
+still a group and a name, separately. Dragging a row onto a row of
+another group moves it there, in one undo step, because that is one
+gesture.
+
+Type - Text, Footage, Logo - is not a category. It says how a thing is
+written into After Effects, not what it is for, which is why three of
+them cannot organise a list that people think about as headlines, legal
+lines and product shots.
 
 ## Content
 
@@ -384,6 +413,7 @@ node tools/check-es3.mjs    # the ExtendScript rules in CLAUDE.md
 node tools/check-js.mjs     # the panel's own JavaScript
 node tools/test-fit.mjs     # the fitting maths
 node tools/test-naming.mjs  # what a localised comp is called
+node tools/test-groups.mjs  # how the variable list is gathered
 node tools/test-json.mjs    # the bundled JSON
 node tools/test-wrap.mjs    # the computed fit
 ```

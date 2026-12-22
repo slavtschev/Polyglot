@@ -516,6 +516,7 @@
             master.cells.push({
                 variable: v.name,
                 type: v.type,
+                group: v.group || "",
                 text: v.type === "Text" ? masterValue(v.name) : "",
                 from: null,
                 set: true
@@ -544,6 +545,7 @@
                 cells.push({
                     variable: v.name,
                     type: v.type,
+                    group: v.group || "",
                     text: resolved.text,
                     from: resolved.from,
                     loop: !!resolved.loop,
