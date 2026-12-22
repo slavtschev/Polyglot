@@ -471,6 +471,31 @@ const Sample = (() => {
       answers.getVariables.variables = next;
       return { ok: true, data: { variables: next } };
     }
+    if (name === "storedData") {
+      const markets = Object.keys(answers.content || {});
+      let entries = 0, files = 0;
+      for (const m of markets) {
+        for (const k of Object.keys(answers.content[m])) {
+          entries++;
+          if (answers.content[m][k].file) files++;
+        }
+      }
+      return { ok: true, data: {
+        project: "BlackFriday.aep",
+        variables: answers.getVariables.variables.length,
+        outputs: OUTPUTS.length,
+        markets: markets.sort(),
+        entries, files,
+        options: Object.keys(OPTIONS).reduce((n, k) => n + OPTIONS[k].length, 0),
+        live: [...answers.localised.markets]
+      } };
+    }
+    if (name === "forgetEverything") {
+      answers.content = {};
+      answers.accepted = {};
+      for (const k of Object.keys(OPTIONS)) delete OPTIONS[k];
+      return { ok: true, data: { forgotten: true } };
+    }
     if (name === "projectFootage") {
       /* the kind of thing a real project has: the master's own footage,
          in the folders somebody made for it */
@@ -840,10 +865,14 @@ const Sample = (() => {
       return { ok: true, data: { accepted: answers.accepted } };
     }
     if (name === "openComp") {
-      /* as the host: the layers at this level, which for the sample's
-         one point-text format is none */
-      const inside = args.variable === "title" && /4x5$/.test(String(args.comp));
-      return { ok: true, data: { comp: args.comp, selected: inside ? 0 : 1 } };
+      /* as the host: a variable that lives in a precomp opens the
+         precomp, with the output comp behind it */
+      const deep = args.variable === "logo";
+      return { ok: true, data: {
+        comp: deep ? "Logo_lockup" : args.comp,
+        inside: deep ? args.comp : null,
+        selected: 1
+      } };
     }
     if (name === "localisedState") {
       return { ok: true, data: recount() };

@@ -225,6 +225,36 @@
         }
     }
 
+    /* The comp that holds the marked layer itself, which may be a
+       precomp some way down. The shallowest one wins, so a layer used
+       at the top level is not chased into a precomp that also has
+       one. */
+    function compWithLayer(comp, name) {
+        var queue = [comp];
+        var seen = {};
+        var at = 0;
+        var c, i, layer;
+
+        while (at < queue.length) {
+            c = queue[at];
+            at++;
+            for (i = 1; i <= c.numLayers; i++) {
+                layer = c.layer(i);
+                if (PGMarks.parse(layer.comment) === name) {
+                    return { comp: c, layer: layer };
+                }
+            }
+            for (i = 1; i <= c.numLayers; i++) {
+                layer = c.layer(i);
+                if (layer.source && layer.source instanceof CompItem && !seen[layer.source.id]) {
+                    seen[layer.source.id] = true;
+                    queue.push(layer.source);
+                }
+            }
+        }
+        return null;
+    }
+
     function compNamed(name) {
         var proj = app.project;
         var i;
@@ -404,7 +434,8 @@
         var variable = (args && args.variable) ? String(args.variable) : null;
         var comp = compNamed(name);
         var picked = 0;
-        var layers, i;
+        var inside = null;
+        var holder, layers, i;
 
         if (!comp) {
             return PGHost.fail("Polyglot could not find the comp '" + name + "'.");
@@ -412,12 +443,19 @@
 
         comp.openInViewer();
 
-        /* Select the layers the item is about, so the comp opens on the
-           thing itself rather than on a comp and a hunt. Only the ones
-           at this level: a layer inside a precomp cannot be selected
-           without opening the precomp, which is not what was asked
-           for. */
+        /* The comp a person means is the one the layer is actually in.
+           When the marked layer sits inside a precomp, the output comp
+           opens first - for context, behind - and the precomp opens in
+           front of it, where the layer can be selected. Opening the
+           output comp alone left them looking for a layer that is not
+           in it. */
         if (variable) {
+            holder = compWithLayer(comp, variable);
+            if (holder && holder.comp !== comp) {
+                inside = comp.name;
+                comp = holder.comp;
+                comp.openInViewer();
+            }
             for (i = 1; i <= comp.numLayers; i++) {
                 comp.layer(i).selected = false;
             }
@@ -430,6 +468,6 @@
             }
         }
 
-        return PGHost.ok({ comp: name, selected: picked });
+        return PGHost.ok({ comp: comp.name, inside: inside, selected: picked });
     });
 }());

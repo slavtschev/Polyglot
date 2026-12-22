@@ -22,6 +22,7 @@ const Check = (() => {
     data: null,
     error: null,
     item: null,      /* the key of the item being reviewed */
+    explaining: false,/* the what-is-checked box is open */
     group: "issue",  /* issue | market */
     busy: false,
     opened: null     /* the comp just opened in After Effects */
@@ -74,6 +75,12 @@ const Check = (() => {
           : "Every market is filled in and nothing was scaled too far."),
       gap(2),
 
+      /* What this tab is. It reads as a list of complaints with no
+         statement of what it checked or what to do about it, and the
+         answer to "how is this meant to work" should be on the screen
+         rather than in a handover document. */
+      explain(),
+
       /* a failed quiet check is lifted above the list */
       ...failed.map((p) => el("div", { class: "msg bad", style: "margin-bottom:10px" }, [
         el("b", { text: `${p.name}: ` }), p.says
@@ -100,6 +107,29 @@ const Check = (() => {
         el("span", { class: "label", text: p.name }),
         el("span", { class: `m${p.passed ? "" : " c"}`, text: p.says })
       ]))
+    ]);
+  }
+
+  function explain() {
+    if (!state.explaining) {
+      return el("div", { style: "margin-bottom:12px" }, [
+        el("button", {
+          class: "m k", type: "button", text: "What is checked?",
+          style: "text-decoration:underline;text-underline-offset:3px;border:0;background:transparent;padding:0",
+          onclick: () => { state.explaining = true; App.repaint(); }
+        })
+      ]);
+    }
+    return el("div", { class: "bx", style: "padding:12px 14px;margin-bottom:12px" }, [
+      note("Polyglot goes through every localised comp after the content is written and lists only what a person has to decide. Nothing here is a failure of the panel: these are the places where a market's own words or files did not fit what the master was designed for."),
+      gap(),
+      note("Missing content — a market with no text or no file of its own, which renders with the master's. Scaled text — words that had to shrink below 70% of the designed size to fit their box. Footage enlarged — a file blown up past 120%, where it starts to soften."),
+      gap(),
+      note("Opening an item shows every format it appears in and what it came out at in each. Accept keeps what is there and hides the item until the content changes; the other actions take you to where it is fixed. The quiet checks underneath — fonts, files, comp names — are about the project rather than one market, and are lifted above the list when one fails."),
+      gap(2),
+      el("div", { class: "chips" }, [
+        button("Close", { small: true, onclick: () => { state.explaining = false; App.repaint(); } })
+      ])
     ]);
   }
 
@@ -147,8 +177,8 @@ const Check = (() => {
         ? el("div", { class: "msg ok", style: "margin-bottom:10px" }, [
             el("b", { text: `${state.opened.comp} ` }),
             state.opened.selected
-              ? `is open, with ${state.opened.selected === 1 ? "the layer" : `${state.opened.selected} layers`} selected.`
-              : "is open in After Effects. The layer is inside a precomp."
+              ? `is open, with ${state.opened.selected === 1 ? "the layer" : `${state.opened.selected} layers`} selected${state.opened.inside ? ` — it is a precomp inside ${state.opened.inside}, which is open behind it` : ""}.`
+              : "is open in After Effects, but the layer was not found in it."
           ])
         : null,
       label(`${item.market} · ${item.variable}`),
@@ -265,7 +295,7 @@ const Check = (() => {
 
     if (item.issue === "missing-file") {
       return [
-        button("Add file", { kind: "pri", disabled: true }),
+        button("Add file", { kind: "pri", onclick: () => goEdit(item) }),
         accept,
         openComp
       ];
@@ -287,7 +317,7 @@ const Check = (() => {
 
   function footnoteFor(item) {
     if (item.issue === "missing-file") {
-      return `Accept keeps the master file for ${item.market}. It comes back if the content changes. Choosing files is not built yet.`;
+      return `Add file opens ${item.market} in Content, where a file comes from the project, from disk or from a link. Accept keeps the master file instead, and the item comes back if the content changes.`;
     }
     if (item.issue === "scaled") {
       return "Accept hides the item until the text changes. Edit text opens the cell in Content. Change settings opens this variable in Connect. The percentage is worked out, not measured — see Spike 4a.";
@@ -317,13 +347,18 @@ const Check = (() => {
        may be behind it, so the only trace left is here. */
     state.error = answer.ok ? null : answer.error;
     state.opened = answer.ok
-      ? { comp, selected: answer.data.selected }
+      ? { comp: answer.data.comp, inside: answer.data.inside, selected: answer.data.selected }
       : null;
     App.repaint();
   }
 
+  /* Content, opened at the market and field the item is about. It
+     used to land on the list of markets, which leaves a person to
+     find their way back to the thing they just pressed a button
+     about. */
   function goEdit(item) {
     state.item = null;
+    Content.openAt(item.market, item.variable);
     App.goToTab("content");
   }
 

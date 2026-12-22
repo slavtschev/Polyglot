@@ -35,6 +35,9 @@ const Content = (() => {
     options: null,     /* {variable, market} while its versions are open */
     inProject: null,   /* {variable, footage, search} while picking from the project */
     renameOption: null,/* {path, to} while one is being renamed */
+    clearing: null,    /* the variable whose file is being cleared */
+    highlight: null,   /* the variable another tab sent us to */
+    sharing: null,     /* the market whose word-sharing list is open */
     menu: null         /* an open version menu */
   };
 
@@ -65,14 +68,29 @@ const Content = (() => {
   }
 
   function onEnter() {
-    state.market = null;
+    /* Unless somebody sent us to a particular market - Check's Add
+       file and Edit text do - the tab opens on the list. */
+    if (!wanted) state.market = null;
     shut();
+    if (wanted) {
+      state.market = wanted.market;
+      state.highlight = wanted.variable;
+      wanted = null;
+    }
+  }
+
+  /* Where to open, set by another tab before it sends a person here. */
+  let wanted = null;
+
+  function openAt(market, variable) {
+    wanted = { market, variable };
   }
 
   /* Everything that is open about one field, shut: leaving a market and
      coming back should not find a half-open form belonging to the
      market before it. */
   function shut() {
+    state.sharing = null;
     state.link = null;
     state.options = null;
     state.renameOption = null;
@@ -202,27 +220,56 @@ const Content = (() => {
       state.message ? gap(2) : null,
       state.message ? el("div", { class: `msg ${state.good ? "ok" : "bad"}` }, [state.message]) : null,
 
-      /* Text can come from another market. Footage and logo stay its own. */
+      /* Text can come from another market. Footage and logo stay its
+         own. This was a segmented control of the first two other
+         markets, which is no help when the one you want is the third,
+         and it never said what it meant. */
       others.length ? gap(3) : null,
-      others.length
-        ? el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:12px" }, [
-            label("Text"),
-            el("div", { class: "sg" }, [
-              el("button", { class: inheritFrom ? "" : "on", type: "button", text: "Own",
-                onclick: () => setOwn(row) }),
-              ...others.slice(0, 2).map((m) =>
-                el("button", {
-                  class: inheritFrom && inheritFrom.from === m ? "on" : "",
-                  type: "button", text: `Same as ${m}`,
-                  onclick: () => setInherit(row, m)
-                }))
-            ])
-          ])
-        : null,
+      others.length ? sharedWords(row, others, inheritFrom) : null,
 
       ...fields(row),
       gap(3),
       note("Nothing is written into the comps until you press Apply. Enter applies the field you are in; Shift+Enter adds a line break.")
+    ]);
+  }
+
+  /* Whose words this market uses. Austria writes nothing and reads
+     Germany's; Mexico and Spain are two markets with one language and
+     two sets of words. The footage and the logo stay the market's own
+     either way, which is the part worth saying out loud. */
+  function sharedWords(row, others, inheritFrom) {
+    const from = inheritFrom ? inheritFrom.from : null;
+    const choosing = state.sharing === row.market;
+
+    return el("div", {}, [
+      el("div", { class: "r", style: "padding-top:0" }, [
+        el("span", { class: "label", text: "Words" }),
+        el("span", { class: "m", text: from ? `the same as ${from}` : "its own" }),
+        button(choosing ? "Close" : "Change", { small: true,
+          onclick: () => { state.sharing = choosing ? null : row.market; App.repaint(); } })
+      ]),
+      choosing
+        ? el("div", { class: "versions" }, [
+            note("A market can read another's words instead of having its own — Austria reads Germany's German — and still keeps its own footage and logo. Change the other market's text and this one changes with it."),
+            gap(2),
+            el("button", {
+              class: `r vr${from ? "" : " on"}`, type: "button",
+              onclick: () => { state.sharing = null; setOwn(row); }
+            }, [
+              UI.sq(from ? "todo" : "ok"),
+              el("span", { class: "label", text: "Its own words" }),
+              el("span", { class: "m", text: "typed here" })
+            ]),
+            ...others.map((m) => el("button", {
+              class: `r vr${from === m ? " on" : ""}`, type: "button",
+              onclick: () => { state.sharing = null; setInherit(row, m); }
+            }, [
+              UI.sq(from === m ? "ok" : "todo"),
+              el("span", { class: "label", text: `The same as ${m}` }),
+              el("span", { class: "m", text: marketName(m) })
+            ]))
+          ])
+        : null
     ]);
   }
 
@@ -392,7 +439,7 @@ const Content = (() => {
     const picking = state.options && state.options.variable === cell.variable;
     const inProject = state.inProject && state.inProject.variable === cell.variable;
 
-    return el("div", {}, [
+    return el("div", { class: state.highlight === cell.variable ? "sent-to" : "" }, [
       el("div", { class: "file-row" }, [
         el("div", { class: `th${has ? "" : " no"}` }),
         el("div", { class: "what" }, [
@@ -410,49 +457,74 @@ const Content = (() => {
           el("span", { class: "mn", text: has ? baseName(cell.file) : "No file yet" })
         ]),
       ]),
-      /* Three ways to a file, on their own row: at 460px they do not
-         fit beside the name, and the one people reach for most - what
-         is already in the project - comes first. */
-      el("div", { class: "chips asset-ways" }, [
-        button("Swap from project", {
-          small: true,
-          kind: inProject ? "" : "gh",
-          onclick: () => openFromProject(row, cell)
-        }),
-        button("Upload asset", {
-          small: true,
-          kind: "gh",
-          onclick: () => pickFile(row, cell)
-        }),
+      /* Where a file comes from, as a segmented control: three ways
+         to do one thing, one of which is open at a time. They were
+         three borderless buttons and read as a line of prose. */
+      el("div", { class: "ways" }, [
+        wayButton("Swap from project", inProject, () => openFromProject(row, cell)),
+        wayButton("Upload asset", false, () => pickFile(row, cell)),
         /* Assets arrive as links as often as they arrive as files, and
            saving one to the desktop first was a step nobody needed. */
         Bridge.canFetchLinks()
-          ? button("Download asset", {
-              small: true,
-              kind: "gh",
-              onclick: () => {
-                state.link = linking ? null : { variable: cell.variable, url: "", error: null };
-                App.repaint();
-              }
-            })
-          : null,
-        /* Once there is a list to pick from, the way to open it. */
-        options.length
-          ? button(`Versions ${options.length}`, {
-              small: true,
-              kind: "gh",
-              onclick: () => {
-                state.options = picking ? null : { variable: cell.variable, market: row.market };
-                App.repaint();
-              }
+          ? wayButton("Download asset", linking, () => {
+              state.link = linking ? null : { variable: cell.variable, url: "", error: null };
+              App.repaint();
             })
           : null
       ]),
+      /* The versions already given to this variable, and the way back
+         to none. Not part of the three: these are about the file that
+         is here, not about where the next one comes from. */
+      options.length || has
+        ? el("div", { class: "chips asset-more" }, [
+            options.length
+              ? button(`Versions ${options.length}`, {
+                  small: true,
+                  onclick: () => {
+                    state.options = picking ? null : { variable: cell.variable, market: row.market };
+                    App.repaint();
+                  }
+                })
+              : null,
+            has
+              ? button(state.clearing === cell.variable ? "Clearing…" : "Clear", {
+                  small: true,
+                  disabled: state.clearing === cell.variable,
+                  onclick: () => clearFile(row, cell)
+                })
+              : null
+          ])
+        : null,
       linking ? linkForm(row, cell) : null,
       inProject ? projectList(row, cell) : null,
       /* The versions themselves, under the file they replace. */
       picking ? versions(row, cell, options) : (options.length ? inUse(cell, options) : null)
     ]);
+  }
+
+  /* One of three, and the open one is filled in. */
+  function wayButton(text, on, onclick) {
+    return el("button", {
+      class: `way${on ? " on" : ""}`,
+      type: "button",
+      "aria-pressed": on ? "true" : "false",
+      onclick
+    }, [text]);
+  }
+
+  /* Back to the file the master uses. Nothing in Content could undo a
+     file before: the only way back was to set another one. */
+  async function clearFile(row, cell) {
+    state.clearing = cell.variable;
+    shut();
+    App.repaint();
+
+    const answer = await Bridge.call("setFile", { market: row.market, variable: cell.variable });
+    state.clearing = null;
+    if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
+    state.message = `${cell.variable} is back to the master's file in ${row.market}.`;
+    state.good = true;
+    await reload();
   }
 
   /* ---------- footage already in the project ---------- */
@@ -463,7 +535,7 @@ const Content = (() => {
       App.repaint();
       return;
     }
-    state.inProject = { variable: cell.variable, footage: null, search: "", at: "" };
+    state.inProject = { variable: cell.variable, footage: null, search: "", open: {} };
     App.repaint();
 
     const answer = await Bridge.call("projectFootage");
@@ -472,11 +544,13 @@ const Content = (() => {
     App.repaint();
   }
 
-  /* The project's own folders, walked the way they are walked in After
-     Effects. A flat list of everything was unusable in a project with
-     any history in it: people know where their footage is, and the
-     fastest way to a file is the path they filed it under. Searching
-     flattens it, because then the path is the thing not known. */
+  /* The project's own folders, as a tree that opens in place. It was
+     a drill-down with a crumb trail, which answers "where am I" but
+     not "what else is there": opening one folder shut the one before
+     it, and the way back up was a small line of text nobody read as a
+     control. Everything is one list now, with a triangle per folder.
+     Searching flattens it, because then the path is the thing not
+     known. */
   function projectList(row, cell) {
     const p = state.inProject;
     if (!p.footage) return el("div", { class: "versions" }, [note("Reading the project…")]);
@@ -484,8 +558,6 @@ const Content = (() => {
     const q = p.search.trim().toLowerCase();
     const searching = !!q;
     const found = p.footage.filter((f) => `${f.name} ${f.folder}`.toLowerCase().includes(q));
-    const here = searching ? found : p.footage.filter((f) => f.folder === p.at);
-    const folders = searching ? [] : foldersUnder(p.footage, p.at);
 
     return el("div", { class: "versions" }, [
       el("div", { class: "field-head", style: "margin:0 0 10px" }, [
@@ -501,47 +573,66 @@ const Content = (() => {
           })
         : null,
       p.footage.length > 8 ? gap() : null,
-      searching ? null : crumbs(p),
       !p.footage.length
         ? note("No footage in this project yet. Upload one or paste a link instead.")
         : null,
-      p.footage.length && searching && !found.length
+      searching && !found.length
         ? note(`Nothing matches “${p.search.trim()}”.`)
         : null,
-      /* folders first, as a project panel has them */
-      el("div", {}, folders.map((f) =>
-        el("button", {
-          class: "r vr", type: "button",
-          onclick: () => { p.at = p.at ? `${p.at}/${f.name}` : f.name; App.repaint(); }
-        }, [
-          folderIcon(),
-          el("span", { class: "label", text: f.name }),
-          el("span", { class: "m", text: `${f.count}` })
-        ]))),
-      el("div", {}, here.slice(0, 60).map((f) => {
-        const mine = f.path === cell.file;
-        return el("button", {
-          class: `r vr${mine ? " on" : ""}`,
-          type: "button",
-          disabled: f.missing,
-          onclick: () => takeFromProject(row, cell, f)
-        }, [
-          UI.sq(f.missing ? "warn" : (mine ? "ok" : "todo")),
-          el("span", { class: "label", text: f.name }),
-          el("span", { class: "m", text: f.missing ? "file missing" : (searching ? f.folder : "") })
-        ]);
-      })),
-      here.length > 60 ? note(`${here.length - 60} more. Search to narrow it down.`) : null,
-      !searching && !folders.length && !here.length
-        ? note("Nothing in this folder.")
+      searching
+        ? el("div", {}, found.slice(0, 60).map((f) => itemRow(row, cell, f, 0, true)))
+        : el("div", {}, branch(row, cell, p, "", 0)),
+      searching && found.length > 60
+        ? note(`${found.length - 60} more. Narrow the search down.`)
         : null,
       gap(2),
       el("div", { class: "chips" }, [
-        button("Done", { small: true, kind: "gh",
+        button("Done", { small: true,
           onclick: () => { state.inProject = null; App.repaint(); } })
       ]),
       gap(2),
       note("Used where it stands, not imported again: it is already in this project.")
+    ]);
+  }
+
+  /* One folder's rows: the folders inside it, each able to open, then
+     the footage that sits in it. */
+  function branch(row, cell, p, at, depth) {
+    const out = [];
+    for (const f of foldersUnder(p.footage, at)) {
+      const path = at ? `${at}/${f.name}` : f.name;
+      const open = !!p.open[path];
+      out.push(el("button", {
+        class: "r vr folder", type: "button",
+        "aria-expanded": open ? "true" : "false",
+        onclick: () => { p.open[path] = !open; App.repaint(); }
+      }, [
+        el("span", { class: `fold${open ? " open" : ""}`, style: `margin-left:${depth * 14}px` }, [chevron()]),
+        folderIcon(),
+        el("span", { class: "label", text: f.name }),
+        el("span", { class: "m", text: `${f.count}` })
+      ]));
+      if (open) out.push(...branch(row, cell, p, path, depth + 1));
+    }
+    for (const f of p.footage.filter((x) => x.folder === at)) {
+      out.push(itemRow(row, cell, f, depth, false));
+    }
+    return out;
+  }
+
+  function itemRow(row, cell, f, depth, searching) {
+    const mine = f.path === cell.file;
+    return el("button", {
+      class: `r vr${mine ? " on" : ""}`,
+      type: "button",
+      disabled: f.missing,
+      onclick: () => takeFromProject(row, cell, f)
+    }, [
+      el("span", { style: `margin-left:${depth * 14 + (searching ? 0 : 14)}px` }, [
+        UI.sq(f.missing ? "warn" : (mine ? "ok" : "todo"))
+      ]),
+      el("span", { class: "label", text: f.name }),
+      el("span", { class: "m", text: f.missing ? "file missing" : (searching ? f.folder : "") })
     ]);
   }
 
@@ -552,14 +643,8 @@ const Content = (() => {
     const prefix = at ? `${at}/` : "";
     const count = {};
     for (const f of footage) {
-      if (at ? !f.folder.startsWith(prefix) : !f.folder) {
-        if (!at && f.folder) {
-          const head = f.folder.split("/")[0];
-          count[head] = (count[head] || 0) + 1;
-        }
-        continue;
-      }
-      const rest = f.folder.slice(prefix.length);
+      if (!f.folder || (at && !f.folder.startsWith(prefix))) continue;
+      const rest = at ? f.folder.slice(prefix.length) : f.folder;
       if (!rest) continue;
       const head = rest.split("/")[0];
       count[head] = (count[head] || 0) + 1;
@@ -568,22 +653,8 @@ const Content = (() => {
       .map((name) => ({ name, count: count[name] }));
   }
 
-  /* Where you are, and the way back up. */
-  function crumbs(p) {
-    const parts = p.at ? p.at.split("/") : [];
-    return el("div", { class: "crumbs" }, [
-      el("button", {
-        class: "crumb", type: "button", text: "Project",
-        onclick: () => { p.at = ""; App.repaint(); }
-      }),
-      ...parts.map((name, i) => el("span", { class: "crumb-wrap" }, [
-        el("span", { class: "sep", text: "/" }),
-        el("button", {
-          class: "crumb", type: "button", text: name,
-          onclick: () => { p.at = parts.slice(0, i + 1).join("/"); App.repaint(); }
-        })
-      ]))
-    ]);
+  function chevron() {
+    return UI.svg(9, 9, '<path d="M2 1.5 L6.5 4.5 L2 7.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>');
   }
 
   function folderIcon() {
@@ -1025,5 +1096,5 @@ const Content = (() => {
     };
   }
 
-  return { load, render, footer, onEnter, title: "Content" };
+  return { load, render, footer, onEnter, openAt, title: "Content" };
 })();

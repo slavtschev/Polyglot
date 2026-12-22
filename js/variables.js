@@ -113,12 +113,12 @@ const Variables = (() => {
     if (n < 2) return null;
     return el("div", { class: "picked-bar" }, [
       el("span", { class: "nm", text: `${n} chosen` }),
-      button("Group…", { small: true,
+      button("Group…", { small: true, kind: "pri",
         onclick: () => {
           state.grouping = { names: [...state.picked], group: "", error: null };
           App.repaint();
         } }),
-      button("Clear", { small: true, kind: "gh",
+      button("Clear", { small: true,
         onclick: () => { state.picked.clear(); App.repaint(); } })
     ]);
   }
@@ -126,21 +126,33 @@ const Variables = (() => {
   /* Everything the three dots held, where the eye already is. */
   function rowActions(v) {
     return el("div", { class: "row-acts" }, [
-      button("Duplicate…", { small: true,
+      button("Duplicate…", { small: true, kind: "pri",
         onclick: () => {
           state.duplicating = { from: v.name, to: `${v.name} 2`, error: null };
           App.repaint();
         } }),
-      button("Rename…", { small: true, kind: "gh",
+      button("Rename…", { small: true,
         onclick: () => { state.renaming = { from: v.name, to: v.name, error: null }; App.repaint(); } }),
-      button(v.group ? "Group…" : "Put in a group…", { small: true, kind: "gh",
+      button(v.group ? "Group…" : "Put in a group…", { small: true,
         onclick: () => {
           state.grouping = { name: v.name, group: v.group || "", error: null };
           App.repaint();
         } }),
-      button("Delete…", { small: true, kind: "gh",
+      button("Delete…", { small: true,
         onclick: () => { state.confirmDelete = { name: v.name, marks: v.marks }; App.repaint(); } })
     ]);
+  }
+
+  /* Clicking a row picks that one and nothing else, the way a list
+     behaves everywhere: clicking the second row used to add it to the
+     first, so two were picked, the row's own actions went away, and
+     Duplicate was nowhere to be found. Adding to a selection is the
+     square's job. */
+  function pickOnly(name) {
+    const alone = state.picked.size === 1 && state.picked.has(name);
+    state.picked.clear();
+    if (!alone) state.picked.add(name);
+    App.repaint();
   }
 
   function togglePick(name) {
@@ -199,9 +211,9 @@ const Variables = (() => {
       role: "button",
       tabindex: "0",
       "aria-pressed": picked ? "true" : "false",
-      onclick: () => togglePick(v.name),
+      onclick: () => pickOnly(v.name),
       onkeydown: (e) => {
-        if (e.key === " " || e.key === "Enter") { e.preventDefault(); togglePick(v.name); }
+        if (e.key === " " || e.key === "Enter") { e.preventDefault(); pickOnly(v.name); }
       },
       draggable: searching ? "false" : "true",
       ondragstart: (e) => onDragStart(e, i),
@@ -216,7 +228,15 @@ const Variables = (() => {
       /* Ticking several and filing them in one go: twenty variables
          through the same menu one at a time is the thing this is
          here to stop. */
-      el("span", { class: "tick-box" }, [UI.sq(picked ? "ok" : "todo")]),
+      /* The square adds to the selection; the row replaces it. */
+      el("button", {
+        class: "tick-box",
+        type: "button",
+        role: "checkbox",
+        "aria-checked": picked ? "true" : "false",
+        "aria-label": `Add ${v.name} to the selection`,
+        onclick: (e) => { e.stopPropagation(); togglePick(v.name); }
+      }, [UI.sq(picked ? "ok" : "todo")]),
       el("span", { class: "label", style: "font-weight:600" }, [
         v.name,
         /* The group is shown on the row only while searching, where

@@ -194,8 +194,12 @@ still a group and a name, separately. Dragging a row onto a row of
 another group moves it there, in one undo step, because that is one
 gesture.
 
-The row is the selector: clicking a variable picks it, and its actions
-— duplicate, rename, group, delete — appear directly underneath it.
+The row is the selector: clicking a variable picks that one and
+nothing else, and its actions — duplicate, rename, group, delete —
+appear directly underneath it. Clicking a row used to *add* it to what
+was picked, so a second click left two picked, the row's own actions
+went away, and Duplicate was nowhere to be found. Adding to a
+selection is the square's job; the row replaces it.
 They were behind a three-dot menu, which is two clicks and a read of a
 menu before anything happens, and the menu is gone now that the row
 carries them. Underneath rather than in a bar at the top, because on a
@@ -228,8 +232,14 @@ the markets.
 
 A file can come from three places — swap from project, upload asset,
 download asset, in that order, which is the order they are reached
-for. The three sit on a row of their own under the name: at 460px they
-do not fit beside it.
+for. They are a segmented control: three ways to do one thing, one of
+which is open at a time. As three borderless buttons they read as a
+line of prose and nobody pressed them.
+
+Beside them, once there is something to act on, are the versions this
+variable has and a Clear. Clearing puts the market's layers back to
+the master's own footage — there was no way back from a file before,
+short of setting another one.
 
 The project is the first of them: chosen on disk, pasted as a link, or
 picked from the footage already in the project. The third is used where
@@ -247,6 +257,12 @@ under. Searching flattens it again, because then the path is the thing
 not known. Folders carry what is deeper inside them in their count — a
 folder that said 0 would be a folder nobody opens.
 
+The folders open in place, one triangle each, and several can be open
+at once. It was a drill-down with a crumb trail first, which answers
+"where am I" but not "what else is there": opening one folder shut the
+one before it, and the way back up was a line of small text that
+nobody read as a control.
+
 What is stored is the path, not an imported item. A market that imports
 does so into its own Assets folder, because removing a market takes
 that folder with it, so an option is a choice rather than a thing in
@@ -261,6 +277,15 @@ half - a second axis, Awareness and Consideration across every market,
 which multiplies the comps - is a product decision and is not built.
 
 ## Content
+
+A market can read another market's words instead of having its own —
+Austria reads Germany's German, and Mexico and Spain are two markets
+with one language and two sets of words — while keeping its own
+footage and logo either way. That was a segmented control offering the
+first two other markets, which is no help when the one you want is the
+third, and it never said what it meant; it is a line that reads "Words
+— its own" or "Words — the same as DK", and a list of every market
+behind Change, with the sentence above it.
 
 The All/Flagged switch is only drawn when it would divide the list.
 Early on every market is flagged — a Footage variable with no file yet
@@ -398,14 +423,27 @@ when the variable is not in it, and that is what "the wrong comp"
 turned out to mean. A layer inside a precomp counts as being in the
 comp that uses it, which is the comp a person wants to look at.
 
-Opening one selects the item's layers where they are at the top level,
-so the comp opens on the thing itself rather than on a comp and a
-hunt. After Effects comes forward when a comp opens and the panel may
-be behind it, so the panel says which one it opened and whether it
-found the layer.
+Opening one opens the comp the layer is *in*. When the marked layer
+sits inside a precomp, the output comp opens first, for context, and
+the precomp opens in front of it with the layer selected — opening the
+output comp alone left a person looking for a layer that is not in it,
+which is what "it doesn't take me to the composition I would expect"
+meant. After Effects comes forward when a comp opens and the panel may
+be behind it, so the panel says which comp it opened, and names the
+output it came out of when the two differ.
+
+Add file is wired to Content, opening it at the market and field the
+item is about, with that field marked. It was disabled from the days
+before Content could take files at all, and the footnote under it
+still said choosing files was not built.
 
 Accept is stored against the content it was accepted for, so changing
 the text brings the item back rather than leaving it hidden.
+
+What the tab checks is written on the tab, behind "What is checked?".
+It reads as a list of complaints with no statement of what was looked
+at or what to do about it, and the answer to "how is this meant to
+work" belongs on the screen rather than in a handover document.
 
 Two things it does not do yet: footage enlarged above 120% and missing
 files, which Content now knows about but Check does not yet read; and
@@ -454,6 +492,21 @@ because both of its findings fail silently:
 
 If no item reaches `QUEUED`, nothing is sent and it says so rather than
 reporting a success that did not happen.
+
+## What is stored, and forgetting it
+
+Polyglot's data lives in the project file (see **State**), which is
+what makes Save As and Collect Files carry a working panel — and what
+makes a copy of a project start with the original's markets, content
+and files. That is the right behaviour and it surprises people, so
+Organise ends with what is actually stored: the variables, the output
+comps, the markets that have content, the markets that have comps, and
+how many files are set. A panel that looks like it is remembering
+another project is answered by reading what it holds.
+
+Forget everything throws all of it away and leaves the comps, the
+folders and the files exactly where they are. It forgets; it does not
+delete.
 
 ## Looking at the panel without After Effects
 

@@ -378,4 +378,63 @@
             return PGHost.ok({ marketFonts: data.marketFonts });
         });
     });
+
+    /* What Polyglot has written into this project, counted, so a
+       person can see whether the panel is reading this project or
+       remembering another one. */
+    PGHost.register("storedData", function () {
+        var data = PGStore.read();
+        var content = data.content || {};
+        var markets = [];
+        var entries = 0;
+        var files = 0;
+        var key, inner, name;
+
+        for (key in content) {
+            if (PGHas(content, key)) {
+                markets.push(key);
+                inner = content[key];
+                for (name in inner) {
+                    if (PGHas(inner, name)) {
+                        entries++;
+                        if (inner[name].file) {
+                            files++;
+                        }
+                    }
+                }
+            }
+        }
+
+        return PGHost.ok({
+            project: app.project && app.project.file ? app.project.file.name : "an unsaved project",
+            variables: data.variables.length,
+            outputs: data.outputs.length,
+            markets: markets.sort(),
+            entries: entries,
+            files: files,
+            options: countOptions(data.options || {}),
+            live: PGLocalised.markets()
+        });
+    });
+
+    function countOptions(options) {
+        var n = 0;
+        var key;
+        for (key in options) {
+            if (PGHas(options, key)) {
+                n += options[key].length;
+            }
+        }
+        return n;
+    }
+
+    /* Everything Polyglot knows about this project, thrown away. The
+       comps and the files are left exactly where they are: this
+       forgets, it does not delete. */
+    PGHost.register("forgetEverything", function () {
+        return PGHost.undoGroup("Polyglot: forget everything stored", function () {
+            PGStore.write(PGStore.blank());
+            return PGHost.ok({ forgotten: true });
+        });
+    });
 }());

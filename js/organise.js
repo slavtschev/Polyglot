@@ -29,16 +29,21 @@ const Organise = (() => {
     error: null,
     picking: null,       /* {market} while the font chooser is open, else null */
     naming: null,        /* what the localised comps are called */
-    naming_busy: false
+    naming_busy: false,
+    stored: null,        /* what Polyglot has written into this project */
+    forgetting: false,   /* the confirm is showing */
+    forgot: false
   };
 
   async function load() {
-    const [checks, fonts, settings, naming] = await Promise.all([
+    const [checks, fonts, settings, naming, stored] = await Promise.all([
       Bridge.call("organiseChecks"),
       Bridge.call("installedFonts"),
       Bridge.call("fontSettings"),
-      Bridge.call("namingSettings")
+      Bridge.call("namingSettings"),
+      Bridge.call("storedData")
     ]);
+    state.stored = stored.ok ? stored.data : null;
 
     state.error = !checks.ok ? checks.error : null;
     state.checks = checks.ok ? checks.data : null;
@@ -83,8 +88,76 @@ const Organise = (() => {
       hr(),
       state.naming ? namingSection() : null,
       state.naming ? hr() : null,
-      fontsSection()
+      fontsSection(),
+      state.stored ? hr() : null,
+      state.stored ? storedSection() : null
     ]));
+  }
+
+  /* ---------- what is stored ---------- */
+
+  /* Polyglot's own data lives in the project file, so a project that
+     was saved from another one carries it. Shown rather than hidden:
+     a panel that looks like it remembers a project it should not is
+     answered by reading what it actually holds, and emptied here if
+     that is what is wanted. */
+  function storedSection() {
+    const d = state.stored;
+
+    if (state.forgetting) {
+      return el("div", {}, [
+        heading("Forget everything?", `Everything Polyglot has written into ${d.project}.`),
+        gap(2),
+        el("div", { class: "msg bad" }, [
+          el("b", { text: "The variables, the outputs, the fonts, the names and all the content. " }),
+          "The comps, the folders and the files stay exactly where they are — this forgets, it does not delete. Setup starts from nothing afterwards."
+        ]),
+        gap(2),
+        el("div", { class: "chips" }, [
+          button("Forget it all", { kind: "dg", onclick: forgetEverything }),
+          button("Keep it", { kind: "gh", onclick: () => { state.forgetting = false; App.repaint(); } })
+        ])
+      ]);
+    }
+
+    return el("div", {}, [
+      heading("What Polyglot has stored", `In ${d.project}, inside the project file itself.`),
+      gap(2),
+      state.forgot
+        ? el("div", { class: "msg ok" }, [el("b", { text: "Forgotten. " }), "Setup starts from nothing."])
+        : null,
+      state.forgot ? gap(2) : null,
+      el("div", { class: "bx", style: "padding:4px 14px" }, [
+        storedRow("Variables", String(d.variables)),
+        storedRow("Output comps", String(d.outputs)),
+        storedRow("Markets with content", d.markets.length ? d.markets.join(", ") : "none"),
+        storedRow("Markets with comps", d.live.length ? d.live.join(", ") : "none"),
+        storedRow("Files set", String(d.files), true)
+      ]),
+      gap(2),
+      note("Save As and Collect Files carry this with the project, which is what keeps a copy working — and what makes a copy start with the original's content."),
+      gap(2),
+      el("div", { class: "chips" }, [
+        button("Forget everything…", { small: true, kind: "gh",
+          onclick: () => { state.forgetting = true; App.repaint(); } })
+      ])
+    ]);
+  }
+
+  function storedRow(what, value, last) {
+    return el("div", { class: `r${last ? " last" : ""}` }, [
+      el("span", { class: "label", text: what }),
+      el("span", { class: "m", text: value })
+    ]);
+  }
+
+  async function forgetEverything() {
+    const answer = await Bridge.call("forgetEverything");
+    state.forgetting = false;
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    state.forgot = true;
+    await load();
+    App.refresh();
   }
 
   /* ---------- the two checks ---------- */

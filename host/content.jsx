@@ -112,6 +112,23 @@
         return "";
     }
 
+    /* The footage the master's own marked layer uses, so clearing a
+       market's file can put back what it started with rather than
+       leaving a hole where the swap was. */
+    function masterSource(name) {
+        var comps = masterComps();
+        var i, layers, j;
+        for (i = 0; i < comps.length; i++) {
+            layers = markedLayers(comps[i], name, 0, {}, []);
+            for (j = 0; j < layers.length; j++) {
+                if (!(layers[j] instanceof TextLayer) && layers[j].source) {
+                    return layers[j].source;
+                }
+            }
+        }
+        return null;
+    }
+
     /* Follow "= DE" to the text that will actually be used. */
     function resolve(content, market, name, depth) {
         if (depth > 8) {
@@ -445,7 +462,12 @@
                 return PGHost.fail("'" + market + "' has not been localised yet.");
             }
 
-            var item = already || (path ? importOnce(path, market) : null);
+            /* With no file at all this is a clear: the market's layers
+               go back to the master's own footage, so the comps are
+               left as localising made them rather than holding the
+               last thing somebody tried. */
+            var clearing = !path && !already;
+            var item = already || (path ? importOnce(path, market) : masterSource(name));
             var settings = PGGet(data.settings || {}, name) || {};
             var touched = 0;
             var scale = {};
@@ -461,6 +483,10 @@
                         continue;
                     }
                     touched++;
+                    if (clearing) {
+                        layer.replaceSource(item, false);
+                        continue;
+                    }
                     outcome = placeFile(layer, item, variable, settings, comps[i]);
                     scale[comps[i].name] = PGRound(outcome.placed.scalePercent);
                     if (outcome.animated) {
@@ -496,6 +522,7 @@
                 market: market,
                 variable: name,
                 file: path,
+                cleared: clearing,
                 layers: touched,
                 enlarged: enlarged,
                 animated: animated
