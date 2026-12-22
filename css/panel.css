@@ -819,3 +819,19 @@ textarea.in.edited { border-color: var(--coral-b); }
   border-left: 2px solid var(--lime);
   padding-left: 10px; margin-left: -12px;
 }
+
+.trace {
+  margin: 0; padding: 10px 12px;
+  background: var(--inset); border: 1px solid var(--line); border-radius: 5px;
+  color: var(--ink-3); font: 400 11px/1.5 var(--font-mono);
+  white-space: pre-wrap; word-break: break-word;
+}
+
+.p-foreign {
+  margin: 0 var(--pad) 12px;
+  padding: 12px 14px;
+  background: var(--raised);
+  border: 1px solid var(--coral); border-radius: 6px;
+  color: var(--ink-2); font: 400 var(--text-s)/1.5 var(--font-sans);
+}
+.p-foreign b { color: var(--coral); font-weight: 600; }

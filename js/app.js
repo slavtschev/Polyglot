@@ -48,6 +48,7 @@ const App = (() => {
     dom.body = document.getElementById("body");
     dom.foot = document.getElementById("foot");
     dom.said = document.getElementById("said");
+    dom.foreign = document.getElementById("foreign");
 
     dom.refresh.addEventListener("click", () => refresh(true));
     Bridge.onProjectChange(() => refresh());
@@ -69,10 +70,15 @@ const App = (() => {
 
     const before = census();
 
-    const [info, localised] = await Promise.all([
+    const [info, localised, stored] = await Promise.all([
       Bridge.call("projectInfo"),
-      Bridge.call("localisedState")
+      Bridge.call("localisedState"),
+      Bridge.call("storedData")
     ]);
+    /* Data read out of this project that names comps the project does
+       not have. It is held back rather than used, and the person
+       decides - see host/store.jsx. */
+    state.foreign = (stored.ok && stored.data.foreign) ? stored.data.foreign : null;
     state.project = info.ok ? info.data : null;
     state.projectError = info.ok ? null : info.error;
     /* Content, Check and Export unlock once there are comps to work on.
@@ -133,10 +139,42 @@ const App = (() => {
 
   function paint() {
     paintHeader();
+    paintForeign();
     paintTabs();
     paintSteps();
     paintBody();
     paintFooter();
+  }
+
+  /* A strip above everything, because the panel below it is showing a
+     project Polyglot believes is empty while the project file says
+     otherwise. It is the one thing worth interrupting for. */
+  function paintForeign() {
+    const slot = dom.foreign;
+    clear(slot);
+    const f = state.foreign;
+    slot.hidden = !f;
+    if (!f) return;
+
+    const comps = f.comps.length ? f.comps.join(", ") : "comps";
+    slot.append(el("div", { class: "p-foreign" }, [
+      el("b", { text: "Data from another project. " }),
+      el("span", { text: `This project file carries ${f.variables} variable${f.variables === 1 ? "" : "s"} and ${f.outputs} output comp${f.outputs === 1 ? "" : "s"} (${comps}), none of which are here. It is being ignored.` }),
+      el("div", { class: "chips", style: "margin-top:10px" }, [
+        UI.button("Forget it", { small: true, kind: "pri", onclick: () => forgetForeign() }),
+        UI.button("It is this project's", { small: true, onclick: () => claimForeign() })
+      ])
+    ]));
+  }
+
+  async function forgetForeign() {
+    await Bridge.call("forgetEverything");
+    await refresh();
+  }
+
+  async function claimForeign() {
+    await Bridge.call("claimStoredData");
+    await refresh();
   }
 
   function paintHeader() {
@@ -242,7 +280,7 @@ const App = (() => {
   function drawBody() {
     if (state.tab !== "setup") {
       const tab = TABS.find((t) => t.id === state.tab);
-      if (tab.view) { tab.view.render(dom.body); return; }
+      if (tab.view) { safely(tab.label, () => tab.view.render(dom.body)); return; }
       clear(dom.body).appendChild(notBuiltYet(tab.label));
       return;
     }
@@ -251,13 +289,39 @@ const App = (() => {
       clear(dom.body).appendChild(notBuiltYet(step.label));
       return;
     }
-    step.view.render(dom.body);
+    safely(step.label, () => step.view.render(dom.body));
+  }
+
+  /* A view clears the body before it paints, so anything it throws
+     halfway through leaves an empty tab and no word of why - which is
+     how a missing function went unnoticed for three rounds. The error
+     is shown instead, with the panel still working around it. */
+  function safely(label, draw) {
+    try {
+      draw();
+    } catch (e) {
+      clear(dom.body);
+      dom.body.appendChild(el("div", {}, [
+        UI.heading(label, "This screen could not be drawn."),
+        UI.gap(2),
+        UI.problem(`${e && e.message ? e.message : String(e)}`),
+        UI.gap(2),
+        UI.note("Everything else in the panel still works. Refresh, or move to another tab and back; if it keeps happening, this line is what to report."),
+        UI.gap(2),
+        el("pre", { class: "trace", text: String((e && e.stack) || "").split("\n").slice(0, 6).join("\n") })
+      ]));
+    }
   }
 
   function paintFooter() {
     clear(dom.foot);
     const owner = (state.tab === "setup") ? currentStep() : TABS.find((t) => t.id === state.tab);
-    const f = (owner && owner.view) ? owner.view.footer() : { status: null, actions: [] };
+    let f = { status: null, actions: [] };
+    try {
+      if (owner && owner.view) f = owner.view.footer();
+    } catch (e) {
+      f = { status: { state: "warn", text: "This screen could not be drawn" }, actions: [] };
+    }
 
     const left = el("span", { class: "st" });
     if (f.status) {

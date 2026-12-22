@@ -191,6 +191,19 @@ const Sample = (() => {
     return l;
   }
 
+  /* Sample only: a project file carrying another project's data, which
+     is what the strip above the tabs is for.
+       Sample.pretendForeign()  - then Refresh */
+  function pretendForeign() {
+    answers.foreign = {
+      variables: 4,
+      outputs: 3,
+      comps: ["Xmas_16x9", "Xmas_9x16", "Xmas_1x1"],
+      markets: ["FI", "NO"]
+    };
+    return true;
+  }
+
   /* Sample only, and the reason the sample exists: deleting a market's
      comps by hand in After Effects is the state this whole pass is
      about, and there is no After Effects in the browser.
@@ -482,6 +495,7 @@ const Sample = (() => {
       }
       return { ok: true, data: {
         project: "BlackFriday.aep",
+        foreign: answers.foreign || null,
         variables: answers.getVariables.variables.length,
         outputs: OUTPUTS.length,
         markets: markets.sort(),
@@ -490,7 +504,12 @@ const Sample = (() => {
         live: [...answers.localised.markets]
       } };
     }
+    if (name === "claimStoredData") {
+      answers.foreign = null;
+      return { ok: true, data: { claimed: true } };
+    }
     if (name === "forgetEverything") {
+      answers.foreign = null;
       answers.content = {};
       answers.accepted = {};
       for (const k of Object.keys(OPTIONS)) delete OPTIONS[k];
@@ -997,5 +1016,5 @@ const Sample = (() => {
     return { ok: true, data: answers[name] };
   }
 
-  return { chooseFile, chooseFiles, fetchLink, answer, pretendDeleted };
+  return { chooseFile, chooseFiles, fetchLink, answer, pretendDeleted, pretendForeign };
 })();

@@ -384,6 +384,7 @@
        remembering another one. */
     PGHost.register("storedData", function () {
         var data = PGStore.read();
+        var held = PGStore.foreign();
         var content = data.content || {};
         var markets = [];
         var entries = 0;
@@ -407,6 +408,14 @@
 
         return PGHost.ok({
             project: app.project && app.project.file ? app.project.file.name : "an unsaved project",
+            /* data that was read out of this project but names comps
+               that are not in it */
+            foreign: held ? {
+                variables: held.variables.length,
+                outputs: held.outputs.length,
+                comps: namesOf(held.outputs),
+                markets: marketsIn(held.content || {})
+            } : null,
             variables: data.variables.length,
             outputs: data.outputs.length,
             markets: markets.sort(),
@@ -416,6 +425,26 @@
             live: PGLocalised.markets()
         });
     });
+
+    function namesOf(outputs) {
+        var out = [];
+        var i;
+        for (i = 0; i < outputs.length && i < 4; i++) {
+            out.push(outputs[i].name);
+        }
+        return out;
+    }
+
+    function marketsIn(content) {
+        var out = [];
+        var key;
+        for (key in content) {
+            if (PGHas(content, key)) {
+                out.push(key);
+            }
+        }
+        return out.sort();
+    }
 
     function countOptions(options) {
         var n = 0;
@@ -431,6 +460,17 @@
     /* Everything Polyglot knows about this project, thrown away. The
        comps and the files are left exactly where they are: this
        forgets, it does not delete. */
+    /* The held-back data is this project's after all. */
+    PGHost.register("claimStoredData", function () {
+        return PGHost.undoGroup("Polyglot: keep the stored data", function () {
+            PGStore.read();
+            if (!PGStore.claim()) {
+                return PGHost.fail("There is nothing held back to keep.");
+            }
+            return PGHost.ok({ claimed: true });
+        });
+    });
+
     PGHost.register("forgetEverything", function () {
         return PGHost.undoGroup("Polyglot: forget everything stored", function () {
             PGStore.write(PGStore.blank());

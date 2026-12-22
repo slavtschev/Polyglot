@@ -88,6 +88,13 @@ const Variables = (() => {
     );
   }
 
+  /* A project with no variables yet. This was lost in the rewrite that
+     added groups, while the line that calls it stayed - so every
+     project that had not defined a variable yet opened a blank tab. */
+  function emptyList() {
+    return note("No variables yet. A variable is anything that changes per market — a headline, a product shot, a logo.");
+  }
+
   /* Past eight or so, reading down the list to find one variable costs
      more than typing three letters. Below that a search box is one more
      thing on screen for nothing. */

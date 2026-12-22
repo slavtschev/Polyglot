@@ -27,6 +27,8 @@ var PGStore = (function () {
     var VERSION = 1;
 
     var loaded = false;
+    /* a store that was read but does not describe this project */
+    var heldBack = null;
 
     function ready() {
         if (loaded) {
@@ -86,8 +88,68 @@ var PGStore = (function () {
             folderPresets: {},
             compPresets: {},
             saveTo: "",
-            matchFolders: true
+            matchFolders: true,
+            /* set when a person says a store whose comps are nowhere in
+               this project is nonetheless this project's - see
+               belongsHere */
+            claimed: false
         };
+    }
+
+    /* Does this data describe the project that is open?
+
+       Polyglot's data lives in the project's XMP, which is what makes
+       Save As and Collect Files carry a working panel. A brand-new
+       project turned up holding another one's content, so the data is
+       checked against the project rather than trusted: a store that
+       names output comps, none of which are here by id or by name, was
+       written for something else. A store with no outputs yet has
+       nothing to check and is taken as this project's.
+
+       Deleting every output comp on purpose would read the same way,
+       so nothing is thrown away - the data is held back, and the panel
+       offers to keep it or forget it. */
+    function belongsHere(data) {
+        var outputs = data.outputs || [];
+        var i, named;
+
+        if (data.claimed || outputs.length === 0 || !app.project) {
+            return true;
+        }
+        for (i = 0; i < outputs.length; i++) {
+            if (itemById(outputs[i].id) || compCalled(outputs[i].name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function itemById(id) {
+        var proj = app.project;
+        var i;
+        if (!id) {
+            return null;
+        }
+        for (i = 1; i <= proj.numItems; i++) {
+            if (proj.item(i).id === id) {
+                return proj.item(i);
+            }
+        }
+        return null;
+    }
+
+    function compCalled(name) {
+        var proj = app.project;
+        var i;
+        if (!name) {
+            return null;
+        }
+        for (i = 1; i <= proj.numItems; i++) {
+            if (proj.item(i) instanceof CompItem && proj.item(i).name === String(name)) {
+                return proj.item(i);
+            }
+        }
+        return null;
     }
 
     /* Always returns a usable object. A project Polyglot has never touched,
@@ -103,8 +165,14 @@ var PGStore = (function () {
             if (!v) {
                 return blank();
             }
-            var parsed = JSON.parse(String(v.value));
-            return merge(blank(), parsed);
+            var parsed = merge(blank(), JSON.parse(String(v.value)));
+            if (!belongsHere(parsed)) {
+                /* held back, not destroyed: the panel asks */
+                heldBack = parsed;
+                return blank();
+            }
+            heldBack = null;
+            return parsed;
         } catch (e) {
             return blank();
         }
@@ -153,11 +221,32 @@ var PGStore = (function () {
         return out;
     }
 
+    /* What was held back, if anything. read() has to have run first,
+       which every caller does. */
+    function foreign() {
+        return heldBack;
+    }
+
+    /* The person says the held-back data is this project's after all.
+       It is written back with the flag that stops the question being
+       asked again. */
+    function claim() {
+        if (!heldBack) {
+            return false;
+        }
+        heldBack.claimed = true;
+        write(heldBack);
+        heldBack = null;
+        return true;
+    }
+
     return {
         read: read,
         write: write,
         update: update,
         blank: blank,
+        foreign: foreign,
+        claim: claim,
         namespace: NS
     };
 }());

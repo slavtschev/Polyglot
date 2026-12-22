@@ -493,6 +493,23 @@ because both of its findings fail silently:
 If no item reaches `QUEUED`, nothing is sent and it says so rather than
 reporting a success that did not happen.
 
+## When a screen cannot be drawn
+
+A view clears the body and then paints into it, so anything it throws
+halfway through leaves an empty tab and no word of why. That is how a
+deleted function went unnoticed: the rewrite that added groups to
+`js/variables.js` took `emptyList()` with it and left the line that
+calls it, so every project that had not defined a variable yet opened
+a blank Variables tab. Nothing in the panel, the console or the checks
+said a word.
+
+Two things came out of it. `js/app.js` draws each view inside a try,
+and shows the error, the first lines of the stack, and a note that the
+rest of the panel still works. And `tools/check-js.mjs` fails on a
+call to a plain name the module neither declares nor imports — it
+strips comments, strings and regex literals first, because those are
+full of prose with brackets in it and `var(--lime)` is not a call.
+
 ## What is stored, and forgetting it
 
 Polyglot's data lives in the project file (see **State**), which is
@@ -507,6 +524,20 @@ another project is answered by reading what it holds.
 Forget everything throws all of it away and leaves the comps, the
 folders and the files exactly where they are. It forgets; it does not
 delete.
+
+A brand-new project turned up holding another project's content, so
+the data is now checked against the project rather than trusted. A
+store that names output comps, none of which are in the project by id
+or by name, was written for something else: it is held back, the panel
+behaves as a project Polyglot has never touched, and a strip above the
+tabs says what was found and offers to forget it or to keep it. A
+store with no outputs yet has nothing to check and is taken as this
+project's.
+
+Nothing is thrown away on a guess, because deleting every output comp
+on purpose reads exactly the same way — hence the two buttons rather
+than a silent wipe. Keeping it writes a flag that stops the question
+being asked again.
 
 ## Looking at the panel without After Effects
 
