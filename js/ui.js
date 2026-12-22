@@ -71,9 +71,22 @@ const UI = (() => {
     ]);
   }
 
-  function search(placeholder, oninput) {
-    const input = el("input", { class: "in v", type: "text", placeholder, oninput });
-    return input;
+  /* A field you type a search into, which has to survive the repaint it
+     causes. Typing changes the view's state, the view paints itself
+     again, and that replaces this very input: the browser is then left
+     with nothing focused, so the second character goes nowhere and the
+     field reads as broken. Two things fix it - the value is written back
+     onto the new input, and app.js puts the cursor back after each paint,
+     which is what the marker is for. */
+  function search(placeholder, oninput, value = "") {
+    return el("input", {
+      class: "in v",
+      type: "text",
+      placeholder,
+      value,
+      "data-keep-focus": "search",
+      oninput
+    });
   }
 
   function chevron() {

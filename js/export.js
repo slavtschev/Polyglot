@@ -402,26 +402,36 @@ const Export = (() => {
     await reload();
   }
 
-  /* ---------- sending ---------- */
+  /* ---------- sending ----------
 
-  async function send() {
+     Two ways out, and the Render Queue is the one that holds still:
+     the items land in After Effects' own queue with the templates and
+     the output files Polyglot set, and the person presses Render.
+     Media Encoder renders in the background instead, through Dynamic
+     Link, which is the part that goes wrong quietly. */
+
+  async function send(where) {
     const chosen = allComps().filter((r) => state.ticked.has(r.comp));
-    state.busy = true;
+    state.busy = where;
     App.repaint();
-    const answer = await Bridge.call("sendToMediaEncoder", { comps: chosen });
+    const answer = await Bridge.call(
+      where === "ame" ? "sendToMediaEncoder" : "addToRenderQueue", { comps: chosen });
     state.busy = false;
 
     if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
     state.error = null;
     state.sent = answer.data;
+    state.sent.where = where;
     state.screen = "sent";
     App.repaint();
   }
 
   function sent() {
     const s = state.sent;
+    const ame = s.where === "ame";
     return el("div", {}, [
-      heading("Sent", `${s.queued} comp${s.queued === 1 ? "" : "s"} added to the Media Encoder queue.`),
+      heading(ame ? "Sent" : "In the Render Queue",
+        `${s.queued} comp${s.queued === 1 ? "" : "s"} ${ame ? "added to the Media Encoder queue" : "ready to render in After Effects"}.`),
       gap(3),
       el("div", { class: "r" }, [
         el("span", { class: "sq ok" }),
@@ -445,9 +455,11 @@ const Export = (() => {
           ])
         : null,
       gap(2),
-      note("Media Encoder renders in the background. After Effects is free to use."),
+      note(ame
+        ? "Media Encoder renders in the background. After Effects is free to use."
+        : "Press Render in the Render Queue when you are ready. After Effects is busy while it renders."),
       s.existingLeftAlone
-        ? note(`${s.existingLeftAlone} item${s.existingLeftAlone === 1 ? "" : "s"} already in the Render Queue were left as they were.`)
+        ? note(`${s.existingLeftAlone} item${s.existingLeftAlone === 1 ? "" : "s"} already in the Render Queue ${ame ? "were left as they were" : "are still there, untouched"}.`)
         : null
     ]);
   }
@@ -458,10 +470,13 @@ const Export = (() => {
     if (!state.data) return { status: null, actions: [] };
 
     if (state.screen === "sent") {
+      const ame = state.sent.where === "ame";
       return {
         status: { state: "ok", text: `${state.sent.queued} comps queued` },
         actions: [
-          button("Open Media Encoder", { onclick: () => Bridge.call("openMediaEncoder") }),
+          ame
+            ? button("Open Media Encoder", { onclick: () => Bridge.call("openMediaEncoder") })
+            : button("Show the Render Queue", { onclick: () => Bridge.call("showRenderQueue") }),
           button("Export again", { kind: "pri", onclick: () => { state.screen = "choose"; App.repaint(); } })
         ]
       };
@@ -483,9 +498,14 @@ const Export = (() => {
     const ready = n > 0 && state.data.presets.length > 0 && state.data.saveTo;
     return {
       status: { state: n ? "ok" : "todo", text: n ? `${n} comp${n === 1 ? "" : "s"}` : "Nothing ticked" },
-      actions: [button(state.busy ? "Sending…" : "Send to Media Encoder", {
-        kind: "pri", disabled: !ready || state.busy, onclick: send
-      })]
+      actions: [
+        button(state.busy === "ame" ? "Sending…" : "Media Encoder", {
+          small: true, disabled: !ready || !!state.busy, onclick: () => send("ame")
+        }),
+        button(state.busy === "rq" ? "Adding…" : "Add to Render Queue", {
+          kind: "pri", disabled: !ready || !!state.busy, onclick: () => send("rq")
+        })
+      ]
     };
   }
 

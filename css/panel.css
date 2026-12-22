@@ -259,6 +259,19 @@ input.in::placeholder { color: var(--ink-3); }
 /* a font specimen is words, not a value: sans, and a little larger */
 .r .m.spec { font: 400 13px/1.2 var(--font-sans); color: var(--ink-3); }
 .r .m svg { margin-left: 8px; vertical-align: -1px; }
+/* A row that both opens something and has an action of its own: the
+   name is the way in, the button beside it is the way out. A <button>
+   cannot hold another, so the row is a div and this is the part of it
+   that behaves like a row. */
+.r .lk {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center;
+  border: 0; background: transparent; padding: 0;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.r .lk:hover { color: var(--lime); }
+.r .lk:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; border-radius: 2px; }
 .r.hd { border-top: 0; }
 .r.last { border-bottom: 1px solid var(--line); }
 .r.pick { padding: 0 12px; border-radius: 4px; }
@@ -516,6 +529,10 @@ select.in:focus { outline: 0; border-color: var(--lime); box-shadow: 0 0 0 3px v
 /* a group of markets, added in one go */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
+/* a field with one action beside it, the field taking the room */
+.pair { display: flex; gap: 8px; align-items: center; }
+.pair > .in { flex: 1 1 auto; min-width: 0; }
+
 /* ---------- content: one market as a form ---------- */
 
 /* Customer text is set in a serif, so it never reads as interface. */
@@ -525,6 +542,9 @@ textarea.in {
   line-height: 1.35; width: 100%; display: block;
 }
 textarea.in.inherited { color: var(--ink-3); }
+/* typed, and not yet written into the comps: coral, the colour for
+   something waiting on a person */
+textarea.in.edited { border-color: var(--coral-b); }
 
 .field { margin-top: 18px; }
 .field-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
@@ -615,6 +635,10 @@ textarea.in.inherited { color: var(--ink-3); }
 .msg { padding: 14px 16px; border-radius: var(--r-control); font-size: 13px; line-height: 1.45; }
 .msg.bad { border: 1px dashed var(--coral-b); color: var(--ink-2); background: var(--coral-a); }
 .msg.bad b { color: var(--coral); font-weight: 600; }
+/* something went right and is worth seeing: lime, the system's own
+   colour for work it has finished */
+.msg.ok { border: 1px solid var(--lime-a); color: var(--ink-2); background: rgba(210,242,95,.06); }
+.msg.ok b { color: var(--lime); font-weight: 600; }
 .stack { display: flex; flex-direction: column; }
 .gap { height: var(--gap); }
 .gap-2 { height: calc(var(--gap) * 2); }

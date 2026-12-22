@@ -35,6 +35,12 @@ is built, and the first two Setup steps work against a real project:
 
 - **Organise** — the two checks, the suggested structure, and the fonts,
   with the default and per-market font saved into the project's XMP.
+  A market font is added through a market step first, then the font; a
+  chooser lists the fonts the project already uses above the two
+  thousand installed, because a font one market uses is usually the
+  next answer; and both the default and any market font have a Remove
+  of their own. With no default font Polyglot writes the words and
+  leaves each layer in the face it already has.
 - **Outputs** — the project's folders and comps as a tree. Ticking a
   folder ticks everything in it, a part-ticked folder shows the part
   mark, and comps selected in After Effects' Project panel arrive ticked.
@@ -50,6 +56,10 @@ is built, and the first two Setup steps work against a real project:
   The one you pick opens underneath: its outputs, the layer selected in
   After Effects, and the two ways to connect — the selected layer, or
   every layer of a given name across all outputs, precomps included.
+  Each output names the layers that carry the variable, so "is it on the
+  layer I meant?" is answered on the screen; past four outputs the list
+  shows the ones still missing it and keeps the rest behind "show all".
+  Disconnect takes a variable off every layer it is on.
 
   Its **settings** open from a connected variable, and differ by type:
   Text gets the scale-to-fit switch and says which layers are paragraph
@@ -61,13 +71,20 @@ is built, and the first two Setup steps work against a real project:
 
 - **Localise** — choose markets by search or by group, see the total
   before anything is made, then watch the grid fill market by market.
+  What is ticked is listed as chips with an × on each, because a group
+  adds a dozen at once and finding one row again is not an answer.
   Only precomps that hold a connected layer are copied, so a market gets
   its own copies of what changes and shares the rest. Content, Check and
   Export unlock once there are comps, and lock again if they are removed.
 
-Board D-07, adding and removing one market at a time and rebuilding from
-the master, is not built; until it is, Localise offers "Remove the
-localised comps" so there is a way back out.
+  Each market gets the shape the project itself is asked for in
+  Organise: `Localised/<MARKET>/Output/…` for the comps you deliver, in
+  whatever sub-folders they had, and `Localised/<MARKET>/Precomps` for
+  the copies made to feed them. They used to sit in one heap.
+
+Board D-07, rebuilding the comps from the master, is not built. Removing
+is: a market at a time from the "Already localised" list, or all of them
+at once.
 
 ## Content
 
@@ -77,14 +94,46 @@ draws the same data in **460px**, which is what a docked panel is, so the
 form is what most people see and it is what is built. The table follows
 when the panel is wide.
 
-Text applies when you press Enter or leave the field — there is no save
-step. A market can take its text from another ("= DE"), and its footage
-and logo stay its own. Choosing files is **not built**, and the fields
-say so rather than offering a control that does nothing.
+Text is held until **Apply**. The brief asked for "Enter writes to the
+comps immediately", and that is what was built first; in use it meant
+every half-finished line was an edit to the project and an undo step of
+its own, so typing is now kept in the panel and written when you press
+Apply (Enter applies the field you are in). A field waiting to be
+written says "Not applied", and so does the market in the list, so
+nothing is lost by walking away.
+
+A market can take its text from another ("= DE"), and its footage and
+logo stay its own.
+
+Footage and logo take a file two ways: **Add file**, which opens CEP's
+own dialog, and **Link**, which fetches the file over https and saves it
+in a `Polyglot downloads` folder beside the project — never a temporary
+folder, because After Effects keeps a path, not a copy. The fetch uses
+Node, which the manifest now asks CEP for (`--enable-nodejs`): a panel is
+served from `file://`, so its own `fetch` is cross-origin to everything
+and is refused before it starts. Where Node is missing the panel's fetch
+is tried and says plainly when the server refuses it.
 
 Verified on a real project: the text and the font reach every connected
 layer in that market's comps, the master is untouched, inheritance and
 its refusals behave, and a write across five comps takes about 650ms.
+
+**A layer keeps the weight it was designed in.** A font is stored as a
+family and one PostScript name, and writing that name everywhere turned
+a Light headline into a Regular one. Each layer's designed style is
+remembered the first time Polyglot touches it, and the market's family
+is resolved in that style; where the family has no such weight, the
+market's own face is used, so the text is never left in a font the
+market cannot read.
+
+**Where a file lands.** The fit maths answers with a position measured
+from the frame's own top-left corner, and that corner is now found in
+the space the layer's Position is written in — `position - turn(anchor *
+scale)`, rotation included. Before, the frame-relative answer went
+straight into Position, which placed every layer as though its frame
+began at the comp's origin: the right size in the wrong place, unless
+the layer happened to sit at the origin. A layer whose transform is
+keyframed is left alone and reported, rather than being flattened.
 
 **Text fitting is computed, not measured.** Spike 4a: After Effects hides
 paragraph text that overflows its box, so every font size measures as
@@ -142,9 +191,10 @@ settings and Open comp; a missing file leads with Add file.
 Accept is stored against the content it was accepted for, so changing
 the text brings the item back rather than leaving it hidden.
 
-Two things it does not do yet: footage enlarged above 120%, since files
-cannot be chosen; and the frames show each format's shape rather than a
-rendered still, which needs the preview work.
+Two things it does not do yet: footage enlarged above 120% and missing
+files, which Content now knows about but Check does not yet read; and
+the frames show each format's shape rather than a rendered still, which
+needs the preview work.
 
 ## Export
 
@@ -158,8 +208,14 @@ folder's shape under each market.
 "N items not reviewed" is a warning and never a block, as the brief
 says: Send stays enabled and the warning links to Check.
 
-Sending is where Spike 2 earns its keep, because both of its findings
-fail silently:
+There are two ways out, and the **Render Queue** is the one the panel
+leads with: the comps land in After Effects' own queue with their
+templates and their output files, and you press Render. Nothing depends
+on Dynamic Link, nothing leaves After Effects, and what Polyglot set is
+what renders. Items already in the queue are left exactly as they are.
+
+**Media Encoder** is the other, and it is where Spike 2 earns its keep,
+because both of its findings fail silently:
 
 - `queueInAME` sends **every** item whose render flag is on, so anything
   already in the queue has its flag cleared first and **restored

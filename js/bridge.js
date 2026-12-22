@@ -78,5 +78,133 @@ const Bridge = (() => {
     return path ? { ok: true, path } : { ok: false, cancelled: true };
   }
 
-  return { call, inHost, onProjectChange, chooseFile };
+  /* Fetching a file from a link.
+
+     Two ways, because neither is available everywhere. Node is the
+     reliable one: the manifest asks for it, and it is not subject to
+     the browser's cross-origin rules, which a panel served from file://
+     fails for most of the web. Where it is missing the panel's own
+     fetch is tried, which works when the server allows it and is
+     honest about failing when it does not.
+
+     The bytes land beside the project, never in a temporary folder:
+     After Effects stores a path, not a copy. */
+  function nodeModule(name) {
+    try {
+      if (window.cep_node && typeof window.cep_node.require === "function") {
+        return window.cep_node.require(name);
+      }
+      /* eslint-disable-next-line no-undef */
+      if (typeof require === "function") return require(name);
+    } catch (e) {
+      return null;
+    }
+    return null;
+  }
+
+  function canFetchLinks() {
+    return !inHost || !!nodeModule("https") || typeof window.fetch === "function";
+  }
+
+  /* image/jpeg says .jpg where a link does not. After Effects decides
+     what a file is by its extension, so a name without one imports as
+     nothing at all. */
+  const TYPES = {
+    "image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
+    "image/tiff": ".tif", "image/svg+xml": ".svg", "image/webp": ".webp",
+    "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm",
+    "application/postscript": ".ai", "application/pdf": ".pdf"
+  };
+
+  function nameFromUrl(url, contentType) {
+    let base = "download";
+    try {
+      const path = new URL(url).pathname;
+      const last = decodeURIComponent(path.split("/").filter(Boolean).pop() || "");
+      if (last) base = last.replace(/[^A-Za-z0-9._-]+/g, "_");
+    } catch (e) {
+      /* the name is a convenience; the bytes are the point */
+    }
+    if (/\.[A-Za-z0-9]{2,5}$/.test(base)) return base;
+    const type = String(contentType || "").split(";")[0].trim().toLowerCase();
+    return base + (TYPES[type] || "");
+  }
+
+  async function fetchLink(url, intoFolder) {
+    let address;
+    try {
+      address = new URL(url);
+    } catch (e) {
+      return { ok: false, error: "That is not a web address." };
+    }
+    if (address.protocol !== "https:" && address.protocol !== "http:") {
+      return { ok: false, error: "Polyglot can fetch http and https links only." };
+    }
+    if (!inHost) {
+      return Sample.fetchLink(address.toString(), intoFolder);
+    }
+    return nodeModule("https")
+      ? downloadWithNode(address, intoFolder)
+      : downloadWithFetch(address, intoFolder);
+  }
+
+  function downloadWithNode(address, intoFolder) {
+    const fs = nodeModule("fs");
+    const path = nodeModule("path");
+
+    return new Promise((resolve) => {
+      let left = 5;
+      const get = (href) => {
+        const url = new URL(href);
+        const client = nodeModule(url.protocol === "http:" ? "http" : "https");
+        client.get(href, (response) => {
+          const code = response.statusCode;
+          if (code >= 300 && code < 400 && response.headers.location && left--) {
+            response.resume();
+            get(new URL(response.headers.location, href).toString());
+            return;
+          }
+          if (code !== 200) {
+            response.resume();
+            resolve({ ok: false, error: `The server answered ${code} for that link.` });
+            return;
+          }
+          const file = path.join(intoFolder,
+            nameFromUrl(href, response.headers["content-type"]));
+          const out = fs.createWriteStream(file);
+          response.pipe(out);
+          out.on("finish", () => out.close(() => resolve({ ok: true, path: file })));
+          out.on("error", (e) => resolve({ ok: false, error: `Polyglot could not write the file: ${e.message}` }));
+        }).on("error", (e) => resolve({ ok: false, error: `Polyglot could not reach that link: ${e.message}` }));
+      };
+      get(address.toString());
+    });
+  }
+
+  async function downloadWithFetch(address, intoFolder) {
+    if (!window.cep || !window.cep.fs) {
+      return { ok: false, error: "This version of After Effects cannot save a downloaded file." };
+    }
+    let response;
+    try {
+      response = await fetch(address.toString());
+    } catch (e) {
+      /* a panel served from file:// is cross-origin to everything */
+      return { ok: false, error: "That link could not be fetched from the panel. Download it in a browser and add it as a file." };
+    }
+    if (!response.ok) {
+      return { ok: false, error: `The server answered ${response.status} for that link.` };
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    const file = `${intoFolder}/${nameFromUrl(address.toString(), response.headers.get("content-type"))}`;
+    const wrote = window.cep.fs.writeFile(file, window.btoa(binary), window.cep.encoding.Base64);
+    if (wrote.err !== 0) {
+      return { ok: false, error: "Polyglot could not write the downloaded file beside the project." };
+    }
+    return { ok: true, path: file };
+  }
+
+  return { call, inHost, onProjectChange, chooseFile, fetchLink, canFetchLinks };
 })();

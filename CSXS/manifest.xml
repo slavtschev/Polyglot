@@ -39,9 +39,16 @@
                 <Resources>
                     <MainPath>./index.html</MainPath>
                     <ScriptPath>./host/host.jsx</ScriptPath>
+                    <!-- Node is here for one job: fetching a file from a
+                         link. A panel is served from file://, so its own
+                         fetch is cross-origin to every host on the web and
+                         is refused before it starts. Node's https has no
+                         such rule. Everything else in the panel is plain
+                         browser code and stays that way. -->
                     <CEFCommandLine>
                         <Parameter>--allow-file-access</Parameter>
                         <Parameter>--allow-file-access-from-files</Parameter>
+                        <Parameter>--enable-nodejs</Parameter>
                     </CEFCommandLine>
                 </Resources>
                 <Lifecycle>

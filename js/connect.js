@@ -22,7 +22,9 @@ const Connect = (() => {
     selection: null,     /* what is selected in After Effects */
     byName: null,        /* {layerName} while connecting by name */
     settingsFor: null,   /* a variable name while its settings are open */
-    message: null
+    showAll: new Set(),  /* variables whose whole output list is open */
+    message: null,
+    good: false          /* whether that message is good news */
   };
 
   /* Coming into the step from the rail leaves the settings behind. */
@@ -109,7 +111,7 @@ const Connect = (() => {
     append(body,
       heading("Connect layers", "Choose a variable, select its layer in After Effects, then connect it."),
       gap(2),
-      state.message ? el("div", { class: "msg bad" }, [state.message]) : null,
+      state.message ? el("div", { class: `msg ${state.good ? "ok" : "bad"}` }, [state.message]) : null,
       state.message ? gap(2) : null,
       el("div", {}, state.variables.map(variableBlock))
     );
@@ -123,7 +125,7 @@ const Connect = (() => {
       class: "r",
       type: "button",
       style: open ? "min-height:40px;border:0;padding:0 12px" : "min-height:38px",
-      onclick: () => { state.picked = open ? null : v.name; state.message = null; App.repaint(); }
+      onclick: () => { state.picked = open ? null : v.name; say(null); App.repaint(); }
     }, [
       UI.sq(squareFor(v)),
       el("span", { class: "label", text: v.name, style: "font-weight:600" }),
@@ -160,10 +162,39 @@ const Connect = (() => {
     return [...seen.values()].filter((n) => n > 1).length;
   }
 
+  /* How many outputs are listed before the list becomes a wall. Five
+     formats is the normal shape of a campaign; a project with twenty
+     turned every variable into a page of rows nobody read. */
+  const SHOW = 4;
+
   function expanded(v) {
     const shared = sharedAcross(v);
+    const missing = v.outputs.filter((o) => !o.connected);
+    const all = state.showAll.has(v.name);
+    const short = v.outputs.length <= SHOW;
+
+    /* What a person needs first is the outputs still missing it. The
+       rest are the answer to "show me everything", and wait behind it. */
+    const shown = (all || short) ? v.outputs : missing;
+    const hidden = v.outputs.length - shown.length;
+    const layers = v.outputs.reduce((n, o) => n + o.layers.length, 0);
+
     return el("div", { class: "expand" }, [
-      ...v.outputs.map((o) => outputRow(v, o)),
+      (hidden === 0 && !all)
+        ? null
+        : el("div", { class: "out-row" }, [
+            el("span", { class: "nm", text: missing.length
+              ? `${missing.length} output${missing.length === 1 ? "" : "s"} without it`
+              : `In all ${v.outputs.length} outputs` }),
+            el("button", {
+              class: "st on", type: "button",
+              onclick: () => {
+                if (all) state.showAll.delete(v.name); else state.showAll.add(v.name);
+                App.repaint();
+              }
+            }, [all ? "show fewer" : `show all ${v.outputs.length}`])
+          ]),
+      ...shown.map((o) => outputRow(v, o)),
       shared
         ? note(`${shared === 1 ? "One layer connects" : `${shared} layers connect`} several outputs at once, because they share a precomp. Localise gives each market its own copy.`)
         : null,
@@ -187,14 +218,24 @@ const Connect = (() => {
           small: true,
           disabled: v.connected === 0,
           onclick: () => openSettings(v.name)
+        }),
+        /* A connection is a mark on a layer, so taking it off is as
+           ordinary as putting it on, and there was no way to do it. */
+        button("Disconnect", {
+          small: true, kind: "gh",
+          disabled: layers === 0,
+          onclick: () => disconnect(v)
         })
       ])
     ]);
   }
 
+  /* One output: which layers carry the variable, by name, because
+     "connected" never answered the question a person actually has -
+     is it on the layer I meant? */
   function outputRow(v, o) {
     const where = o.layers.length
-      ? (o.layers.length > 1 ? `${o.layers.length} layers` : (o.layers[0].inPrecomp ? "in a precomp" : "connected"))
+      ? o.layers.map((l) => l.layer + (l.inPrecomp ? ` · ${l.comp}` : "")).join(", ")
       : "not connected";
 
     return el("div", { class: "out-row" }, [
@@ -249,13 +290,39 @@ const Connect = (() => {
 
   async function connectSelected(v) {
     const answer = await Bridge.call("connectSelected", { variable: v.name });
-    if (!answer.ok) { state.message = answer.error; App.repaint(); return; }
+    if (!answer.ok) { say(answer.error); App.repaint(); return; }
 
     const replaced = answer.data.replaced || [];
-    state.message = replaced.length
-      ? `Took ${replaced.length === 1 ? "a layer" : `${replaced.length} layers`} off ${[...new Set(replaced.map((r) => r.was))].join(", ")}. One undo puts it back.`
-      : null;
+    const connected = answer.data.connected || [];
+
+    /* Say what was connected, not only what went wrong. The whole
+       question in this step is whether the variable landed on the layer
+       the person meant, and silence was no answer. */
+    if (replaced.length) {
+      say(`Took ${replaced.length === 1 ? "a layer" : `${replaced.length} layers`} off ${[...new Set(replaced.map((r) => r.was))].join(", ")}. One undo puts it back.`);
+    } else if (connected.length) {
+      say(`${v.name} is now ${connected.map((c) => `${c.layer} in ${c.comp}`).join(", ")}.`, true);
+    } else {
+      say(null);
+    }
     await reload();
+  }
+
+  /* One variable off every layer it is on, everywhere. The mark is the
+     connection, so this writes nothing else. */
+  async function disconnect(v) {
+    const answer = await Bridge.call("disconnect", { variable: v.name });
+    if (!answer.ok) { say(answer.error); App.repaint(); return; }
+    const n = answer.data.cleared || 0;
+    say(n
+      ? `${v.name} taken off ${n} layer${n === 1 ? "" : "s"}. Edit › Undo puts it back.`
+      : `Nothing was connected to ${v.name}.`, true);
+    await reload();
+  }
+
+  function say(message, good) {
+    state.message = message;
+    state.good = !!good;
   }
 
   function byNameForm() {
@@ -287,9 +354,13 @@ const Connect = (() => {
     const d = answer.data;
     state.byName = null;
     state.picked = b.variable;
-    state.message = d.connected === 0
-      ? `No layer called "${b.layerName}" in any output.`
-      : (d.missedIn.length ? `Connected ${d.connected}. Nothing called "${b.layerName}" in ${d.missedIn.join(", ")}.` : null);
+    if (d.connected === 0) {
+      say(`No layer called "${b.layerName}" in any output.`);
+    } else if (d.missedIn.length) {
+      say(`Connected ${d.connected}. Nothing called "${b.layerName}" in ${d.missedIn.join(", ")}.`);
+    } else {
+      say(`${b.variable} is now every layer called "${b.layerName}", in all ${state.outputs} outputs.`, true);
+    }
     await reload();
   }
 
@@ -305,7 +376,7 @@ const Connect = (() => {
 
   async function reveal(layer) {
     const answer = await Bridge.call("revealLayer", { comp: layer.comp, index: layer.index });
-    if (!answer.ok) { state.message = answer.error; App.repaint(); }
+    if (!answer.ok) { say(answer.error); App.repaint(); }
   }
 
   /* ---------- footer ---------- */

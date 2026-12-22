@@ -319,20 +319,33 @@
         return !!(app.fonts && app.fonts.allFonts);
     }
 
+    /* Sending no font at all clears the setting, here and for a market.
+       With no default font Polyglot writes the words and leaves every
+       layer in the face the designer gave it, which is a real answer for
+       a project whose type is already right. */
     PGHost.register("setDefaultFont", function (args) {
         var family = args && args.family ? String(args.family) : null;
         var typed = (args && args.postScriptName) ? String(args.postScriptName) : null;
+        var clearing = !family && !typed;
 
         return PGHost.undoGroup("Polyglot: set the default font", function () {
-            var choice = resolveChoice(family, typed);
-            if (choice.error) {
+            var choice = clearing ? null : resolveChoice(family, typed);
+            if (choice && choice.error) {
                 return PGHost.fail(choice.error);
             }
             var data = PGStore.update(function (d) {
-                d.defaultFont = choice.label;
-                d.defaultFontPS = choice.ps;
+                if (choice) {
+                    d.defaultFont = choice.label;
+                    d.defaultFontPS = choice.ps;
+                } else {
+                    d.defaultFont = null;
+                    d.defaultFontPS = null;
+                }
             });
-            return PGHost.ok({ defaultFont: data.defaultFont, postScriptName: choice.ps });
+            return PGHost.ok({
+                defaultFont: data.defaultFont,
+                postScriptName: choice ? choice.ps : null
+            });
         });
     });
 

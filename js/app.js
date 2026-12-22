@@ -157,7 +157,36 @@ const App = (() => {
     });
   }
 
+  /* A paint replaces the body, so anything the user was typing into
+     loses focus and the next keystroke is dropped. A field that asks to
+     keep it says so, and gets the cursor back where it was. */
   function paintBody() {
+    const keep = focusedField();
+    drawBody();
+    restoreFocus(keep);
+  }
+
+  function focusedField() {
+    const node = document.activeElement;
+    if (!node || !node.dataset || !node.dataset.keepFocus) return null;
+    return {
+      key: node.dataset.keepFocus,
+      at: typeof node.selectionStart === "number" ? node.selectionStart : null
+    };
+  }
+
+  function restoreFocus(keep) {
+    if (!keep) return;
+    const node = dom.body.querySelector(`[data-keep-focus="${keep.key}"]`);
+    if (!node) return;
+    node.focus();
+    if (keep.at !== null && typeof node.setSelectionRange === "function") {
+      const at = Math.min(keep.at, node.value.length);
+      node.setSelectionRange(at, at);
+    }
+  }
+
+  function drawBody() {
     if (state.tab !== "setup") {
       const tab = TABS.find((t) => t.id === state.tab);
       if (tab.view) { tab.view.render(dom.body); return; }

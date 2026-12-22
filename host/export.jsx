@@ -309,23 +309,103 @@
 
     /* ---------- the send ----------
 
-       Everything Spike 2 learned, in one place. */
+       Two ways out, because they fail differently.
+
+       The Render Queue is After Effects' own: the items land in it with
+       their templates and their output files, and the person presses
+       Render. Nothing leaves After Effects, nothing depends on Dynamic
+       Link, and what Polyglot set is what renders.
+
+       Media Encoder is the other, and it is the one with the traps
+       Spike 2 found. It renders in the background, which is the reason
+       to want it. */
+
+    /* What every send needs before it can start: something ticked, a
+       folder that is still there. Returns the folder, or an error. */
+    function sendable(wanted, data) {
+        if (wanted.length === 0) {
+            return { error: "Nothing is ticked to export." };
+        }
+        if (!data.saveTo) {
+            return { error: "Choose a folder to save the exports into first." };
+        }
+        var root = new Folder(data.saveTo);
+        if (!root.exists) {
+            return { error: "The folder '" + data.saveTo + "' is not there any more." };
+        }
+        return { root: root };
+    }
+
+    PGHost.register("addToRenderQueue", function (args) {
+        var wanted = (args && args.comps) ? args.comps : [];
+        var data = PGStore.read();
+        var ready = sendable(wanted, data);
+
+        if (ready.error) {
+            return PGHost.fail(ready.error);
+        }
+
+        var rq = app.project.renderQueue;
+        var before = rq.numItems;
+
+        return PGHost.undoGroup("Polyglot: add to the Render Queue", function () {
+            var ours = [];
+            var problems = [];
+            var queued = 0;
+            var j;
+
+            for (j = 0; j < wanted.length; j++) {
+                try {
+                    ours.push(queueOne(wanted[j], data, ready.root, rq));
+                } catch (e) {
+                    problems.push(wanted[j].comp + ": " + String(e.message || e));
+                }
+            }
+
+            for (j = 0; j < ours.length; j++) {
+                if (ours[j].status === String(RQItemStatus.QUEUED)) {
+                    queued++;
+                }
+            }
+
+            if (queued === 0) {
+                return PGHost.fail("None of the comps could be queued. " +
+                    (problems.length ? problems[0] : "Check the preset's templates."));
+            }
+
+            return PGHost.ok({
+                queued: ours.length,
+                ready: queued,
+                comps: ours,
+                presets: presetsUsed(ours),
+                saveTo: data.saveTo,
+                matchFolders: data.matchFolders !== false,
+                problems: problems,
+                existingLeftAlone: before
+            });
+        });
+    });
+
+    /* Bring the Render Queue panel to the front, so "press Render" has
+       something to point at. */
+    PGHost.register("showRenderQueue", function () {
+        try {
+            app.executeCommand(app.findMenuCommandId("Render Queue"));
+            return PGHost.ok({ opened: true });
+        } catch (e) {
+            return PGHost.ok({ opened: false, why: "Open Window > Render Queue yourself." });
+        }
+    });
 
     PGHost.register("sendToMediaEncoder", function (args) {
         var wanted = (args && args.comps) ? args.comps : [];
         var data = PGStore.read();
+        var ready = sendable(wanted, data);
 
-        if (wanted.length === 0) {
-            return PGHost.fail("Nothing is ticked to export.");
+        if (ready.error) {
+            return PGHost.fail(ready.error);
         }
-        if (!data.saveTo) {
-            return PGHost.fail("Choose a folder to save the exports into first.");
-        }
-
-        var root = new Folder(data.saveTo);
-        if (!root.exists) {
-            return PGHost.fail("The folder '" + data.saveTo + "' is not there any more.");
-        }
+        var root = ready.root;
 
         var rq = app.project.renderQueue;
 

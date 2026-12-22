@@ -196,6 +196,21 @@ const Sample = (() => {
     return { ok: true, data: { market: args.market, comps: OUTPUTS, precomps: ["bg_loop", "grain"], created: 7 } };
   }
 
+  /* Nothing is downloaded outside After Effects either: the sample
+     answers with the path the file would have had, so the rest of the
+     flow - placing it, the enlargement warning - can be walked
+     through. */
+  function fetchLink(url, intoFolder) {
+    let name = "download.jpg";
+    try {
+      const last = new URL(url).pathname.split("/").filter(Boolean).pop();
+      if (last) name = /\.[A-Za-z0-9]{2,5}$/.test(last) ? last : last + ".jpg";
+    } catch (e) {
+      return Promise.resolve({ ok: false, error: "That is not a web address." });
+    }
+    return Promise.resolve({ ok: true, path: `${intoFolder}/${name}` });
+  }
+
   /* There is no file dialog outside After Effects, so the sample makes
      up a plausible path. The hint carries the market and variable, which
      is all a realistic filename needs. */
@@ -243,7 +258,7 @@ const Sample = (() => {
       answers.content[args.market] = answers.content[args.market] || {};
       if (!args.path) {
         delete answers.content[args.market][args.variable];
-        return { ok: true, data: { market: args.market, variable: args.variable, file: null, layers: 0, enlarged: [] } };
+        return { ok: true, data: { market: args.market, variable: args.variable, file: null, layers: 0, enlarged: [], animated: [] } };
       }
       const base = String(args.path).split("/").pop();
       const big = /^small/i.test(base);
@@ -255,10 +270,16 @@ const Sample = (() => {
         if (big) enlarged.push({ comp, layer: args.variable, percent: 134 });
       });
       answers.content[args.market][args.variable] = { file: args.path, scale };
-      return { ok: true, data: { market: args.market, variable: args.variable, file: args.path, layers: OUTPUTS.length, enlarged } };
+      return { ok: true, data: { market: args.market, variable: args.variable, file: args.path, layers: OUTPUTS.length, enlarged, animated: [] } };
     }
 
     if (name === "setDefaultFont") {
+      /* no font at all means forget the one that is set, the same as
+         for a market */
+      if (!args.family && !args.postScriptName) {
+        answers.fontSettings.defaultFont = null;
+        return { ok: true, data: { defaultFont: null } };
+      }
       const choice = chooseFont(args);
       if (choice.error) { return { ok: false, error: choice.error }; }
       answers.fontSettings.defaultFont = choice.label;
@@ -490,16 +511,21 @@ const Sample = (() => {
       answers.saveTo = "~/BlackFriday/Exports";
       return { ok: true, data: { saveTo: answers.saveTo } };
     }
-    if (name === "sendToMediaEncoder") {
+    if (name === "sendToMediaEncoder" || name === "addToRenderQueue") {
       if (!args.comps.length) return { ok: false, error: "Nothing is ticked to export." };
       if (!answers.saveTo) return { ok: false, error: "Choose a folder to save the exports into first." };
       if (!answers.presets.length) return { ok: false, error: "No preset is set for it" };
       const used = [...new Set(args.comps.map((c) =>
         answers.compPresets[c.comp] || answers.folderPresets[c.folder] || answers.folderPresets["*"] || answers.presets[0].name))];
-      return { ok: true, data: { queued: args.comps.length, comps: args.comps, presets: used,
-        saveTo: answers.saveTo, matchFolders: answers.matchFolders, problems: [], existingLeftAlone: 2 } };
+      return { ok: true, data: { queued: args.comps.length, ready: args.comps.length, comps: args.comps,
+        presets: used, saveTo: answers.saveTo, matchFolders: answers.matchFolders,
+        problems: [], existingLeftAlone: 2 } };
     }
     if (name === "openMediaEncoder") return { ok: true, data: { opened: true } };
+    if (name === "showRenderQueue") return { ok: true, data: { opened: true } };
+    if (name === "downloadFolder") {
+      return { ok: true, data: { path: "/Users/you/BlackFriday/Polyglot downloads" } };
+    }
     if (name === "checkItems") {
       const vars = answers.getVariables.variables;
       const content = answers.content;
@@ -586,20 +612,21 @@ const Sample = (() => {
       return new Promise((resolve) => setTimeout(() => resolve(localiseOne(args)), 350));
     }
     if (name === "removeLocalised") {
-      const n = answers.localised.rows.reduce((t, r) => t + r.present, 0);
-      answers.localised = { markets: [], outputs: OUTPUTS, rows: [], complete: false };
-  answers.content = {};
-  answers.accepted = {};
-  answers.presets = [
-    { name: "Digital", render: "Best Settings", output: "H.264 - Match Render Settings - 15 Mbps" },
-    { name: "TVC", render: "Best Settings", output: "ProRes 422 HQ" },
-    { name: "Social", render: "Draft Settings", output: "H.264 - Match Render Settings - 15 Mbps" }
-  ];
-  answers.folderPresets = { Digital: "Digital", TVC: "TVC" };
-  answers.compPresets = {};
-  answers.saveTo = "";
-  answers.matchFolders = true;
-      return { ok: true, data: { removed: n, markets: [] } };
+      /* the host takes a list and leaves the markets it was not given,
+         so the sample does the same */
+      const asked = (args && args.markets && args.markets.length)
+        ? args.markets
+        : answers.localised.markets.slice();
+      const going = answers.localised.rows.filter((r) => asked.includes(r.market));
+      const removed = going.reduce((t, r) => t + r.present, 0);
+
+      answers.localised.rows = answers.localised.rows.filter((r) => !asked.includes(r.market));
+      answers.localised.markets = answers.localised.markets.filter((m) => !asked.includes(m));
+      answers.localised.complete = answers.localised.rows.length > 0 &&
+        answers.localised.rows.every((r) => r.present === r.of);
+
+      for (const market of asked) delete answers.content[market];
+      return { ok: true, data: { removed, markets: asked } };
     }
     if (name === "connectSelected") {
       return { ok: true, data: { connected: [{ layer: "scene.mp4", comp: "BlackFriday_16x9" }], replaced: [] } };
@@ -625,5 +652,5 @@ const Sample = (() => {
     return { ok: true, data: answers[name] };
   }
 
-  return { chooseFile, answer };
+  return { chooseFile, fetchLink, answer };
 })();

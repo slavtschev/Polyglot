@@ -22,8 +22,30 @@ const Content = (() => {
     market: null,      /* the market being edited, or null for the list */
     filter: "all",     /* all | flagged */
     busy: null,
-    message: null
+    message: null,
+    good: false,
+    link: null,        /* {variable, url, error} while a link is being pasted */
+    /* What has been typed and not yet written into the comps, keyed by
+       market and variable. Typing used to go into After Effects the
+       moment a field lost focus, which meant every half-written line
+       was an edit to the project and an undo step of its own. */
+    drafts: {}
   };
+
+  function keyOf(market, variable) {
+    return `${market}\u0000${variable}`;
+  }
+
+  function draftOf(market, cell) {
+    const key = keyOf(market, cell.variable);
+    return Object.prototype.hasOwnProperty.call(state.drafts, key) ? state.drafts[key] : null;
+  }
+
+  function draftsFor(market) {
+    return Object.keys(state.drafts)
+      .filter((key) => key.split("\u0000")[0] === market)
+      .map((key) => ({ key, variable: key.split("\u0000")[1], text: state.drafts[key] }));
+  }
 
   async function load() {
     const answer = await Bridge.call("contentTable");
@@ -38,6 +60,7 @@ const Content = (() => {
 
   function onEnter() {
     state.market = null;
+    state.link = null;
   }
 
   function render(body) {
@@ -94,17 +117,25 @@ const Content = (() => {
 
   function marketRow(row) {
     const inherited = row.cells.filter((c) => c.from);
-    const note_ = row.missing
-      ? `${row.missing} missing`
-      : (inherited.length ? `Text = ${inherited[0].from}` : "");
+    /* Text typed into a market and not yet applied follows you back to
+       the list, rather than waiting silently to be lost. */
+    const waiting = draftsFor(row.market).filter((d) => {
+      const cell = row.cells.find((c) => c.variable === d.variable);
+      return cell && d.text !== cell.text;
+    }).length;
+    const note_ = waiting
+      ? `${waiting} not applied`
+      : (row.missing
+          ? `${row.missing} missing`
+          : (inherited.length ? `Text = ${inherited[0].from}` : ""));
 
     return el("button", { class: "r", type: "button", onclick: () => openMarket(row.market) }, [
-      el("span", { class: `sq ${isFlagged(row) ? "warn" : "ok"}` }),
+      el("span", { class: `sq ${isFlagged(row) || waiting ? "warn" : "ok"}` }),
       el("span", { class: "label" }, [
         el("span", { class: "mn", style: "font-weight:600;margin-right:10px", text: row.market }),
         marketName(row.market)
       ]),
-      el("span", { class: `m${row.missing ? " c" : ""}`, text: note_ }),
+      el("span", { class: `m${row.missing || waiting ? " c" : ""}`, text: note_ }),
       chevronRight()
     ]);
   }
@@ -137,7 +168,7 @@ const Content = (() => {
         ["‹ Markets"]),
       el("h2", { class: "t", text: `${row.market} · ${marketName(row.market)}` }),
       state.message ? gap(2) : null,
-      state.message ? el("div", { class: "msg bad" }, [state.message]) : null,
+      state.message ? el("div", { class: `msg ${state.good ? "ok" : "bad"}` }, [state.message]) : null,
 
       /* Text can come from another market. Footage and logo stay its own. */
       others.length ? gap(3) : null,
@@ -159,36 +190,50 @@ const Content = (() => {
 
       ...row.cells.map((cell) => cell.type === "Text" ? textField(row, cell) : fileField(row, cell)),
       gap(3),
-      note("Text is written into the comps when you press Enter or leave the field. Shift+Enter adds a line break.")
+      note("Nothing is written into the comps until you press Apply. Enter applies the field you are in; Shift+Enter adds a line break.")
     ]);
   }
 
   function textField(row, cell) {
     const inherited = !!cell.from;
+    const draft = draftOf(row.market, cell);
+    const edited = draft !== null && draft !== cell.text;
     const area = el("textarea", {
       /* serif, because this is the customer's own words rather than
          data about them - the design system's rule, and the board sets
          it on every one of these fields */
-      class: `in v sf${inherited ? " inherited" : ""}`,
+      class: `in v sf${inherited ? " inherited" : ""}${edited ? " edited" : ""}`,
       rows: "1",
-      value: cell.text,
       readonly: inherited || undefined,
       "aria-label": cell.variable,
-      onkeydown: (e) => {
-        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.target.blur(); }
+      "data-keep-focus": `content:${cell.variable}`,
+      /* Typing is kept here and written on Apply, so a half-finished
+         line is not an edit to the project. */
+      oninput: (e) => {
+        state.drafts[keyOf(row.market, cell.variable)] = e.target.value;
+        e.target.style.height = "auto";
+        e.target.style.height = `${e.target.scrollHeight}px`;
+        App.repaint();
       },
-      onblur: (e) => { if (!inherited) apply(row, cell, e.target.value); }
+      onkeydown: (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          if (!inherited) applyOne(row, cell);
+        }
+      }
     });
-    area.value = cell.text;
+    area.value = draft !== null ? draft : cell.text;
     queueMicrotask(() => { area.style.height = "auto"; area.style.height = `${area.scrollHeight}px`; });
 
     return el("div", { class: "field" }, [
       el("div", { class: "field-head" }, [
         el("span", { class: "nm", text: cell.variable }),
         el("span", { class: "tg", text: cell.type }),
-        !cell.text && !inherited
-          ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), "Missing"])
-          : (inherited ? el("span", { class: "state", text: `= ${cell.from}` }) : null),
+        edited
+          ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), "Not applied"])
+          : (!cell.text && !inherited
+              ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), "Missing"])
+              : (inherited ? el("span", { class: "state", text: `= ${cell.from}` }) : null)),
         /* How hard the text had to shrink to fit. It stays on screen
            rather than appearing only just after an edit: a person coming
            back to this market needs to see it too. */
@@ -206,27 +251,103 @@ const Content = (() => {
      mono and Replace on the right. */
   function fileField(row, cell) {
     const has = !!cell.file;
-    return el("div", { class: "file-row" }, [
-      el("div", { class: `th${has ? "" : " no"}` }),
-      el("div", { class: "what" }, [
-        el("div", { class: "field-head", style: "margin:0" }, [
-          el("span", { class: "nm", text: cell.variable }),
-          el("span", { class: "tg", text: cell.type }),
-          !has
-            ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), "No file"])
-            : (cell.enlargedTo
-                ? el("span", { class: `state${cell.enlargedTo > 120 ? " c" : ""}` },
-                     [cell.enlargedTo > 120 ? el("span", { class: "sq warn" }) : null,
-                      `Enlarged to ${cell.enlargedTo}%`])
-                : null)
+    const linking = state.link && state.link.variable === cell.variable;
+
+    return el("div", {}, [
+      el("div", { class: "file-row" }, [
+        el("div", { class: `th${has ? "" : " no"}` }),
+        el("div", { class: "what" }, [
+          el("div", { class: "field-head", style: "margin:0" }, [
+            el("span", { class: "nm", text: cell.variable }),
+            el("span", { class: "tg", text: cell.type }),
+            !has
+              ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), "No file"])
+              : (cell.enlargedTo
+                  ? el("span", { class: `state${cell.enlargedTo > 120 ? " c" : ""}` },
+                       [cell.enlargedTo > 120 ? el("span", { class: "sq warn" }) : null,
+                        `Enlarged to ${cell.enlargedTo}%`])
+                  : null)
+          ]),
+          el("span", { class: "mn", text: has ? baseName(cell.file) : "No file yet" })
         ]),
-        el("span", { class: "mn", text: has ? baseName(cell.file) : "No file yet" })
+        el("div", { class: "chips", style: "flex:none" }, [
+          button(has ? "Replace" : "Add file", {
+            small: true,
+            onclick: () => pickFile(row, cell)
+          }),
+          /* The other half of the same job. Assets arrive as links as
+             often as they arrive as files, and saving one to the desktop
+             first was a step nobody needed. */
+          Bridge.canFetchLinks()
+            ? button("Link", {
+                small: true,
+                onclick: () => {
+                  state.link = linking ? null : { variable: cell.variable, url: "", error: null };
+                  App.repaint();
+                }
+              })
+            : null
+        ])
       ]),
-      button(has ? "Replace" : "Add file", {
-        small: true,
-        onclick: () => pickFile(row, cell)
-      })
+      linking ? linkForm(row, cell) : null
     ]);
+  }
+
+  /* Paste a link, fetch it beside the project, place it. */
+  function linkForm(row, cell) {
+    const l = state.link;
+    const field = el("input", {
+      class: "in v", type: "text", value: l.url,
+      placeholder: "https://…",
+      "aria-label": `Link for ${cell.variable}`,
+      "data-keep-focus": `link:${cell.variable}`,
+      /* repainted as it is typed, so Fetch stops being grey the moment
+         there is something to fetch; the cursor is kept by the shell */
+      oninput: (e) => { l.url = e.target.value; App.repaint(); },
+      onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); fetchFile(row, cell); } }
+    });
+    queueMicrotask(() => { if (document.activeElement !== field) field.focus(); });
+
+    return el("div", { style: "margin-top:10px" }, [
+      field,
+      gap(),
+      l.error ? problem(l.error) : null,
+      l.error ? gap() : null,
+      el("div", { class: "chips" }, [
+        button(state.busy === "link" ? "Fetching…" : "Fetch and place", {
+          kind: "pri", small: true, disabled: !l.url || !!state.busy,
+          onclick: () => fetchFile(row, cell)
+        }),
+        button("Cancel", { small: true, onclick: () => { state.link = null; App.repaint(); } })
+      ]),
+      gap(),
+      note("The file is saved in a Polyglot downloads folder beside the project, so the comps keep working tomorrow.")
+    ]);
+  }
+
+  async function fetchFile(row, cell) {
+    const l = state.link;
+    l.error = null;
+    state.busy = "link";
+    App.repaint();
+
+    const folder = await Bridge.call("downloadFolder");
+    if (!folder.ok) {
+      state.busy = null;
+      l.error = folder.error;
+      App.repaint();
+      return;
+    }
+
+    const got = await Bridge.fetchLink(l.url.trim(), folder.data.path);
+    state.busy = null;
+    if (!got.ok) {
+      l.error = got.error;
+      App.repaint();
+      return;
+    }
+    state.link = null;
+    await place(row, cell, got.path);
   }
 
   function baseName(path) {
@@ -248,42 +369,86 @@ const Content = (() => {
       return;
     }
 
-    state.busy = true;
+    await place(row, cell, picked.path);
+  }
+
+  /* One file into the comps, however it was found: chosen on disk or
+     fetched from a link. */
+  async function place(row, cell, path) {
+    state.busy = "file";
     App.repaint();
     const answer = await Bridge.call("setFile", {
-      market: row.market, variable: cell.variable, path: picked.path
+      market: row.market, variable: cell.variable, path
     });
-    state.busy = false;
+    state.busy = null;
 
     if (!answer.ok) {
       state.error = answer.error;
     } else {
       state.error = null;
-      /* the enlargement is the thing worth saying out loud */
+      /* the enlargement, and a transform the designer animated, are
+         the two things worth saying out loud */
       const big = answer.data.enlarged || [];
-      state.message = big.length
-        ? `Enlarged past its own size in ${big.length} comp${big.length === 1 ? "" : "s"}: ` +
-          big.map((e) => `${e.comp} ${e.percent}%`).join(", ") + "."
-        : null;
+      const animated = answer.data.animated || [];
+      const said = [];
+      if (big.length) {
+        said.push(`Enlarged past its own size in ${big.length} comp${big.length === 1 ? "" : "s"}: ` +
+          big.map((e) => `${e.comp} ${e.percent}%`).join(", ") + ".");
+      }
+      if (animated.length) {
+        said.push(`The file is in, but ${animated.length === 1 ? "one layer has" : `${animated.length} layers have`} ` +
+          "keyframes on the transform, so Polyglot left the size and position alone: " +
+          animated.map((a) => `${a.layer} in ${a.comp}`).join(", ") + ".");
+      }
+      state.good = false;
+      state.message = said.length ? said.join(" ") : null;
       await reload();
     }
     App.repaint();
   }
 
-  /* ---------- writing ---------- */
+  /* ---------- writing ----------
 
-  async function apply(row, cell, text) {
-    if (text === cell.text) return;
-    state.busy = cell.variable;
-    const answer = await Bridge.call("setContent", { market: row.market, variable: cell.variable, text });
+     Writing is a step of its own now. Everything typed is held until
+     Apply, so entering five markets' worth of copy is five writes to
+     the project rather than one per field left. */
+
+  function applyOne(row, cell) {
+    return applyDrafts(row, draftsFor(row.market).filter((d) => d.variable === cell.variable));
+  }
+
+  function applyAll(row) {
+    return applyDrafts(row, draftsFor(row.market));
+  }
+
+  async function applyDrafts(row, drafts) {
+    if (!drafts.length) return;
+
+    state.busy = true;
+    App.repaint();
+
+    const scaled = [];
+    for (const draft of drafts) {
+      const answer = await Bridge.call("setContent", {
+        market: row.market, variable: draft.variable, text: draft.text
+      });
+      if (!answer.ok) {
+        state.busy = null;
+        state.message = answer.error;
+        state.good = false;
+        App.repaint();
+        return;
+      }
+      delete state.drafts[draft.key];
+      for (const s of answer.data.scaled || []) scaled.push(s);
+    }
     state.busy = null;
 
-    if (!answer.ok) { state.message = answer.error; App.repaint(); return; }
-
-    const scaled = answer.data.scaled || [];
+    const n = drafts.length;
+    state.good = true;
     state.message = scaled.length
-      ? `Scaled to fit in ${scaled.length} comp${scaled.length === 1 ? "" : "s"}: ${scaled.map((s) => `${s.comp} ${s.percent}%`).join(", ")}.`
-      : null;
+      ? `Written. Scaled to fit in ${scaled.length} comp${scaled.length === 1 ? "" : "s"}: ${scaled.map((s) => `${s.comp} ${s.percent}%`).join(", ")}.`
+      : `Written into the comps: ${n === 1 ? drafts[0].variable : `${n} fields`}.`;
     await reload();
   }
 
@@ -291,7 +456,7 @@ const Content = (() => {
     for (const cell of row.cells) {
       if (cell.type !== "Text") continue;
       const answer = await Bridge.call("setContent", { market: row.market, variable: cell.variable, from });
-      if (!answer.ok) { state.message = answer.error; App.repaint(); return; }
+      if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
     }
     await reload();
   }
@@ -300,7 +465,7 @@ const Content = (() => {
     for (const cell of row.cells) {
       if (cell.type !== "Text" || !cell.from) continue;
       const answer = await Bridge.call("setContent", { market: row.market, variable: cell.variable, text: cell.text });
-      if (!answer.ok) { state.message = answer.error; App.repaint(); return; }
+      if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
     }
     await reload();
   }
@@ -324,13 +489,29 @@ const Content = (() => {
     if (state.market) {
       const at = state.table.rows.findIndex((r) => r.market === state.market);
       const rows = state.table.rows;
+      const row = rows[at];
+      const waiting = draftsFor(state.market)
+        .filter((d) => {
+          const cell = row.cells.find((c) => c.variable === d.variable);
+          return cell && d.text !== cell.text;
+        });
+
       return {
-        status: { state: "ink", text: `${at + 1} of ${rows.length}` },
+        status: waiting.length
+          ? { state: "warn", text: `${waiting.length} not applied` }
+          : { state: "ink", text: `${at + 1} of ${rows.length}` },
         actions: [
           button("Previous", { small: true, disabled: at === 0,
             onclick: () => openMarket(rows[at - 1].market) }),
           button("Next market", { small: true, disabled: at === rows.length - 1,
-            onclick: () => openMarket(rows[at + 1].market) })
+            onclick: () => openMarket(rows[at + 1].market) }),
+          /* The write, as its own act. Nothing reaches After Effects
+             until this is pressed. */
+          button(state.busy ? "Applying…" : `Apply ${waiting.length || ""}`.trim(), {
+            kind: "pri",
+            disabled: !waiting.length || !!state.busy,
+            onclick: () => applyAll(row)
+          })
         ]
       };
     }

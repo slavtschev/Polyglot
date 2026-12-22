@@ -12,7 +12,10 @@
     the project for no reason.
 
     Naming, from the brief: <comp>_<MARKET>, under
-    Localised/<MARKET>/<the same path the output had>.
+    Localised/<MARKET>/Output/<the same path the output had>. The precomp
+    copies go to Localised/<MARKET>/Precomps, so a market folder is read
+    the same way as the project itself: what you deliver, and what feeds
+    it, are not in one heap.
 
     One market per call. Spike 3a: an undo group cannot span calls, so
     this cannot be both live and one-undo. It is live, and reverting is
@@ -24,7 +27,13 @@
 (function () {
 
     var ROOT = "Localised";
+    var OUTPUT = "Output";
+    var PRECOMPS = "Precomps";
     var MAX_DEPTH = 12;
+
+    function withPath(path) {
+        return path ? "/" + path : "";
+    }
 
     /* ---------- what is connected, and where ---------- */
 
@@ -173,6 +182,18 @@
 
             var marketFolder = ensureFolder(ROOT + "/" + market);
 
+            /* The comps you deliver and the comps that feed them are two
+               different things, and a market folder holding both mixed
+               together is a folder nobody can read. So each market gets
+               the same shape the project itself is asked for in Organise:
+               Output for the deliverables, in whatever sub-folders they
+               had, and Precomps for the copies made to feed them. */
+            var folders = {
+                market: market,
+                precompsAt: ROOT + "/" + market + "/" + PRECOMPS,
+                precomps: null                  /* made on first copy only */
+            };
+
             for (i = 0; i < outputs.length; i++) {
                 output = outputs[i];
 
@@ -182,11 +203,11 @@
 
                 copy = output.duplicate();
                 copy.name = output.name + "_" + market;
-                folder = ensureFolder(ROOT + "/" + market + "/" + pathOf(output));
+                folder = ensureFolder(ROOT + "/" + market + "/" + OUTPUT + withPath(pathOf(output)));
                 copy.parentFolder = folder;
                 made.comps.push(copy.name);
 
-                relink(copy, market, names, copiesOfPrecomp, made, folder, 0);
+                relink(copy, market, names, copiesOfPrecomp, made, folders, 0);
             }
 
             PGStore.update(function (d) {
@@ -207,7 +228,7 @@
     /* Depth first: a precomp holding a connected layer is copied and the
        copy is pointed at, so no two markets share one. A precomp with
        nothing connected inside is left alone and stays shared. */
-    function relink(comp, market, names, copies, made, folder, depth) {
+    function relink(comp, market, names, copies, made, folders, depth) {
         if (depth > MAX_DEPTH) {
             throw new Error("Precomps are nested more than " + MAX_DEPTH + " deep.");
         }
@@ -231,13 +252,23 @@
 
             copy = source.duplicate();
             copy.name = source.name + "_" + market;
-            copy.parentFolder = folder;
+            copy.parentFolder = precompsFolder(folders);
             copies[source.id] = copy;
             made.precomps.push(copy.name);
 
             layer.replaceSource(copy, false);
-            relink(copy, market, names, copies, made, folder, depth + 1);
+            relink(copy, market, names, copies, made, folders, depth + 1);
         }
+    }
+
+    /* Made the first time a precomp is actually copied, so a market
+       whose outputs have no precomps of ours is not given an empty
+       folder to wonder about. */
+    function precompsFolder(folders) {
+        if (!folders.precomps) {
+            folders.precomps = ensureFolder(folders.precompsAt);
+        }
+        return folders.precomps;
     }
 
     /* ---------- folders ---------- */

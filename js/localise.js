@@ -17,7 +17,7 @@
 
 const Localise = (() => {
 
-  const { el, label, button, note, heading, hr, gap, problem, clear, append } = UI;
+  const { el, label, button, search, note, heading, hr, gap, problem, clear, append } = UI;
 
   let state = {
     phase: "choose",        /* choose | running | done */
@@ -111,40 +111,89 @@ const Localise = (() => {
     return el("div", {}, [
       heading("Choose the markets", "Search for a country or language, or add a group."),
       gap(2),
-      el("input", {
-        class: "in v", type: "text", placeholder: "Country or language",
-        "aria-label": "Search markets", value: state.query,
-        oninput: (e) => { state.query = e.target.value; App.repaint(); }
-      }),
+      search("Country or language", (e) => { state.query = e.target.value; App.repaint(); }, state.query),
       gap(2),
       el("div", { class: "chips" }, [
         el("span", { class: "l", style: "margin-right:4px", text: "Groups" }),
         ...Object.keys(state.groups).map((g) =>
           button(g, { small: true, onclick: () => addGroup(g) }))
       ]),
+      chosenStrip(),
       gap(2),
       shown.length
         ? el("div", {}, shown.map(marketRow))
         : note("No market matches that."),
       state.plan ? hr() : null,
       state.plan ? planBox() : null,
-      /* Markets already made stay reachable from here. Adding and
-         removing one at a time, and rebuilding from the master, is its
-         own screen in the design (D-07) and is not built yet; until then
-         this is the way back out. */
+      /* Markets already made stay reachable from here. Rebuilding the
+         comps from the master is its own screen in the design (D-07) and
+         is not built yet; removing one market, or all of them, is here. */
       already() ? hr() : null,
-      already()
-        ? el("div", {}, [
-            label("Already localised"),
-            gap(),
-            note(`${state.existing.markets.join(", ")} — ${already()} comp${already() === 1 ? "" : "s"}. Ticking a market that is already there creates nothing new.`),
-            gap(2),
-            el("div", { class: "chips" }, [
-              button("Remove the localised comps", { small: true, kind: "gh", onclick: removeAll })
-            ])
+      already() ? localisedSection() : null
+    ]);
+  }
+
+  /* What is ticked, in one place, with the way to untick it. A group
+     adds a dozen markets at once and the list is long: without this,
+     taking one back out means finding its row again. */
+  function chosenStrip() {
+    const localised = new Set(state.existing ? state.existing.markets : []);
+    const pending = [...state.chosen].filter((code) => !localised.has(code)).sort();
+    if (!pending.length) return null;
+
+    return el("div", {}, [
+      gap(2),
+      el("div", { class: "chips" }, [
+        el("span", { class: "l", style: "margin-right:4px", text: `Chosen ${pending.length}` }),
+        ...pending.map((code) =>
+          button(`${code} ×`, { small: true, onclick: () => unchoose(code) })),
+        pending.length > 1
+          ? button("Clear all", { small: true, kind: "gh", onclick: () => unchoose(...pending) })
+          : null
+      ])
+    ]);
+  }
+
+  /* The markets that exist in the project. Removing one is a real
+     change to the project, so it is an action here rather than an
+     untick: unticking a localised market would look like it undid
+     something and would not have. */
+  function localisedSection() {
+    const e = state.existing;
+    return el("div", {}, [
+      label("Already localised"),
+      gap(),
+      note(`${already()} comp${already() === 1 ? "" : "s"} in the project. Ticking a market that is already there creates nothing new.`),
+      gap(2),
+      ...e.markets.map((code, i) => {
+        const row_ = el("div", { class: `r${i === e.markets.length - 1 ? " last" : ""}` }, [
+          el("span", { class: "sq ok" }),
+          el("span", { class: "label" }, [
+            el("span", { class: "mn", style: "font-weight:600;margin-right:10px", text: code }),
+            nameOf(code)
+          ]),
+          button("Remove", { small: true, kind: "gh", onclick: () => removeMarkets([code]) })
+        ]);
+        return row_;
+      }),
+      gap(2),
+      e.markets.length > 1
+        ? el("div", { class: "chips" }, [
+            button("Remove them all", { small: true, kind: "gh", onclick: () => removeMarkets(e.markets.slice()) })
           ])
         : null
     ]);
+  }
+
+  function nameOf(code) {
+    const found = (state.markets || []).find((m) => m.code === code);
+    return found ? found.name : code;
+  }
+
+  async function unchoose(...codes) {
+    for (const code of codes) state.chosen.delete(code);
+    await refreshPlan();
+    App.repaint();
   }
 
   function already() {
@@ -240,7 +289,8 @@ const Localise = (() => {
       note("Edit › Undo reverts one market at a time, because each is made in its own step."),
       gap(2),
       el("div", { class: "chips" }, [
-        button("Remove the localised comps", { small: true, kind: "gh", onclick: removeAll })
+        button("Remove the localised comps", { small: true, kind: "gh",
+          onclick: () => removeMarkets(state.existing ? state.existing.markets.slice() : []) })
       ])
     ]);
   }
@@ -320,9 +370,12 @@ const Localise = (() => {
     return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   }
 
-  async function removeAll() {
-    const answer = await Bridge.call("removeLocalised", {});
+  /* One market, or all of them. The host takes a list and removes each
+     market's folder, so removing one leaves the rest alone. */
+  async function removeMarkets(markets) {
+    const answer = await Bridge.call("removeLocalised", { markets });
     if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    for (const code of markets) state.chosen.delete(code);
     await App.refreshLocked();
     state.phase = "choose";
     state.progress = null;

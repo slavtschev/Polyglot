@@ -153,10 +153,19 @@ const Organise = (() => {
 
     /* A font can still be named by hand where it cannot be picked, so
        the control is offered either way. */
-    children.push(select(defaultFont, {
-      placeholder: state.fonts.available ? "Choose a font" : "Name a font",
-      onclick: () => openChooser(null)
-    }));
+    children.push(el("div", { class: "pair" }, [
+      select(defaultFont, {
+        placeholder: state.fonts.available ? "Choose a font" : "Name a font",
+        onclick: () => openChooser(null)
+      }),
+      defaultFont
+        ? button("Remove", { small: true, kind: "gh", onclick: clearDefaultFont })
+        : null
+    ]));
+    children.push(gap(),
+      note(defaultFont
+        ? "Every connected text layer is set in this font, in the weight it was designed in where the family has one. A market below can use a different one."
+        : "Without a default font Polyglot writes the words and leaves each layer in the font it already has."));
 
     children.push(gap(3), label("Market fonts"), gap());
 
@@ -164,21 +173,7 @@ const Organise = (() => {
       children.push(note("No market fonts yet. Markets not listed use the default font."));
     } else {
       markets.forEach((market, i) => {
-        children.push(row({
-          as: "button",
-          text: "",
-          meta: marketFonts[market],
-          metaChevron: true,
-          last: i === markets.length - 1,
-          onclick: () => openChooser(market)
-        }));
-        /* the market code is mono, the name is not */
-        const node = children[children.length - 1];
-        clear(node.querySelector(".label"));
-        node.querySelector(".label").append(
-          el("span", { class: "mn", text: market, style: "font-weight:600;margin-right:10px" }),
-          document.createTextNode(marketName(market))
-        );
+        children.push(fontRow(market, marketFonts[market], i === markets.length - 1));
       });
     }
 
@@ -188,6 +183,21 @@ const Organise = (() => {
     children.push(gap(2), note("Markets not listed use the default font."));
 
     return el("div", {}, children);
+  }
+
+  /* One market's font: the market, the font it is set in, and the two
+     things you can do to it. Changing it is the row; taking it off is a
+     button of its own, because hunting for Remove inside the chooser is
+     not an answer to "how do I undo this". */
+  function fontRow(market, font, last) {
+    return el("div", { class: `r${last ? " last" : ""}` }, [
+      el("button", { class: "lk", type: "button", onclick: () => openChooser(market) }, [
+        el("span", { class: "mn", text: market, style: "font-weight:600;margin-right:10px" }),
+        document.createTextNode(marketName(market))
+      ]),
+      el("span", { class: "m", text: font }),
+      button("Remove", { small: true, kind: "gh", onclick: () => clearMarketFont(market) })
+    ]);
   }
 
   /* ---------- choosing a font ---------- */
@@ -240,7 +250,7 @@ const Organise = (() => {
     return el("div", {}, [
       heading("Which market?", "The font you choose next is used for this market only."),
       gap(2),
-      search("Search markets", (e) => { pick.query = e.target.value; App.repaint(); }),
+      search("Search markets", (e) => { pick.query = e.target.value; App.repaint(); }, pick.query),
       gap(2),
       el("div", {}, list.length ? list : [note("Every market Polyglot knows already has a font.")]),
       gap(2),
@@ -265,6 +275,7 @@ const Organise = (() => {
     const families = state.fonts.families.filter((f) =>
       f.family.toLowerCase().includes(pick.query.toLowerCase()));
 
+    const inUse = fontsInUse();
     const sample = specimenFor(pick.market);
     const list = families.slice(0, 40).map((f) => {
       const node = row({
@@ -286,12 +297,52 @@ const Organise = (() => {
     return el("div", {}, [
       heading("Choose a font", forWhat),
       gap(2),
-      search("Search installed fonts", (e) => { pick.query = e.target.value; App.repaint(); }),
+      inUse.length && !pick.query ? label("Already in this project") : null,
+      inUse.length && !pick.query ? gap() : null,
+      inUse.length && !pick.query
+        ? el("div", {}, inUse.map((u, i) => {
+            const node = row({
+              as: "button",
+              text: u.font,
+              meta: u.where,
+              last: i === inUse.length - 1,
+              onclick: () => { pick.chosen = u.font; App.repaint(); }
+            });
+            return u.font === pick.chosen ? selected(node) : node;
+          }))
+        : null,
+      inUse.length && !pick.query ? gap(3) : null,
+      search("Search installed fonts", (e) => { pick.query = e.target.value; App.repaint(); }, pick.query),
       gap(2),
       el("div", {}, list.length ? list : [note("No installed font matches that.")]),
       gap(2),
       note("Only installed fonts are listed.")
     ]);
+  }
+
+  /* The fonts this project already uses, and what uses them.
+
+     A font set for one market is a perfectly good default, and a
+     default is a perfectly good market font. Nothing stopped either
+     before - the list simply never said so, and a name picked out of
+     two thousand installed families does not look like the same
+     decision twice. */
+  function fontsInUse() {
+    const { defaultFont, marketFonts } = state.settings;
+    const order = [];
+    const where = {};
+
+    const add = (font, used) => {
+      if (!font) return;
+      if (!where[font]) { where[font] = []; order.push(font); }
+      where[font].push(used);
+    };
+
+    add(defaultFont, "default");
+    for (const market of Object.keys(marketFonts || {}).sort()) {
+      add(marketFonts[market], market);
+    }
+    return order.map((font) => ({ font, where: where[font].join(", ") }));
   }
 
   /* Where After Effects cannot list fonts, it can still be told one.
@@ -314,6 +365,7 @@ const Organise = (() => {
       value: pick.chosen || ""
     });
     pick.input = input;
+    const inUse = fontsInUse();
 
     return el("div", {}, [
       heading("Name the font", forWhat),
@@ -321,6 +373,18 @@ const Organise = (() => {
       label("PostScript name"),
       gap(),
       input,
+      inUse.length ? gap() : null,
+      inUse.length
+        ? el("div", { class: "chips" }, [
+            el("span", { class: "l", style: "margin-right:4px", text: "In this project" }),
+            ...inUse.map((u) => button(u.font, {
+              small: true,
+              /* the same name again, without retyping it: a font one
+                 market uses is often the one the next market wants */
+              onclick: () => { input.value = u.font; input.focus(); }
+            }))
+          ])
+        : null,
       gap(2),
       note("This version of After Effects cannot list the fonts installed on " +
            "this computer, so the font has to be named. After Effects wants " +
@@ -417,6 +481,17 @@ const Organise = (() => {
   /* Sending no font at all is how the host is told to forget one. */
   async function clearMarketFont(market) {
     const answer = await Bridge.call("setMarketFont", { market });
+    if (!answer.ok) {
+      state.error = answer.error;
+    } else {
+      state.settings = await currentSettings();
+    }
+    state.picking = null;
+    App.repaint();
+  }
+
+  async function clearDefaultFont() {
+    const answer = await Bridge.call("setDefaultFont", {});
     if (!answer.ok) {
       state.error = answer.error;
     } else {

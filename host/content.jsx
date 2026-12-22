@@ -191,6 +191,36 @@
         };
     }
 
+    /* Rotate an offset the way After Effects does, so the frame can be
+       found on a layer the designer turned. Anchor, scale and rotation
+       are applied in that order, so an offset in the layer's own space
+       reaches comp space through this. */
+    function turn(x, y, degrees) {
+        if (!degrees) {
+            return { x: x, y: y };
+        }
+        var r = degrees * Math.PI / 180;
+        var cos = Math.cos(r);
+        var sin = Math.sin(r);
+        return { x: x * cos - y * sin, y: x * sin + y * cos };
+    }
+
+    function rotationOf(transform) {
+        var names = ["Rotation", "Z Rotation"];
+        var i, prop;
+        for (i = 0; i < names.length; i++) {
+            try {
+                prop = transform.property(names[i]);
+                if (prop) {
+                    return prop.value;
+                }
+            } catch (e) {
+                /* a 3D layer has Z Rotation, a 2D one has Rotation */
+            }
+        }
+        return 0;
+    }
+
     /* Spike 5: anchor in the middle, then scale and position. The frame
        is the layer's own rendered size as the designer left it, not the
        comp: D-05 says a logo "stays inside the layer's current size",
@@ -198,11 +228,41 @@
        doing that. Measured before the source is replaced, because
        replaceSource changes layer.width. */
     function placeFile(layer, item, variable, settings, comp) {
-        var scaleBefore = layer.property("Transform").property("Scale").value;
+        var transform = layer.property("Transform");
+        var anchorProp = transform.property("Anchor Point");
+        var scaleProp = transform.property("Scale");
+        var positionProp = transform.property("Position");
+
+        var scaleBefore = scaleProp.value;
+        var anchorBefore = anchorProp.value;
+        var positionBefore = positionProp.value;
+        var rotation = rotationOf(transform);
+
         var frame = {
             w: layer.width * (scaleBefore[0] / 100),
             h: layer.height * (scaleBefore[1] / 100)
         };
+
+        /* Where that frame is, not only how big it is.
+
+           PGFit answers with the position of the anchor measured from the
+           frame's own top-left corner, so that corner has to be found in
+           the space the layer's Position is written in. A point of the
+           source lands at position + turn((point - anchor) * scale), so
+           the corner (0, 0) is position - turn(anchor * scale).
+
+           Without this the frame-relative answer went straight into
+           Position, which placed every layer as though its frame began at
+           the comp's origin: the right size in the wrong place, unless
+           the layer happened to sit at the origin already. */
+        var corner = turn(-anchorBefore[0] * (scaleBefore[0] / 100),
+                          -anchorBefore[1] * (scaleBefore[1] / 100), rotation);
+        var origin = { x: positionBefore[0] + corner.x, y: positionBefore[1] + corner.y };
+
+        /* An animated transform is the designer's work. Replacing the
+           source is still right; fighting the keyframes is not, and
+           setValue on a keyframed property throws. */
+        var animated = anchorProp.numKeys > 0 || scaleProp.numKeys > 0 || positionProp.numKeys > 0;
 
         layer.replaceSource(item, false);
 
@@ -220,19 +280,47 @@
                 (own && own.focus) ? own.focus : null);
         }
 
-        layer.property("Transform").property("Anchor Point")
-            .setValue([item.width / 2, item.height / 2]);
-        layer.property("Transform").property("Scale")
-            .setValue([placed.scalePercent, placed.scalePercent]);
-        layer.property("Transform").property("Position")
-            .setValue([placed.position.x, placed.position.y]);
+        if (!animated) {
+            var moved = turn(placed.position.x, placed.position.y, rotation);
+            anchorProp.setValue(sameShape(anchorBefore, item.width / 2, item.height / 2));
+            scaleProp.setValue(sameShape(scaleBefore, placed.scalePercent, placed.scalePercent));
+            positionProp.setValue(sameShape(positionBefore, origin.x + moved.x, origin.y + moved.y));
+        }
 
         var length = (variable.type === "Footage")
             ? applyLength(layer, forAll.length || "Trim", comp)
             : null;
 
-        return { placed: placed, length: length };
+        return { placed: placed, length: length, animated: animated };
     }
+
+    /* A 3D layer's Position, Anchor Point and Scale have three values,
+       and After Effects refuses two. The third is left as it was. */
+    function sameShape(before, x, y) {
+        if (before && before.length > 2) {
+            return [x, y, before[2]];
+        }
+        return [x, y];
+    }
+
+    /* Where a file fetched from a link should land.
+
+       Not a temporary folder: After Effects keeps a path, not a copy,
+       so a download in /tmp is a project that loses its footage the
+       next time the machine tidies up. It goes beside the project, in
+       a folder named for what it holds - which also means the project
+       and its downloads travel together. */
+    PGHost.register("downloadFolder", function () {
+        var proj = app.project;
+        if (!proj || !proj.file) {
+            return PGHost.fail("Save the project first, so Polyglot knows where to put the file it downloads.");
+        }
+        var folder = new Folder(proj.file.parent.fsName + "/Polyglot downloads");
+        if (!folder.exists && !folder.create()) {
+            return PGHost.fail("Polyglot could not make a folder for downloads beside the project.");
+        }
+        return PGHost.ok({ path: folder.fsName });
+    });
 
     PGHost.register("setFile", function (args) {
         var market = (args && args.market) ? String(args.market) : null;
@@ -266,6 +354,7 @@
             var touched = 0;
             var scale = {};
             var enlarged = [];
+            var animated = [];
             var i, j, layers, layer, outcome;
 
             for (i = 0; i < comps.length; i++) {
@@ -278,6 +367,9 @@
                     touched++;
                     outcome = placeFile(layer, item, variable, settings, comps[i]);
                     scale[comps[i].name] = PGRound(outcome.placed.scalePercent);
+                    if (outcome.animated) {
+                        animated.push({ comp: comps[i].name, layer: layer.name });
+                    }
                     if (PGFit.footageNeedsAPerson(outcome.placed, 120)) {
                         enlarged.push({
                             comp: comps[i].name,
@@ -304,7 +396,8 @@
                 variable: name,
                 file: path,
                 layers: touched,
-                enlarged: enlarged
+                enlarged: enlarged,
+                animated: animated
             });
         });
     });
@@ -530,12 +623,17 @@
         PGHost.trace("applyText " + market + "/" + name);
         var comps = marketComps(market);
         PGHost.trace("  comps: " + comps.length);
-        /* The PostScript name, not the family. Older stores kept only the
-           family, so fall back to resolving it here. */
-        var font = (data.marketFontsPS && data.marketFontsPS[market]) || data.defaultFontPS || null;
-        if (!font) {
-            font = resolvePostScript((data.marketFonts && data.marketFonts[market]) || data.defaultFont);
+        /* The family the market is set to, and the PostScript name the
+           chooser resolved for it. The family is what lets a layer keep
+           the weight it was designed in: the stored PostScript name is
+           one face, usually Regular, and writing it everywhere turned a
+           Light headline into a Regular one. */
+        var family = (data.marketFonts && PGGet(data.marketFonts, market)) || data.defaultFont || null;
+        var fallbackFont = (data.marketFontsPS && PGGet(data.marketFontsPS, market)) || data.defaultFontPS || null;
+        if (!fallbackFont) {
+            fallbackFont = resolvePostScript(family);
         }
+        var faces = {};
         var settings = (data.settings && data.settings[name] && data.settings[name].forAll) || {};
         var autoScale = settings.autoScale !== false;
 
@@ -550,10 +648,6 @@
         var designed = data.designed || {};
         var learned = {};
 
-        /* One measurement for the whole write. The width of a string at a
-           given size depends on the font and the characters, not on which
-           comp the layer sits in, so measuring per layer would make five
-           throwaway layers where one will do. */
         var measured = null;
         var measuredFor = null;
 
@@ -565,12 +659,6 @@
                     continue;
                 }
                 touched++;
-                if (autoScale && text && measuredFor !== text) {
-                    PGHost.trace("  measuring");
-                    measured = measurePointText(layer, text, font);
-                    measuredFor = text;
-                    PGHost.trace("  measured: " + (measured ? measured.widthPerPoint + " per point" : "failed"));
-                }
                 var key = comps[i].name + "\u0000" + layer.name;
                 var base = designed[key];
                 if (!base) {
@@ -578,10 +666,35 @@
                     base = {
                         size: asDesigned.fontSize,
                         leading: asDesigned.leading,
-                        autoLeading: asDesigned.autoLeading
+                        autoLeading: asDesigned.autoLeading,
+                        style: styleOf(asDesigned)
                     };
                     designed[key] = base;
                     learned[key] = base;
+                } else if (!base.style) {
+                    /* learned before the style was kept: take it now,
+                       from the layer as it stands */
+                    base.style = styleOf(layer.property("Source Text").value);
+                    designed[key] = base;
+                    learned[key] = base;
+                }
+
+                /* This layer's own face: the market's family in the
+                   weight the layer was designed in, where that family
+                   has one. */
+                var font = faceFor(family, base.style, fallbackFont, faces);
+
+                /* One measurement per string and face. The width of a
+                   string at a given size depends on the font and the
+                   characters, not on which comp the layer sits in, so
+                   measuring per layer would make five throwaway layers
+                   where one will do - but two layers in two weights are
+                   two different measurements. */
+                if (autoScale && text && measuredFor !== text + "\u0000" + font) {
+                    PGHost.trace("  measuring");
+                    measured = measurePointText(layer, text, font);
+                    measuredFor = text + "\u0000" + font;
+                    PGHost.trace("  measured: " + (measured ? measured.widthPerPoint + " per point" : "failed"));
                 }
 
                 PGHost.trace("  writeOne " + comps[i].name + " / " + layer.name);
@@ -610,14 +723,47 @@
     }
 
     function resolvePostScript(family) {
-        if (!family || !app.fonts || typeof app.fonts.getFontsByFamilyNameAndStyleName !== "function") {
+        return styledPostScript(family, "Regular");
+    }
+
+    /* One family, one weight, one PostScript name - or nothing, if this
+       family has no such weight or this host cannot look fonts up. */
+    function styledPostScript(family, style) {
+        if (!family || !style || !app.fonts ||
+                typeof app.fonts.getFontsByFamilyNameAndStyleName !== "function") {
             return null;
         }
-        var found = app.fonts.getFontsByFamilyNameAndStyleName(String(family), "Regular");
+        var found = app.fonts.getFontsByFamilyNameAndStyleName(String(family), String(style));
         if (found && found.length && found[0].isSubstitute !== true) {
             return String(found[0].postScriptName);
         }
         return null;
+    }
+
+    /* The weight a layer was designed in, kept across the change of
+       family: Light headlines stay light in every market whose font has
+       a Light. Where it does not, the market's own face is used, which
+       is what the chooser resolved - so the text is never left in a font
+       the market cannot read. */
+    function faceFor(family, style, fallback, cache) {
+        if (!family || !style) {
+            return fallback;
+        }
+        var key = family + "\u0000" + style;
+        if (PGHas(cache, key)) {
+            return cache[key];
+        }
+        var face = styledPostScript(family, style) || fallback;
+        cache[key] = face;
+        return face;
+    }
+
+    function styleOf(doc) {
+        try {
+            return doc.fontStyle ? String(doc.fontStyle) : null;
+        } catch (e) {
+            return null;
+        }
     }
 
     function writeOne(layer, text, font, autoScale, measured, base) {
