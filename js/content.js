@@ -29,7 +29,8 @@ const Content = (() => {
        market and variable. Typing used to go into After Effects the
        moment a field lost focus, which meant every half-written line
        was an edit to the project and an undo step of its own. */
-    drafts: {}
+    drafts: {},
+    fitting: null      /* the variable whose fit switch is working */
   };
 
   function keyOf(market, variable) {
@@ -242,8 +243,85 @@ const Content = (() => {
                [el("span", { class: "sq warn" }), `Scaled to ${cell.scaledTo}%`])
           : null
       ]),
-      area
+      area,
+      fitRow(cell)
     ]);
+  }
+
+  /* Scale-to-fit, under the words it applies to. It lived in Connect,
+     with the rest of a variable's settings, which is where it is decided
+     but not where it is found out about: text turns out to be too long
+     while it is being typed, and this is where a person is standing when
+     that happens. The setting is still the variable's, so the row says
+     so rather than letting it read as this market's. */
+  function fitRow(cell) {
+    if (!cell.fit) return null;
+    const on = cell.fit.on;
+    const can = cell.fit.can;
+    const busy = state.fitting === cell.variable;
+
+    if (!can) {
+      /* Spike 4: point text has no box, so there is nothing to fit it
+         to. A switch that cannot do anything is worse than a sentence
+         saying why. */
+      return el("div", { class: "fit-row" }, [
+        el("span", { class: "sq todo" }),
+        el("span", { class: "m", text: cell.fit.point
+          ? `Point text — no box to shrink into. Paragraph text can be scaled.`
+          : `Not connected to a text layer yet.` })
+      ]);
+    }
+
+    return el("div", { class: "fit-row" }, [
+      el("button", {
+        class: `sw${on ? " on" : ""}`,
+        type: "button",
+        role: "switch",
+        disabled: busy,
+        "aria-checked": on ? "true" : "false",
+        "aria-label": `Shrink ${cell.variable} to fit its box`,
+        onclick: () => setFit(cell, !on)
+      }),
+      el("span", { text: busy ? "Writing…" : "Shrink to fit the box" }),
+      el("span", { class: "m sp", text: cell.fit.point
+        ? `every market · ${cell.fit.point} point-text layer${cell.fit.point === 1 ? "" : "s"} unaffected`
+        : "every market" })
+    ]);
+  }
+
+  /* How much had to shrink, in one line. Listing every comp is a wall
+     of names on a 460px panel - ten of them for one variable across two
+     markets - and the only one worth reading is the tightest, since
+     that is the one Check flags. */
+  function scaledSays(scaled) {
+    const worst = scaled.reduce((a, b) => (b.percent < a.percent ? b : a));
+    return scaled.length === 1
+      ? `${worst.comp} scaled to ${worst.percent}%`
+      : `scaled in ${scaled.length} comps, tightest ${worst.comp} at ${worst.percent}%`;
+  }
+
+  /* Writes the setting, then the words again in every market that has
+     them: the fit is worked out as the text is written, so a switch that
+     did not rewrite would change nothing until the next edit. */
+  async function setFit(cell, on) {
+    state.fitting = cell.variable;
+    App.repaint();
+
+    const answer = await Bridge.call("setTextFit", { variable: cell.variable, on });
+    state.fitting = null;
+    if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
+
+    const d = answer.data;
+    const where = d.markets.length === 1 ? d.markets[0] : `${d.markets.length} markets`;
+    state.good = true;
+    state.message = !d.markets.length
+      ? `${cell.variable} will ${on ? "shrink to fit" : "keep its size"}. No market has text for it yet.`
+      : (on
+          ? (d.scaled.length
+              ? `Shrinking to fit. Written in ${where}, ${scaledSays(d.scaled)}.`
+              : `Shrinking to fit. Written in ${where}; nothing needed to shrink.`)
+          : `Back to the designed size in ${where}.`);
+    await reload();
   }
 
   /* Footage and logo take a file: the name, what it is, and the one
@@ -447,7 +525,7 @@ const Content = (() => {
     const n = drafts.length;
     state.good = true;
     state.message = scaled.length
-      ? `Written. Scaled to fit in ${scaled.length} comp${scaled.length === 1 ? "" : "s"}: ${scaled.map((s) => `${s.comp} ${s.percent}%`).join(", ")}.`
+      ? `Written. ${scaledSays(scaled)}.`
       : `Written into the comps: ${n === 1 ? drafts[0].variable : `${n} fields`}.`;
     await reload();
   }

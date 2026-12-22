@@ -445,6 +445,56 @@
         return null;
     }
 
+    /* Per text variable: whether scaling is on, and what its layers are.
+       "paragraph" text has a box with a size to fit; "point" text has
+       none, so no amount of asking will shrink it (Spike 4). */
+    function fitStates(data, variables) {
+        var out = {};
+        var comps = masterComps();
+        var settings = data.settings || {};
+        var i, j, v, layers, layer, paragraph, point, forAll;
+
+        for (i = 0; i < variables.length; i++) {
+            v = variables[i];
+            if (v.type !== "Text") {
+                continue;
+            }
+            paragraph = 0;
+            point = 0;
+            for (j = 0; j < comps.length; j++) {
+                layers = markedLayers(comps[j], v.name, 0, {}, []);
+                countKinds(layers);
+            }
+            forAll = (PGGet(settings, v.name) || {}).forAll || {};
+            out[v.name] = {
+                on: forAll.autoScale !== false,
+                paragraph: paragraph,
+                point: point,
+                can: paragraph > 0
+            };
+        }
+        return out;
+
+        function countKinds(layers) {
+            var k, text;
+            for (k = 0; k < layers.length; k++) {
+                if (!(layers[k] instanceof TextLayer)) {
+                    continue;
+                }
+                try {
+                    text = layers[k].property("Source Text").value;
+                } catch (e) {
+                    continue;
+                }
+                if (text.boxText) {
+                    paragraph++;
+                } else {
+                    point++;
+                }
+            }
+        }
+    }
+
     PGHost.register("contentTable", function () {
         var data = PGStore.read();
         var content = data.content || {};
@@ -452,6 +502,13 @@
         var i, j, v, market, cells, resolved, flagged;
 
         var variables = data.variables;
+
+        /* Whether each text variable is set to scale, and whether its
+           layers can be scaled at all. Worked out once over the master
+           comps rather than per market: a market's comps are copies, so
+           a headline that is point text in the master is point text in
+           every one of them. */
+        var fitting = fitStates(data, variables);
 
         var master = { market: null, label: "Master", cells: [] };
         for (j = 0; j < variables.length; j++) {
@@ -499,7 +556,12 @@
                        beside the text the way the board does. The worst
                        comp, since that is the one a person would look
                        at; null when nothing was scaled. */
-                    scaledTo: worstFit(content, market, v.name)
+                    scaledTo: worstFit(content, market, v.name),
+                    /* Text: whether it is set to shrink to fit, and
+                       whether anything here can. The switch belongs
+                       beside the words, where the person finds out that
+                       they are too long. */
+                    fit: v.type === "Text" ? PGGet(fitting, v.name) : null
                 });
             }
             rows.push({ market: market, cells: cells, missing: flagged, comps: marketComps(market).length });
@@ -618,31 +680,7 @@
             if (resolved.loop) {
                 return PGHost.fail("That would make two markets take their text from each other.");
             }
-            var applied = applyText(market, name, resolved.text, after);
-
-            /* Keep what the fit came out at, per comp. Check needs it to
-               flag anything below 70%, and recomputing there would mean
-               measuring the whole project again for a number that was
-               just worked out. */
-            PGStore.update(function (d) {
-                if (!d.content[market]) {
-                    d.content[market] = {};
-                }
-                if (!d.content[market][name]) {
-                    d.content[market][name] = {};
-                }
-                d.content[market][name].fit = applied.fit;
-
-                if (!d.designed) {
-                    d.designed = {};
-                }
-                var k;
-                for (k in applied.learned) {
-                    if (applied.learned.hasOwnProperty(k)) {
-                        d.designed[k] = applied.learned[k];
-                    }
-                }
-            });
+            var applied = writeInto(market, name, resolved.text, after);
 
             return PGHost.ok({
                 market: market,
@@ -651,6 +689,101 @@
                 from: resolved.from,
                 layers: applied.layers,
                 scaled: applied.scaled
+            });
+        });
+    });
+
+    /* The text into the comps, and what came of it into the store. Two
+       callers: typing it, and turning scale-to-fit on or off, which has
+       to write the words again for the switch to mean anything. */
+    function writeInto(market, name, text, data) {
+        var applied = applyText(market, name, text, data);
+
+        /* Keep what the fit came out at, per comp. Check needs it to
+           flag anything below 70%, and recomputing there would mean
+           measuring the whole project again for a number that was
+           just worked out. */
+        PGStore.update(function (d) {
+            if (!d.content) {
+                d.content = {};
+            }
+            if (!d.content[market]) {
+                d.content[market] = {};
+            }
+            if (!d.content[market][name]) {
+                d.content[market][name] = {};
+            }
+            d.content[market][name].fit = applied.fit;
+
+            if (!d.designed) {
+                d.designed = {};
+            }
+            var k;
+            for (k in applied.learned) {
+                if (applied.learned.hasOwnProperty(k)) {
+                    d.designed[k] = applied.learned[k];
+                }
+            }
+        });
+
+        return applied;
+    }
+
+    /* Scale-to-fit, from where the words are typed rather than from the
+       variable's settings in Connect. The setting is the variable's, so
+       it holds in every market, and every market that has text for it is
+       written again - a switch that only took effect where you happened
+       to be standing would be a worse lie than no switch at all. */
+    PGHost.register("setTextFit", function (args) {
+        var name = args ? String(args.variable) : "";
+        var on = !(args && args.on === false);
+        var data = PGStore.read();
+        var variable = variableNamed(data, name);
+
+        if (!variable) {
+            return PGHost.fail("There is no variable called '" + name + "'.");
+        }
+        if (variable.type !== "Text") {
+            return PGHost.fail("Only text is scaled to fit.");
+        }
+
+        return PGHost.undoGroup("Polyglot: scale " + name + (on ? " to fit" : " no longer"), function () {
+            var after = PGStore.update(function (d) {
+                if (!d.settings) {
+                    d.settings = {};
+                }
+                if (!d.settings[name]) {
+                    d.settings[name] = { forAll: {}, perLayer: {} };
+                }
+                if (!d.settings[name].forAll) {
+                    d.settings[name].forAll = {};
+                }
+                d.settings[name].forAll.autoScale = on;
+            });
+
+            var markets = PGLocalised.markets();
+            var written = [];
+            var scaled = [];
+            var i, resolved, applied;
+
+            for (i = 0; i < markets.length; i++) {
+                resolved = resolve(after.content || {}, markets[i], name, 0);
+                if (resolved.loop || !resolved.text) {
+                    continue;           /* nothing of this market's to write */
+                }
+                applied = writeInto(markets[i], name, resolved.text, after);
+                written.push(markets[i]);
+                scaled = scaled.concat(applied.scaled || []);
+                /* the designed sizes just learned matter to the next
+                   market, so the store is read again */
+                after = PGStore.read();
+            }
+
+            return PGHost.ok({
+                variable: name,
+                on: on,
+                markets: written,
+                scaled: scaled
             });
         });
     });

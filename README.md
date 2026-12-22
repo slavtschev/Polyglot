@@ -172,6 +172,25 @@ Apply (Enter applies the field you are in). A field waiting to be
 written says "Not applied", and so does the market in the list, so
 nothing is lost by walking away.
 
+**Scale-to-fit is under the words it applies to.** It lived in Connect
+with the rest of a variable's settings, which is where it is decided but
+not where it is found out about: text turns out to be too long while it
+is being typed, and Content is where a person is standing when that
+happens. The switch is still the variable's - the row says "every
+market" rather than letting it read as this market's - and point text
+gets a sentence about having no box to shrink into instead of a switch
+that cannot do anything.
+
+Turning it on or off writes the words again in every market that has
+them, from either screen. The fit is worked out as the text is written,
+so a switch that only saved the setting would change nothing until
+somebody next edited a field, and a switch that only wrote the market
+you happened to be looking at would be a worse lie than no switch.
+
+Real time, as far as After Effects allows: a write across five comps is
+about 650ms, so fitting on every keystroke would stutter. It happens on
+Apply and on the switch, and the percentage is on screen immediately.
+
 A market can take its text from another ("= DE"), and its footage and
 logo stay its own. **Write again** writes a market's stored text into
 the comps as it stands, for when the two have come apart — comps

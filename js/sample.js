@@ -230,6 +230,27 @@ const Sample = (() => {
     return how.place === "suffix" ? `${stem}_${market}` : `${market}_${stem}`;
   }
 
+  /* What the host works out from the master's layers: whether the
+     variable is set to shrink, and whether any of its layers is
+     paragraph text and so has a box to shrink into. */
+  function fitStateOf(name) {
+    const known = SETTINGS[name];
+    const layers = known ? known.layers : [];
+    let paragraph = layers.filter((l) => l.kind === "paragraph").length;
+    const point = layers.filter((l) => l.kind === "point").length;
+    /* A variable the fixture has no settings for, but that Connect says
+       is on layers, is ordinary paragraph text. Without this the sample
+       showed three of its six variables as unconnected. */
+    if (!known) {
+      const v = answers.getVariables.variables.find((x) => x.name === name);
+      paragraph = (v && v.marks) || 0;
+    }
+    return {
+      on: !known || known.forAll.autoScale !== false,
+      paragraph, point, can: paragraph > 0
+    };
+  }
+
   function schemeNow() {
     return answers.naming || {
       place: answers.localised.chosen.length ? "suffix" : "prefix",
@@ -454,6 +475,37 @@ const Sample = (() => {
         }
       } };
     }
+    if (name === "setTextFit") {
+      const v = answers.getVariables.variables.find((x) => x.name === args.variable);
+      if (!v) return { ok: false, error: `There is no variable called '${args.variable}'.` };
+      if (v.type !== "Text") return { ok: false, error: "Only text is scaled to fit." };
+
+      const known = SETTINGS[args.variable];
+      if (known) known.forAll.autoScale = args.on;
+
+      /* as the host does: every market that has text for it is written
+         again, because the fit is worked out as the text is written */
+      const markets = [];
+      const scaled = [];
+      for (const m of answers.localised.markets) {
+        const cell = answers.content[m] && answers.content[m][args.variable];
+        const text = cell && (cell.text || cell.from);
+        if (!text) continue;
+        markets.push(m);
+        if (args.on) {
+          cell.fit = {};
+          OUTPUTS.forEach((c, i) => {
+            const percent = Math.max(62, 100 - String(cell.text || "").length * 2 - i * 5);
+            const comp = nameFor(c, m, schemeNow());
+            cell.fit[comp] = percent;
+            if (percent < 100) scaled.push({ comp, percent });
+          });
+        } else {
+          cell.fit = {};
+        }
+      }
+      return { ok: true, data: { variable: args.variable, on: args.on, markets, scaled } };
+    }
     if (name === "setVariableSettings") {
       const known = SETTINGS[args.variable];
       if (known) Object.assign(known.forAll, args.forAll);
@@ -498,7 +550,8 @@ const Sample = (() => {
             set: v.type === "Text" ? !!r.text : !!file,
             file,
             scaledTo: worst !== null && worst < 100 ? worst : null,
-            enlargedTo: most !== null && most > 100 ? most : null
+            enlargedTo: most !== null && most > 100 ? most : null,
+            fit: v.type === "Text" ? fitStateOf(v.name) : null
           };
         });
         return { market: m, cells, missing, comps: 5 };

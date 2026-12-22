@@ -23,7 +23,9 @@ const Settings = (() => {
     data: null,
     error: null,
     openLayer: null,     /* ref of the layer whose exception is open */
-    variable: null
+    variable: null,
+    busy: false,         /* while the fit switch writes the text again */
+    said: null           /* what that write came to */
   };
 
   function open(variableName, onClose) {
@@ -32,6 +34,8 @@ const Settings = (() => {
     state.data = null;
     state.error = null;
     state.openLayer = null;
+    state.busy = false;
+    state.said = null;
   }
 
   async function load() {
@@ -92,10 +96,13 @@ const Settings = (() => {
             role: "switch",
             "aria-checked": d.forAll.autoScale ? "true" : "false",
             "aria-label": "Scale text down to fit its box",
-            onclick: () => change({ autoScale: !d.forAll.autoScale })
+            disabled: state.busy,
+            onclick: () => changeFit(!d.forAll.autoScale)
           }),
-          el("span", { text: "Scale text down to fit its box" })
-        ])
+          el("span", { text: state.busy ? "Writing\u2026" : "Scale text down to fit its box" })
+        ]),
+        state.said ? gap(2) : null,
+        state.said ? el("div", { class: "msg ok", text: state.said }) : null
       ]);
     }
 
@@ -117,6 +124,26 @@ const Settings = (() => {
       el("div", { class: "sg" }, options.map((o) =>
         el("button", { class: o === value ? "on" : "", type: "button", text: o, onclick: () => onPick(o) })))
     ]);
+  }
+
+  /* The same call Content makes, rather than only writing the setting:
+     the fit is worked out as the text is written, so a switch that did
+     not write again would leave the comps as they were until somebody
+     edited the words. */
+  async function changeFit(on) {
+    state.busy = true;
+    state.said = null;
+    App.repaint();
+
+    const answer = await Bridge.call("setTextFit", { variable: state.variable, on });
+    state.busy = false;
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+
+    const d = answer.data;
+    state.said = !d.markets.length
+      ? "Saved. No market has text for this yet."
+      : `Written again in ${d.markets.length} market${d.markets.length === 1 ? "" : "s"}.`;
+    await reload();
   }
 
   async function change(forAll) {
