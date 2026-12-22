@@ -121,19 +121,20 @@ var PGLocalised = {};
            so the plan counts what is missing. It used to count markets x
            outputs, which promised 25 comps where it would make 7. */
         index = compIndex();
+        var how = PGName.scheme(PGStore.read());
         already = 0;
         toMake = 0;
         fresh = 0;
         for (i = 0; i < markets.length; i++) {
             for (j = 0; j < outputs.length; j++) {
-                if (PGHas(index, outputs[j].name + "_" + markets[i])) {
+                if (PGHas(index, PGName.nameFor(outputs[j].name, markets[i], how))) {
                     already++;
                 } else {
                     toMake++;
                 }
             }
             /* a market with none of its comps needs its precomps too */
-            if (!marketHasAny(index, outputs, markets[i])) {
+            if (!marketHasAny(index, outputs, markets[i], how)) {
                 fresh++;
             }
         }
@@ -181,10 +182,10 @@ var PGLocalised = {};
         return n;
     }
 
-    function marketHasAny(index, outputs, market) {
+    function marketHasAny(index, outputs, market, how) {
         var i;
         for (i = 0; i < outputs.length; i++) {
-            if (PGHas(index, outputs[i].name + "_" + market)) {
+            if (PGHas(index, PGName.nameFor(outputs[i].name, market, how))) {
                 return true;
             }
         }
@@ -214,6 +215,7 @@ var PGLocalised = {};
         }
 
         var names = connectedNames();
+        var how = PGName.scheme(PGStore.read());
 
         return PGHost.undoGroup("Polyglot: localise " + market, function () {
             var made = { comps: [], precomps: [] };
@@ -231,28 +233,37 @@ var PGLocalised = {};
             var folders = {
                 market: market,
                 precompsAt: ROOT + "/" + market + "/" + PRECOMPS,
-                precomps: null                  /* made on first copy only */
+                made: {}                        /* path -> folder, on first use */
             };
 
             for (i = 0; i < outputs.length; i++) {
                 output = outputs[i];
 
-                if (findComp(output.name + "_" + market)) {
+                if (findComp(PGName.nameFor(output.name, market, how))) {
                     continue;                   /* already localised */
                 }
 
                 copy = output.duplicate();
-                copy.name = output.name + "_" + market;
+                copy.name = PGName.nameFor(output.name, market, how);
                 folder = ensureFolder(ROOT + "/" + market + "/" + OUTPUT + withPath(pathOf(output)));
                 copy.parentFolder = folder;
                 made.comps.push(copy.name);
 
-                relink(copy, market, names, copiesOfPrecomp, made, folders, 0);
+                relink(copy, market, names, copiesOfPrecomp, made, folders, how, 0);
             }
 
             PGStore.update(function (d) {
                 if (!contains(d.markets, market)) {
                     d.markets.push(market);
+                }
+                /* Settle the scheme here, with the first market. Without
+                   this, "a project with markets was made by the older
+                   build, so its comps are suffixed" - which is what an
+                   unset scheme means - would catch this project as soon
+                   as it had one market, and name the second one the old
+                   way. */
+                if (!d.naming) {
+                    d.naming = { place: how.place, strip: how.strip };
                 }
             });
 
@@ -268,7 +279,7 @@ var PGLocalised = {};
     /* Depth first: a precomp holding a connected layer is copied and the
        copy is pointed at, so no two markets share one. A precomp with
        nothing connected inside is left alone and stays shared. */
-    function relink(comp, market, names, copies, made, folders, depth) {
+    function relink(comp, market, names, copies, made, folders, how, depth) {
         if (depth > MAX_DEPTH) {
             throw new Error("Precomps are nested more than " + MAX_DEPTH + " deep.");
         }
@@ -291,24 +302,29 @@ var PGLocalised = {};
             }
 
             copy = source.duplicate();
-            copy.name = source.name + "_" + market;
-            copy.parentFolder = precompsFolder(folders);
+            copy.name = PGName.nameFor(source.name, market, how);
+            /* in the shape it had, as the outputs are: a market with
+               forty precomp copies in one folder is a folder nobody
+               reads twice */
+            copy.parentFolder = precompsFolder(folders, pathOf(source));
             copies[source.id] = copy;
             made.precomps.push(copy.name);
 
             layer.replaceSource(copy, false);
-            relink(copy, market, names, copies, made, folders, depth + 1);
+            relink(copy, market, names, copies, made, folders, how, depth + 1);
         }
     }
 
     /* Made the first time a precomp is actually copied, so a market
        whose outputs have no precomps of ours is not given an empty
-       folder to wonder about. */
-    function precompsFolder(folders) {
-        if (!folders.precomps) {
-            folders.precomps = ensureFolder(folders.precompsAt);
+       folder to wonder about - and one per sub-folder the precomps came
+       from, so the copies sit the way the originals did. */
+    function precompsFolder(folders, path) {
+        var at = folders.precompsAt + withPath(path);
+        if (!PGHas(folders.made, at)) {
+            folders.made[at] = ensureFolder(at);
         }
-        return folders.precomps;
+        return folders.made[at];
     }
 
     /* ---------- folders ---------- */
@@ -354,7 +370,10 @@ var PGLocalised = {};
             parts.unshift(folder.name);
             folder = folder.parentFolder;
         }
-        if (parts.length && parts[0] === "Output") {
+        /* The top folder is not repeated inside the market's own: a comp
+           from Output/Digital goes to <market>/Output/Digital, and a
+           precomp from Precomps/Loops to <market>/Precomps/Loops. */
+        if (parts.length && (parts[0] === "Output" || parts[0] === PRECOMPS)) {
             parts.shift();
         }
         return parts.join("/");
@@ -404,13 +423,14 @@ var PGLocalised = {};
        for; only the project says which of them are still there. */
     function census(data, outputs, index) {
         var rows = [];
+        var how = PGName.scheme(data);
         var i, j, present, cells, name;
 
         for (i = 0; i < data.markets.length; i++) {
             cells = [];
             present = 0;
             for (j = 0; j < outputs.length; j++) {
-                name = outputs[j].name + "_" + data.markets[i];
+                name = PGName.nameFor(outputs[j].name, data.markets[i], how);
                 if (PGHas(index, name)) {
                     cells.push(true);
                     present++;
@@ -494,6 +514,7 @@ var PGLocalised = {};
         var wanted = (args && args.markets) ? args.markets : [];
         var index = compIndex();
         var outputs = outputComps();
+        var how = PGName.scheme(PGStore.read());
         var refused = [];
         var forgot = [];
         var i, j, name, found;
@@ -501,7 +522,7 @@ var PGLocalised = {};
         for (i = 0; i < wanted.length; i++) {
             found = false;
             for (j = 0; j < outputs.length; j++) {
-                name = outputs[j].name + "_" + wanted[i];
+                name = PGName.nameFor(outputs[j].name, wanted[i], how);
                 if (PGHas(index, name)) {
                     found = true;
                 }
@@ -533,6 +554,181 @@ var PGLocalised = {};
             return PGHost.ok({ markets: forgot });
         });
     });
+
+    /* ---------- what the comps are called ---------- */
+
+    PGHost.register("namingSettings", function () {
+        var data = PGStore.read();
+        var how = PGName.scheme(data);
+        var outputs = outputComps();
+        var names = nameList(outputs);
+        var market = data.markets.length ? data.markets[0] : "SE";
+        var index = compIndex();
+        var made = 0;
+        var i, j;
+
+        for (i = 0; i < data.markets.length; i++) {
+            for (j = 0; j < outputs.length; j++) {
+                if (PGHas(index, PGName.nameFor(outputs[j].name, data.markets[i], how))) {
+                    made++;
+                }
+            }
+        }
+
+        return PGHost.ok({
+            place: how.place,
+            strip: how.strip,
+            chosen: how.set,
+            /* what a prefix would do to real comps, rather than to an
+               example nobody has */
+            preview: PGName.preview(names, market, how),
+            market: market,
+            outputs: names.length,
+            /* the prefix every output already shares, if there is one */
+            suggestion: PGName.commonPrefix(names),
+            /* how many comps a change would rename */
+            localised: made
+        });
+    });
+
+    /* Changing the scheme renames the comps that are already made. It is
+       not offered as a choice: the panel finds a localised comp by
+       building its name, so comps left under the old scheme would read
+       as missing, and the project would hold two schemes at once. */
+    PGHost.register("setNaming", function (args) {
+        var place = (args && args.place === "suffix") ? "suffix" : "prefix";
+        var strip = (args && args.strip) ? String(args.strip) : "";
+        var data = PGStore.read();
+        var was = PGName.scheme(data);
+        var now = { place: place, strip: strip, set: true };
+
+        if (was.place === now.place && was.strip === now.strip && was.set) {
+            return PGHost.ok({ renamed: 0, place: place, strip: strip });
+        }
+
+        var outputs = outputComps();
+
+        return PGHost.undoGroup("Polyglot: rename the localised comps", function () {
+            var renames = {};
+            var renamed = 0;
+            var i, j, from, to, comp, folder;
+
+            for (i = 0; i < data.markets.length; i++) {
+                for (j = 0; j < outputs.length; j++) {
+                    from = PGName.nameFor(outputs[j].name, data.markets[i], was);
+                    to = PGName.nameFor(outputs[j].name, data.markets[i], now);
+                    comp = findComp(from);
+                    if (comp && from !== to) {
+                        comp.name = to;
+                        renames[from] = to;
+                        renamed++;
+                    }
+                }
+
+                /* The precomp copies, which are named the same way. They
+                   are found in the market's own Precomps folder rather
+                   than by guessing at names, because their base names
+                   are whatever the designer called them. */
+                folder = folderAt(ROOT + "/" + data.markets[i] + "/" + PRECOMPS);
+                renamed += renameInside(folder, data.markets[i], was, now, renames);
+            }
+
+            PGStore.update(function (d) {
+                d.naming = { place: place, strip: strip };
+                rekey(d, renames);
+            });
+
+            return PGHost.ok({ renamed: renamed, place: place, strip: strip });
+        });
+    });
+
+    /* A folder of precomp copies, renamed in place. Only comps whose
+       name carries this market under the old scheme are touched. */
+    function renameInside(folder, market, was, now, renames) {
+        if (!folder) {
+            return 0;
+        }
+        var n = 0;
+        var i, item, base, to;
+
+        for (i = 1; i <= folder.numItems; i++) {
+            item = folder.item(i);
+            if (item instanceof FolderItem) {
+                n += renameInside(item, market, was, now, renames);
+                continue;
+            }
+            if (!(item instanceof CompItem) || !PGName.carries(item.name, market, was)) {
+                continue;
+            }
+            base = baseUnder(item.name, market, was);
+            to = PGName.nameFor(base, market, now);
+            if (to !== item.name) {
+                renames[item.name] = to;
+                item.name = to;
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /* The name without this market's part. The strip is not put back:
+       it was taken off when the copy was made, and the new scheme takes
+       its own off again. */
+    function baseUnder(name, market, how) {
+        var text = String(name);
+        var cut = market.length + PGName.separator.length;
+        return how.place === "suffix"
+            ? text.substring(0, text.length - cut)
+            : text.substring(cut);
+    }
+
+    /* The store keys that are comp names: the designed size of a layer,
+       keyed "<comp>\u0000<layer>", and the fit percentage per comp.
+       Left behind, they would hand a rebuilt comp a stale size and leave
+       Check reading percentages for comps that no longer exist. */
+    function rekey(d, renames) {
+        var moved = {};
+        var key, comp, layer, at, market, variable, cell, fit, name;
+
+        if (d.designed) {
+            for (key in d.designed) {
+                if (!d.designed.hasOwnProperty(key)) {
+                    continue;
+                }
+                at = key.indexOf("\u0000");
+                comp = at === -1 ? key : key.substring(0, at);
+                layer = at === -1 ? "" : key.substring(at);
+                moved[PGHas(renames, comp) ? renames[comp] + layer : key] = d.designed[key];
+            }
+            d.designed = moved;
+        }
+
+        if (!d.content) {
+            return;
+        }
+        for (market in d.content) {
+            if (!d.content.hasOwnProperty(market)) {
+                continue;
+            }
+            for (variable in d.content[market]) {
+                if (!d.content[market].hasOwnProperty(variable)) {
+                    continue;
+                }
+                cell = d.content[market][variable];
+                if (!cell || !cell.fit) {
+                    continue;
+                }
+                fit = {};
+                for (name in cell.fit) {
+                    if (!cell.fit.hasOwnProperty(name)) {
+                        continue;
+                    }
+                    fit[PGHas(renames, name) ? renames[name] : name] = cell.fit[name];
+                }
+                cell.fit = fit;
+            }
+        }
+    }
 
     /* ---------- markets a project adds for itself ---------- */
 
@@ -637,6 +833,7 @@ var PGLocalised = {};
                    exist. Leaving them would hand a stale size to the next
                    localise, which rebuilds those comps from the source. */
                 var key, comp;
+                var how = PGName.scheme(d);
                 if (!d.designed) {
                     d.designed = {};
                 }
@@ -646,7 +843,7 @@ var PGLocalised = {};
                     }
                     comp = key.split("\u0000")[0];
                     for (k = 0; k < markets.length; k++) {
-                        if (endsWith(comp, "_" + markets[k])) {
+                        if (PGName.carries(comp, markets[k], how)) {
                             delete d.designed[key];
                             break;
                         }
@@ -657,11 +854,6 @@ var PGLocalised = {};
             return PGHost.ok({ removed: removed, markets: markets });
         });
     });
-
-    function endsWith(text, tail) {
-        return String(text).length >= String(tail).length &&
-            String(text).substring(String(text).length - String(tail).length) === String(tail);
-    }
 
     function folderAt(path) {
         var parts = String(path).split("/");

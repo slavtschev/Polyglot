@@ -35,6 +35,7 @@ function PGGet(map, key) {
 #include "fit.jsx"
 #include "store.jsx"
 #include "marks.jsx"
+#include "naming.jsx"
 
 var PGHost = (function () {
 

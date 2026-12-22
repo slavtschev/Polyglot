@@ -56,6 +56,10 @@ var PGStore = (function () {
             variables: [],
             outputs: [],
             markets: [],
+            /* what a localised comp is called: {place, strip}, or null
+               for a project that has never been asked. naming.jsx reads
+               it; nothing else builds a comp name. */
+            naming: null,
             /* markets this project added for itself, as {code, name}.
                They are here rather than in the extension's config file so
                that they travel with the .aep and survive a reinstall. */

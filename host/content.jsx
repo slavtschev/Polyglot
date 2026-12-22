@@ -32,7 +32,7 @@
         var out = [];
         var i, comp;
         for (i = 0; i < data.outputs.length; i++) {
-            comp = compNamed(data.outputs[i].name + "_" + market);
+            comp = compNamed(PGName.nameFor(data.outputs[i].name, market, PGName.scheme(data)));
             if (comp) {
                 out.push(comp);
             }
@@ -138,31 +138,64 @@
         return (cell && cell.file) ? String(cell.file) : null;
     }
 
-    /* Imported once per path: a link or a file chosen for five markets
-       should not become five copies in the project. */
-    function importOnce(path) {
+    /* Imported once per path and market: choosing the same file twice
+       for one market reuses the item, but two markets get one each.
+       They cost nothing on disk - both point at the same file - and it
+       means removing a market can take its folder without reaching into
+       another market's comps and leaving them with no footage. */
+    function importOnce(path, market) {
+        var folder = assetsFolder(market);
         var i, it;
-        for (i = 1; i <= app.project.numItems; i++) {
-            it = app.project.item(i);
+
+        for (i = 1; i <= folder.numItems; i++) {
+            it = folder.item(i);
             if (it instanceof FootageItem && it.file && it.file.fsName === path) {
                 return it;
             }
         }
         var io = new ImportOptions(new File(path));
         var item = app.project.importFile(io);
-        item.parentFolder = assetsFolder();
+        item.parentFolder = folder;
         return item;
     }
 
-    function assetsFolder() {
-        var i, it;
-        for (i = 1; i <= app.project.numItems; i++) {
-            it = app.project.item(i);
-            if (it instanceof FolderItem && it.name === "Assets") {
-                return it;
-            }
+    /* A market's own files go under its own folder. They used to land in
+       one flat Assets at the top of the project: twenty markets and five
+       file variables is a hundred items in one heap, which is the thing
+       Organise asks the person not to do. */
+    function assetsFolder(market) {
+        if (!market) {
+            return folderAt("Assets");
         }
-        return app.project.items.addFolder("Assets");
+        return folderAt("Localised/" + market + "/Assets");
+    }
+
+    /* The folder at a path, made if it is not there. */
+    function folderAt(path) {
+        var parts = String(path).split("/");
+        var parent = app.project.rootFolder;
+        var i, name, found, j, item;
+
+        for (i = 0; i < parts.length; i++) {
+            name = parts[i];
+            if (!name.length) {
+                continue;
+            }
+            found = null;
+            for (j = 1; j <= parent.numItems; j++) {
+                item = parent.item(j);
+                if (item instanceof FolderItem && item.name === name) {
+                    found = item;
+                    break;
+                }
+            }
+            if (!found) {
+                found = app.project.items.addFolder(name);
+                found.parentFolder = parent;
+            }
+            parent = found;
+        }
+        return parent;
     }
 
     /* Spike 6: Keep leaves the clip alone, Trim ends it at the comp's
@@ -349,7 +382,7 @@
                 return PGHost.fail("'" + market + "' has not been localised yet.");
             }
 
-            var item = path ? importOnce(path) : null;
+            var item = path ? importOnce(path, market) : null;
             var settings = PGGet(data.settings || {}, name) || {};
             var touched = 0;
             var scale = {};

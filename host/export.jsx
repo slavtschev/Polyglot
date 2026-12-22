@@ -71,7 +71,7 @@
         var out = [];
         var i, comp, source;
         for (i = 0; i < data.outputs.length; i++) {
-            comp = compNamed(data.outputs[i].name + "_" + market);
+            comp = compNamed(PGName.nameFor(data.outputs[i].name, market, PGName.scheme(data)));
             if (!comp) {
                 continue;
             }

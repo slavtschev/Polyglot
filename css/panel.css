@@ -672,3 +672,14 @@ textarea.in.edited { border-color: var(--coral-b); }
 }
 .p-said b { color: var(--ink); font-weight: 600; }
 .p-said.changed b { color: var(--lime); }
+
+/* ---- what a localised comp will be called ---------------------- */
+
+/* Two lines, because the names are long and the panel is 460px: one
+   line of it either scrolls sideways or reads as cut off. */
+.tree.rename { overflow-x: hidden; }
+.tree.rename .pr { margin-bottom: 10px; }
+.tree.rename .pr:last-child { margin-bottom: 0; }
+.tree.rename div { white-space: normal; overflow-wrap: anywhere; line-height: 18px; }
+.tree.rename .was { color: var(--ink-3); }
+.tree.rename .now { color: var(--ink); font-weight: 600; }

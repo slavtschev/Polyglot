@@ -14,7 +14,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | Path | What |
 |---|---|
 | `CSXS/manifest.xml` | the panel's manifest. Minimum host: After Effects 2023 |
-| `index.html` | a holding page. There is no UI yet, on purpose |
+| `index.html` | the panel itself |
 | `host/host.jsx` | the After Effects side of the bridge |
 | `host/fit.jsx` | footage, logo and text fitting maths. Pure, and tested |
 | `host/json2.jsx` | JSON for ExtendScript, which has none of its own |
@@ -26,6 +26,8 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `js/` | the panel: bridge, shell, and one file per step |
 | `host/store.jsx` | the XMP store, as Spike 0 settled it |
 | `host/marks.jsx` | the `◆ name` a layer carries, as Spike 9 settled it |
+| `host/naming.jsx` | what a localised comp is called. Pure, and tested |
+| `js/markets.js` | the markets, config file and the project's own |
 | `tools/serve.py` | static server for the browser preview, no-store |
 
 ## State
@@ -33,7 +35,8 @@ per market, check the exceptions, and send the comps to Media Encoder.
 All ten spikes pass on After Effects 2026 (`SPIKES.md`). The panel shell
 is built, and the first two Setup steps work against a real project:
 
-- **Organise** — the two checks, the suggested structure, and the fonts,
+- **Organise** — the two checks, the suggested structure, the names of
+  the localised comps, and the fonts,
   with the default and per-market font saved into the project's XMP.
   A market font is added through a market step first, then the font; a
   chooser lists the fonts the project already uses above the two
@@ -83,9 +86,18 @@ is built, and the first two Setup steps work against a real project:
   Export unlock once there are comps, and lock again if they are removed.
 
   Each market gets the shape the project itself is asked for in
-  Organise: `Localised/<MARKET>/Output/…` for the comps you deliver, in
-  whatever sub-folders they had, and `Localised/<MARKET>/Precomps` for
-  the copies made to feed them. They used to sit in one heap.
+  Organise: `Localised/<MARKET>/Output/…` for the comps you deliver,
+  `Localised/<MARKET>/Precomps/…` for the copies made to feed them, and
+  `Localised/<MARKET>/Assets` for the files added to it — each in
+  whatever sub-folders the originals had. All three used to be one heap,
+  and the files were not even that: every market's footage landed in one
+  flat `Assets` at the top of the project, which is the thing Organise
+  asks the person not to do.
+
+  A file is imported once per market rather than once per project. Two
+  items pointing at one file cost nothing on disk, and it means removing
+  a market can take its folder without reaching into another market's
+  comps and leaving them with no footage.
 
   **What the panel believes comes from the project, not from the store.**
   The store says which markets were asked for; only the comps say which
@@ -108,6 +120,41 @@ is built, and the first two Setup steps work against a real project:
 Board D-07, rebuilding the comps from the master, is not built. Removing
 is: a market at a time from the "Already localised" list, or all of them
 at once.
+
+## Names
+
+The brief says `<comp>_<MARKET>`. In use the market code is wanted at
+the front, where a project panel sorted by name groups a market
+together, so it is a setting in Organise — prefix or suffix — shown
+against three of the project's own comps rather than an invented
+example.
+
+A master often carries a prefix of its own, and `SE_MASTER_BlackFriday`
+is nobody's idea of a name, so the scheme carries what to strip.
+Polyglot offers it rather than asking for it: if every output starts
+with the same word *and that word says master* — master, mstr, src,
+template, base, en and a few others — it says so and offers to replace
+it. A shared prefix alone is not enough to go on, because the outputs of
+one campaign nearly always share its name, and offering to strip
+`BlackFriday_` would leave `SE_16x9`.
+
+Changing the scheme renames the comps already made, and is not offered
+as a choice: Polyglot finds a localised comp by building its name, so
+comps left under the old scheme would read as missing and the project
+would hold two schemes at once. The rename also moves the store's keys
+that are comp names — the designed size of each layer, and the fit
+percentage per comp — which would otherwise hand a rebuilt comp a stale
+size and leave Check reading percentages for comps that no longer exist.
+
+Nothing else builds a name. This was six hand-written strings across
+four files, one of which had already started parsing a name back with
+`lastIndexOf("_")`; it is `host/naming.jsx` now, with `tools/test-naming.mjs`
+over the rules.
+
+A project that has never been asked is read, not guessed: one with
+markets already localised was localised by a build that only ever wrote
+suffixes, so that is what its comps are called. The first market a new
+project localises settles the scheme and writes it down.
 
 ## Content
 
@@ -315,5 +362,9 @@ back to `com.polyglot.panel`.
 
 ```
 node tools/check-es3.mjs    # the ExtendScript rules in CLAUDE.md
+node tools/check-js.mjs     # the panel's own JavaScript
 node tools/test-fit.mjs     # the fitting maths
+node tools/test-naming.mjs  # what a localised comp is called
+node tools/test-json.mjs    # the bundled JSON
+node tools/test-wrap.mjs    # the computed fit
 ```

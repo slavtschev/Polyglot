@@ -205,6 +205,7 @@ const Sample = (() => {
     return true;
   }
   answers.customMarkets = [];
+  answers.naming = null;
   answers.content = {};
   answers.accepted = {};
   answers.presets = [
@@ -217,7 +218,54 @@ const Sample = (() => {
   answers.saveTo = "";
   answers.matchFolders = true;
 
+  /* the same rule as host/naming.jsx, so the sample names comps the way
+     After Effects would */
+  function nameFor(base, market, how) {
+    let stem = String(base);
+    const what = String(how.strip || "");
+    if (what && stem.length > what.length &&
+        stem.substring(0, what.length).toLowerCase() === what.toLowerCase()) {
+      stem = stem.substring(what.length);
+    }
+    return how.place === "suffix" ? `${stem}_${market}` : `${market}_${stem}`;
+  }
+
+  function schemeNow() {
+    return answers.naming || {
+      place: answers.localised.chosen.length ? "suffix" : "prefix",
+      strip: ""
+    };
+  }
+
+  /* as host/naming.jsx: only a prefix that says master, never one that
+     is merely shared - every output of one campaign shares its name */
+  const MASTERISH = ["master", "mstr", "mst", "source", "src", "original",
+                     "orig", "template", "tmpl", "main", "base", "en", "eng"];
+
+  function commonPrefix(names) {
+    if (!names || names.length < 2) return "";
+    let shared = String(names[0]);
+    for (const other of names.slice(1)) {
+      let n = 0;
+      while (n < shared.length && n < other.length && shared[n] === other[n]) n++;
+      shared = shared.slice(0, n);
+      if (!shared) return "";
+    }
+    const at = shared.lastIndexOf("_");
+    if (at < 1) return "";
+    shared = shared.slice(0, at + 1);
+    if (shared.length >= String(names[0]).length) return "";
+    const words = shared.slice(0, -1).split("_");
+    let keep = 0;
+    while (keep < words.length && MASTERISH.includes(words[keep].toLowerCase())) keep++;
+    return keep === 0 ? "" : words.slice(0, keep).join("_") + "_";
+  }
+
   function localiseOne(args) {
+    /* as the host does: the first market settles the scheme */
+    if (!answers.naming) {
+      answers.naming = { place: schemeNow().place, strip: schemeNow().strip, set: true };
+    }
     const row = answers.localised.rows.find((r) => r.market === args.market);
     if (row) {
       /* localising again makes only the comps that are missing */
@@ -298,7 +346,7 @@ const Sample = (() => {
       const scale = {};
       const enlarged = [];
       OUTPUTS.forEach((c) => {
-        const comp = c + "_" + args.market;
+        const comp = nameFor(c, args.market, schemeNow());
         scale[comp] = big ? 134 : 100;
         if (big) enlarged.push({ comp, layer: args.variable, percent: 134 });
       });
@@ -481,7 +529,7 @@ const Sample = (() => {
         const base = text.length > 40 ? 64 : 100;
         const cell = answers.content[args.market][args.variable];
         cell.fit = {};
-        OUTPUTS.forEach((c, i) => { cell.fit[c + "_" + args.market] = Math.min(100, base + i * 7); });
+        OUTPUTS.forEach((c, i) => { cell.fit[nameFor(c, args.market, schemeNow())] = Math.min(100, base + i * 7); });
       }
       return { ok: true, data: { market: args.market, variable: args.variable, text, from: args.from || null, layers: 5, scaled } };
     }
@@ -493,7 +541,7 @@ const Sample = (() => {
       for (const row of answers.localised.rows) {
         OUTPUTS.forEach((c, i) => {
           if (!row.cells[i]) return;
-          loc.push({ comp: `${c}_${row.market}`, id: 1000 + loc.length, folder: i < 3 ? "Digital" : "TVC", market: row.market });
+          loc.push({ comp: nameFor(c, row.market, schemeNow()), id: 1000 + loc.length, folder: i < 3 ? "Digital" : "TVC", market: row.market });
         });
       }
       const open = (answers.checkCache || []).length;
@@ -647,6 +695,27 @@ const Sample = (() => {
     }
     if (name === "forgetMissingOutputs") {
       return { ok: true, data: { dropped: [] } };
+    }
+    if (name === "namingSettings") {
+      const names = OUTPUTS.slice(0, 3);
+      const how = answers.naming || { place: answers.localised.chosen.length ? "suffix" : "prefix", strip: "", set: false };
+      const market = answers.localised.chosen[0] || "SE";
+      const made = answers.localised.rows.reduce((n, r) => n + r.cells.filter(Boolean).length, 0);
+      return { ok: true, data: {
+        place: how.place, strip: how.strip, chosen: !!how.set,
+        preview: names.map((f) => ({ from: f, to: nameFor(f, market, how) })),
+        market, outputs: OUTPUTS.length,
+        suggestion: commonPrefix(OUTPUTS),
+        localised: made
+      } };
+    }
+    if (name === "setNaming") {
+      const was = answers.naming || { place: answers.localised.chosen.length ? "suffix" : "prefix", strip: "" };
+      answers.naming = { place: args.place, strip: args.strip || "", set: true };
+      const renamed = (was.place === args.place && was.strip === (args.strip || ""))
+        ? 0
+        : answers.localised.rows.reduce((n, r) => n + r.cells.filter(Boolean).length, 0);
+      return { ok: true, data: { renamed, place: args.place, strip: args.strip || "" } };
     }
     if (name === "getCustomMarkets") {
       return { ok: true, data: { markets: answers.customMarkets } };

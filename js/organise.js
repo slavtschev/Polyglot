@@ -27,20 +27,26 @@ const Organise = (() => {
     fonts: null,
     settings: null,
     error: null,
-    picking: null        /* {market} while the font chooser is open, else null */
+    picking: null,       /* {market} while the font chooser is open, else null */
+    naming: null,        /* what the localised comps are called */
+    strip: null,         /* the prefix field while it is being edited */
+    naming_busy: false
   };
 
   async function load() {
-    const [checks, fonts, settings] = await Promise.all([
+    const [checks, fonts, settings, naming] = await Promise.all([
       Bridge.call("organiseChecks"),
       Bridge.call("installedFonts"),
-      Bridge.call("fontSettings")
+      Bridge.call("fontSettings"),
+      Bridge.call("namingSettings")
     ]);
 
     state.error = !checks.ok ? checks.error : null;
     state.checks = checks.ok ? checks.data : null;
     state.fonts = fonts.ok ? fonts.data : { available: false, why: fonts.error, families: [] };
     state.settings = settings.ok ? settings.data : { defaultFont: null, marketFonts: {} };
+    state.naming = naming.ok ? naming.data : null;
+    state.strip = null;
   }
 
   function render(body) {
@@ -77,6 +83,8 @@ const Organise = (() => {
       hr(),
       structureSection(),
       hr(),
+      state.naming ? namingSection() : null,
+      state.naming ? hr() : null,
       fontsSection()
     ]));
   }
@@ -126,6 +134,113 @@ const Organise = (() => {
       gap(),
       note("One way to organise. Use your own structure if you prefer.")
     ]);
+  }
+
+  /* ---------- what the localised comps are called ---------- */
+
+  function namingSection() {
+    const n = state.naming;
+    const strip = state.strip === null ? n.strip : state.strip;
+    const shown = n.preview.map((p) => ({ from: p.from, to: nameWith(p.from, n.place, strip) }));
+
+    return el("div", {}, [
+      label("Names of the localised comps"),
+      gap(),
+      el("div", { class: "sg", style: "display:inline-flex" }, [
+        choice("Prefix", "prefix", n.place),
+        choice("Suffix", "suffix", n.place)
+      ]),
+      gap(2),
+      /* The project's own comps, not an invented example: the answer to
+         "what will this do to mine" should be on the screen. */
+      /* Two lines per comp. A localised name is long - the market code
+         on top of a format on top of a campaign - and on a 460px panel
+         one line of it either scrolls sideways or is read as truncated. */
+      shown.length
+        ? el("div", { class: "bx tree rename" }, shown.map((p) =>
+            el("div", { class: "pr" }, [
+              el("div", { class: "was", text: p.from }),
+              el("div", { class: "now", text: `\u2192 ${p.to}` })
+            ])))
+        : note("Choose the output comps first and this shows what they will be called."),
+      gap(2),
+      stripField(strip),
+      n.localised ? gap(2) : null,
+      n.localised
+        ? note(`${n.localised} comp${n.localised === 1 ? "" : "s"} ${n.localised === 1 ? "has" : "have"} already been made. Changing this renames ${n.localised === 1 ? "it" : "them"}, because Polyglot finds a localised comp by its name and two schemes in one project would leave half of them unfindable.`)
+        : null
+    ]);
+  }
+
+  function choice(text, value, current) {
+    return el("button", {
+      class: value === current ? "on" : "",
+      type: "button",
+      text,
+      disabled: state.naming_busy,
+      onclick: () => setNaming(value, state.strip === null ? state.naming.strip : state.strip)
+    });
+  }
+
+  /* The master's own prefix. Suggested rather than asked for: a project
+     that puts MASTER_ on one output puts it on all of them, and that is
+     something Polyglot can see for itself. */
+  function stripField(strip) {
+    const suggestion = state.naming.suggestion;
+    const field = el("input", {
+      class: "in v mn", type: "text", value: strip,
+      placeholder: "Nothing to remove",
+      "aria-label": "Remove from the start of the name",
+      "data-keep-focus": "naming:strip",
+      oninput: (e) => { state.strip = e.target.value; App.repaint(); }
+    });
+
+    return el("div", {}, [
+      el("div", { class: "l", style: "margin-bottom:8px", text: "Remove from the start" }),
+      el("div", { class: "pair" }, [
+        field,
+        button(state.naming_busy ? "\u2026" : "Apply", {
+          small: true,
+          disabled: state.naming_busy || strip === state.naming.strip,
+          onclick: () => setNaming(state.naming.place, strip)
+        })
+      ]),
+      suggestion && suggestion !== strip
+        ? el("div", { class: "chips", style: "margin-top:10px" }, [
+            el("span", { class: "m", text: `Every output starts with ${suggestion}` }),
+            button(`Remove ${suggestion}`, { small: true, kind: "gh",
+              onclick: () => setNaming(state.naming.place, suggestion) })
+          ])
+        : null,
+      strip
+        ? null
+        : el("div", { class: "m", style: "margin-top:8px", text: "A master called MASTER_BlackFriday becomes SE_MASTER_BlackFriday unless the old prefix comes off." })
+    ]);
+  }
+
+  /* The panel works out the preview itself, so moving the toggle shows
+     the answer without a trip to After Effects for every press. */
+  function nameWith(base, place, strip) {
+    let stem = String(base);
+    const what = String(strip || "");
+    if (what && stem.length > what.length &&
+        stem.substring(0, what.length).toLowerCase() === what.toLowerCase()) {
+      stem = stem.substring(what.length);
+    }
+    const market = state.naming.market;
+    return place === "suffix" ? `${stem}_${market}` : `${market}_${stem}`;
+  }
+
+  async function setNaming(place, strip) {
+    state.naming_busy = true;
+    App.repaint();
+    const answer = await Bridge.call("setNaming", { place, strip });
+    state.naming_busy = false;
+    if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
+    state.error = null;
+    state.strip = null;
+    await load();
+    App.repaint();
   }
 
   /* ---------- fonts ---------- */
