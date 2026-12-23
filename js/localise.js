@@ -337,7 +337,7 @@ const Localise = (() => {
     if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
     for (const code of markets) state.chosen.delete(code);
     await load();
-    await App.refreshLocked();
+    await App.recount();
     App.repaint();
   }
 
@@ -537,7 +537,7 @@ const Localise = (() => {
     state.phase = "done";
     /* There are comps now, so Content, Check and Export are no longer
        locked. The shell works that out when it reloads the project. */
-    await App.refreshLocked();
+    await App.recount();
     App.repaint();
   }
 
@@ -553,7 +553,7 @@ const Localise = (() => {
     const answer = await Bridge.call("removeLocalised", { markets });
     if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
     for (const code of markets) state.chosen.delete(code);
-    await App.refreshLocked();
+    await App.recount();
     state.phase = "choose";
     state.progress = null;
     await load();

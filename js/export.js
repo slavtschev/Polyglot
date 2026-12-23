@@ -8,6 +8,11 @@
     on the right. A preset shown in lime is a choice made for that one
     comp rather than inherited from its folder.
 
+    Two lists of what can go. Outputs is what Setup made: the chosen
+    comps and their markets. Any comp is every comp in the project, for
+    rendering something without setting anything up; ticking there is
+    for this export only and changes no output.
+
     "N items not reviewed" is a warning and never a block: the brief is
     explicit, so Send stays enabled and the warning links to Check.
 */
@@ -23,6 +28,11 @@ const Export = (() => {
     editing: null,         /* the preset being written */
     templates: null,
     ticked: new Set(),
+    from: null,            /* outputs | any; null until the first look */
+    tree: null,            /* every comp in the project, for "any" */
+    any: new Set(),        /* the comp ids ticked there */
+    selected: new Set(),   /* what was selected in After Effects last time */
+    find: "",
     open: new Set(["Master", "Localised"]),
     menuFor: null,
     sent: null,
@@ -30,7 +40,8 @@ const Export = (() => {
   };
 
   async function load() {
-    const answer = await Bridge.call("exportTree");
+    const [answer, project] = await Promise.all([Bridge.call("exportTree"), Bridge.call("projectTree")]);
+    readTree(project);
     state.error = answer.ok ? null : answer.error;
     state.data = answer.ok ? answer.data : null;
     if (!state.data) return;
@@ -39,6 +50,57 @@ const Export = (() => {
     if (!state.ticked.size) {
       for (const row of allComps()) state.ticked.add(row.comp);
     }
+    if (!allComps().length) state.from = "any";
+    else if (!state.from) state.from = "outputs";
+  }
+
+  /* Comps selected in After Effects arrive ticked. Only what is newly
+     selected: coming back to the panel must not undo what was ticked
+     in it, nor tick again what was taken off. */
+  function readTree(project) {
+    if (!project.ok) { state.tree = null; return; }
+    const first = !state.tree;
+    state.tree = project.data.tree;
+    const all = compsUnder(state.tree, "");
+    const here = new Set(all.map((r) => r.id));
+    for (const id of [...state.any]) if (!here.has(id)) state.any.delete(id);
+    const selected = new Set(all.filter((r) => r.selected).map((r) => r.id));
+    for (const id of selected) if (!state.selected.has(id)) state.any.add(id);
+    state.selected = selected;
+    if (first) {
+      for (const node of state.tree) if (node.kind === "folder" && all.length <= 40) openAll(node, "");
+    }
+  }
+
+  function openAll(node, at) {
+    const path = at ? `${at}/${node.name}` : node.name;
+    state.open.add(`any/${path}`);
+    for (const c of node.children) if (c.kind === "folder") openAll(c, path);
+  }
+
+  /* The comps in a branch of the project, as rows like the outputs'. The
+     folder is told the way the host tells it, without Output in front,
+     so a folder's preset holds for either list. */
+  function compsUnder(nodes, at) {
+    const out = [];
+    for (const n of nodes) {
+      if (n.kind === "folder") out.push(...compsUnder(n.children, at ? `${at}/${n.name}` : n.name));
+      else {
+        out.push({ comp: n.name, id: n.id, folder: at.replace(/^Output(\/|$)/, ""), market: null, any: true,
+                   size: `${n.width} × ${n.height}`, selected: !!n.selectedInProject });
+      }
+    }
+    return out;
+  }
+
+  function anyMode() {
+    return state.from === "any";
+  }
+
+  function chosen() {
+    return anyMode()
+      ? compsUnder(state.tree || [], "").filter((r) => state.any.has(r.id))
+      : allComps().filter((r) => state.ticked.has(r.comp));
   }
 
   async function reload() {
@@ -72,18 +134,36 @@ const Export = (() => {
 
   function choose() {
     const d = state.data;
-    if (!allComps().length) {
+    const total = state.tree ? compsUnder(state.tree, "").length : 0;
+    if (!allComps().length && !total) {
       return el("div", {}, [
         heading("Choose what to export", "Nothing to export yet."),
         gap(2),
-        note("Pick the output comps in Setup › Outputs, and localise them, before exporting.")
+        note("There are no comps in this project yet.")
       ]);
     }
+    const from = (id, text) => el("button", { class: state.from === id ? "on" : "", type: "button", text,
+      "aria-pressed": state.from === id ? "true" : "false",
+      onclick: () => { state.from = id; App.repaint(); } });
 
     return el("div", {}, [
-      heading("Choose what to export", "Each folder uses its own preset. A single comp can use another."),
+      heading("Choose what to export", anyMode()
+        ? "Any comp in the project. Comps selected in After Effects arrive ticked."
+        : "Each folder uses its own preset. A single comp can use another."),
       gap(2),
+      state.error ? problem(state.error) : null,
+      state.error ? gap(2) : null,
       ...blockers(),
+      allComps().length
+        ? el("div", { class: "bar" }, [el("div", { class: "sg" }, [from("outputs", "Outputs"), from("any", "Any comp")])])
+        : null,
+      anyMode() && total > 12
+        ? el("div", { class: "bar" }, [el("input", {
+            class: "in v", type: "search", placeholder: "Find a comp or a folder", value: state.find,
+            "aria-label": "Find a comp", "data-keep-focus": "export:find",
+            oninput: (e) => { state.find = e.target.value; App.repaint(); }
+          })])
+        : null,
       el("div", { style: "display:flex;justify-content:space-between;gap:12px" }, [
         el("div", { style: "display:flex;gap:8px" }, [
           button("All", { small: true, onclick: () => tickAll(true) }),
@@ -92,7 +172,7 @@ const Export = (() => {
         button("Presets", { small: true, onclick: () => { state.screen = "presets"; App.repaint(); } })
       ]),
       gap(),
-      el("div", { class: "bx", style: "padding:10px 14px" }, treeRows()),
+      el("div", { class: "bx", style: "padding:10px 14px" }, anyMode() ? anyRows() : treeRows()),
       gap(3),
       label("Save to"),
       gap(),
@@ -111,7 +191,7 @@ const Export = (() => {
         }),
         el("span", { class: "label", text: "Match the project's folders" })
       ]),
-      d.notReviewed
+      d.notReviewed && !anyMode()
         ? el("div", { class: "r last" }, [
             el("span", { class: "sq warn" }),
             el("span", { class: "label", text: `${d.notReviewed} item${d.notReviewed === 1 ? "" : "s"} not reviewed` }),
@@ -151,8 +231,10 @@ const Export = (() => {
     if (!d.saveTo) {
       out.push(el("div", { class: "msg bad" }, [
         el("b", { text: "No folder chosen. " }),
-        "The renders need somewhere to go; it is set under Save to, below."
+        "The renders need somewhere to go."
       ]));
+      out.push(gap());
+      out.push(el("div", { class: "chips" }, [button("Choose a folder", { small: true, onclick: chooseFolder })]));
       out.push(gap(2));
     }
     return out;
@@ -232,17 +314,54 @@ const Export = (() => {
     return rows;
   }
 
+  /* The project's own folders and every comp in them. */
+  function anyRows() {
+    const q = state.find.trim().toLowerCase();
+    if (q) {
+      const hits = compsUnder(state.tree || [], "").filter((r) => `${r.comp} ${r.folder}`.toLowerCase().includes(q));
+      return hits.length ? hits.map((r) => anyRow(r, 0)) : [note(`Nothing matches “${state.find.trim()}”.`)];
+    }
+    const walk = (nodes, at, depth) => nodes.flatMap((n) => {
+      if (n.kind !== "folder") return [anyRow(compsUnder([n], at)[0], depth)];
+      const path = at ? `${at}/${n.name}` : n.name;
+      const inside = compsUnder(n.children, path);
+      const on = inside.filter((r) => state.any.has(r.id)).length;
+      return [
+        row(depth, caretFor(`any/${path}`), on === 0 ? "" : (on === inside.length ? "on" : "part"), n.name + " /",
+          el("span", { class: "m", text: on ? `${on} of ${inside.length}` : String(inside.length) }),
+          () => {
+            for (const r of inside) { if (on === inside.length) state.any.delete(r.id); else state.any.add(r.id); }
+            App.repaint();
+          }),
+        ...(state.open.has(`any/${path}`) ? walk(n.children, path, depth + 1) : [])
+      ];
+    });
+    return walk(state.tree || [], "", 0);
+  }
+
+  function anyRow(r, depth) {
+    return row(depth, el("span", { class: "cv" }), state.any.has(r.id) ? "on" : "", r.comp, presetButton(r), (e) => {
+      if (e && e.shiftKey && anchor) {
+        const order = [...document.querySelectorAll("#body [data-comp]")].map((n) => Number(n.dataset.comp));
+        for (const id of UI.between(order, anchor, r.id)) state.any.add(id);
+      } else if (state.any.has(r.id)) state.any.delete(r.id);
+      else state.any.add(r.id);
+      anchor = r.id;
+      App.repaint();
+    }, r.id);
+  }
+
   function foldersOf(list) {
     const seen = [];
     for (const r of list) if (!seen.includes(r.folder)) seen.push(r.folder);
     return seen;
   }
 
-  function row(depth, caret, mark, name, right, onTick) {
+  function row(depth, caret, mark, name, right, onTick, id) {
     const guides = [];
     for (let i = 0; i < depth; i++) guides.push(el("span", { class: "g", style: `left:${6 + i * 18}px` }));
     /* The whole line works: a comp is ticked, a folder opens. */
-    return el("div", { class: "tr go", style: `padding-left:${depth * 18}px;height:30px`,
+    return el("div", { class: "tr go", "data-comp": id || null, style: `padding-left:${depth * 18}px;height:30px`,
       onclick: (e) => { if (caret.tagName === "BUTTON") caret.click(); else onTick(e); } }, [
       ...guides,
       caret,
@@ -282,16 +401,19 @@ const Export = (() => {
       () => toggleMany(list));
   }
 
-  function compRow(r, depth) {
+  function presetButton(r) {
     const own = state.data.compPresets[r.comp];
     const preset = own || state.data.folderPresets[r.folder] || defaultPreset();
-    return row(depth, el("span", { class: "cv" }), state.ticked.has(r.comp) ? "on" : "", r.comp,
-      el("button", {
+    return el("button", {
         class: `m${own ? " k" : ""}`, type: "button",
         style: "border:0;background:transparent;display:flex;align-items:center;gap:6px",
         onclick: (e) => { e.stopPropagation(); openPresetMenu(r, e.currentTarget); }
-      }, [preset || "No preset", svg(10, 10, '<path d="M2 3.5l3 3 3-3"/>', { stroke: true })]),
-      (e) => toggleOne(r, e));
+      }, [preset || "No preset", svg(10, 10, '<path d="M2 3.5l3 3 3-3"/>', { stroke: true })]);
+  }
+
+  function compRow(r, depth) {
+    return row(depth, el("span", { class: "cv" }), state.ticked.has(r.comp) ? "on" : "", r.comp,
+      presetButton(r), (e) => toggleOne(r, e));
   }
 
   function defaultPreset() {
@@ -320,6 +442,11 @@ const Export = (() => {
   }
 
   function tickAll(on) {
+    if (anyMode()) {
+      state.any = on ? new Set(compsUnder(state.tree || [], "").map((r) => r.id)) : new Set();
+      App.repaint();
+      return;
+    }
     state.ticked = on ? new Set(allComps().map((r) => r.comp)) : new Set();
     App.repaint();
   }
@@ -490,11 +617,11 @@ const Export = (() => {
      Link, which is the part that goes wrong quietly. */
 
   async function send(where) {
-    const chosen = allComps().filter((r) => state.ticked.has(r.comp));
+    const comps = chosen();
     state.busy = where;
     App.repaint();
     const answer = await Bridge.call(
-      where === "ame" ? "sendToMediaEncoder" : "addToRenderQueue", { comps: chosen });
+      where === "ame" ? "sendToMediaEncoder" : "addToRenderQueue", { comps });
     state.busy = false;
 
     if (!answer.ok) { state.error = answer.error; App.repaint(); return; }
@@ -573,7 +700,7 @@ const Export = (() => {
       };
     }
 
-    const n = state.ticked.size;
+    const n = chosen().length;
     const ready = n > 0 && state.data.presets.length > 0 && state.data.saveTo;
     /* The reason the buttons are off, where the buttons are. */
     const why = !n

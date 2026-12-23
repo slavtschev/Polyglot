@@ -194,6 +194,13 @@ const Sample = (() => {
   /* Sample only: a project file carrying another project's data, which
      is what the strip above the tabs is for.
        Sample.pretendForeign()  - then Refresh */
+  /* A project nothing was set up in: no variables, no outputs. */
+  let bare = false;
+  function pretendBare() {
+    bare = true;
+    answers.getVariables.variables = [];
+  }
+
   function pretendForeign() {
     answers.foreign = {
       variables: 4,
@@ -816,7 +823,7 @@ const Sample = (() => {
       return { ok: true, data: { market: args.market, variable: args.variable, text, from: args.from || null, layers: 5, scaled } };
     }
     if (name === "exportTree") {
-      const outs = OUTPUTS.map((c, i) => ({ comp: c, id: 10 + i, folder: i < 3 ? "Digital" : "TVC", market: null }));
+      const outs = bare ? [] : OUTPUTS.map((c, i) => ({ comp: c, id: 10 + i, folder: i < 3 ? "Digital" : "TVC", market: null }));
       const loc = [];
       /* the comps that exist, as the host does it: a market missing two
          of its five offers three, not five */
@@ -954,6 +961,7 @@ const Sample = (() => {
       items.sort((a, b) => order[a.issue] - order[b.issue]);
       return { ok: true, data: {
         items,
+        markets: answers.localised.markets.length,
         masterText: { title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" },
         counts: {
           missing: items.filter((i) => i.issue.startsWith("missing")).length,
@@ -1107,5 +1115,5 @@ const Sample = (() => {
     return { ok: true, data: answers[name] };
   }
 
-  return { picture, chooseFile, chooseFiles, fetchLink, answer, pretendDeleted, pretendForeign };
+  return { picture, chooseFile, chooseFiles, fetchLink, answer, pretendDeleted, pretendForeign, pretendBare };
 })();

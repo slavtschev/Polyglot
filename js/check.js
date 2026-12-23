@@ -69,10 +69,13 @@ const Check = (() => {
 
     return el("div", {}, [
       heading(
-        open.length ? `${open.length} item${open.length === 1 ? "" : "s"} to review` : "Nothing to review",
+        open.length ? `${open.length} item${open.length === 1 ? "" : "s"} to review`
+          : (!state.data.markets && state.data.passed.some((p) => !p.passed) ? "The project needs a look" : "Nothing to review"),
         open.length
           ? "Missing content, text scaled too small or outside the frame, footage enlarged too much."
-          : "Every market is filled in and nothing was scaled too far."),
+          : (state.data.markets
+              ? "Every market is filled in and nothing was scaled too far."
+              : "No market is localised, so only the project itself is checked. Words and files join once there is one.")),
       gap(2),
 
       /* What this tab is. It reads as a list of complaints with no
@@ -97,7 +100,7 @@ const Check = (() => {
 
       state.data.items.length
         ? el("div", {}, ordered.map(itemRow))
-        : note("Nothing is missing and nothing was scaled too far."),
+        : (state.data.markets ? note("Nothing is missing and nothing was scaled too far.") : null),
 
       gap(3),
       label("Passed"),

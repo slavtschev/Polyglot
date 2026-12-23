@@ -354,6 +354,7 @@
         var before = rq.numItems;
 
         return PGHost.undoGroup("Polyglot: add to the Render Queue", function () {
+            var taken = {};
             var ours = [];
             var problems = [];
             var queued = 0;
@@ -361,7 +362,7 @@
 
             for (j = 0; j < wanted.length; j++) {
                 try {
-                    ours.push(queueOne(wanted[j], data, ready.root, rq));
+                    ours.push(queueOne(wanted[j], data, ready.root, rq, taken));
                 } catch (e) {
                     problems.push(wanted[j].comp + ": " + String(e.message || e));
                 }
@@ -424,6 +425,7 @@
         }
 
         var ours = [];
+        var taken = {};
         var problems = [];
         var sent = false;
         var sendError = null;
@@ -439,7 +441,7 @@
 
             for (j = 0; j < wanted.length; j++) {
                 try {
-                    ours.push(queueOne(wanted[j], data, root, rq));
+                    ours.push(queueOne(wanted[j], data, root, rq, taken));
                 } catch (e2) {
                     problems.push(wanted[j].comp + ": " + String(e2.message || e2));
                 }
@@ -493,9 +495,20 @@
         });
     });
 
+    /* By id, because any comp in the project can be sent and two of
+       them can have one name. The name is for a list read before the
+       project was reopened. */
+    function compWanted(wanted) {
+        var item = wanted.id ? itemById(Number(wanted.id)) : null;
+        if (item && item instanceof CompItem && item.name === wanted.comp) {
+            return item;
+        }
+        return compNamed(wanted.comp);
+    }
+
     /* One comp: its preset, its output file, its render flag. */
-    function queueOne(wanted, data, root, rq) {
-        var comp = compNamed(wanted.comp);
+    function queueOne(wanted, data, root, rq, taken) {
+        var comp = compWanted(wanted);
         if (!comp) {
             throw new Error("the comp is no longer in the project");
         }
@@ -514,7 +527,7 @@
 
         /* Without a file the item sits at NEEDS_OUTPUT and the send does
            nothing at all, silently. Spike 2. */
-        om.file = new File(outputPath(wanted, data, root, om));
+        om.file = new File(outputPath(wanted, data, root, om, taken));
         item.render = true;
 
         return {
@@ -563,17 +576,31 @@
     /* "Match the project's folders": Master beside each market, and the
        Output folder's own shape inside both. Otherwise everything lands
        in one folder. */
-    function outputPath(wanted, data, root, om) {
+    function outputPath(wanted, data, root, om, taken) {
         var ext = extensionOf(om);
         if (data.matchFolders === false) {
-            return root.fsName + "/" + wanted.comp + ext;
+            return free(root.fsName + "/" + wanted.comp, ext, taken);
         }
-        var parts = [wanted.market ? wanted.market : "Master"];
+        /* a comp picked out of the whole project is neither a master
+           nor a market's: only its own folder is said */
+        var parts = wanted.any ? [] : [wanted.market ? wanted.market : "Master"];
         if (wanted.folder) {
             parts.push(wanted.folder);
         }
-        var folder = ensureFolder(root.fsName + "/" + parts.join("/"));
-        return folder.fsName + "/" + wanted.comp + ext;
+        var folder = parts.length ? ensureFolder(root.fsName + "/" + parts.join("/")) : root;
+        return free(folder.fsName + "/" + wanted.comp, ext, taken);
+    }
+
+    /* Two comps of one name in one send would render over each other. */
+    function free(path, ext, taken) {
+        var at = path + ext;
+        var n = 2;
+        while (PGHas(taken, at)) {
+            at = path + " " + n + ext;
+            n++;
+        }
+        taken[at] = true;
+        return at;
     }
 
     /* After Effects adds its own extension, but a path without one makes

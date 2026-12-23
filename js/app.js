@@ -1,9 +1,11 @@
 /*
     app.js  -  the panel shell.
 
-    Four tabs, five steps in the Setup rail. Content, Check and Export
-    unlock after Localise (BUILD-BRIEF.md), so until then they are off and
-    say why rather than failing when pressed.
+    Four tabs, five steps in the Setup rail. The rail and the Next
+    buttons are the guided way through, and no tab waits for it: Content,
+    Check and Export were locked until something was localised, which
+    kept a person who only wanted to render two comps, or swap a file,
+    outside the door. Each works with what the project has.
 
     Each step owns its body and its footer, so the shell does not need to
     know what any step contains.
@@ -33,7 +35,6 @@ const App = (() => {
     step: "organise",
     project: null,
     projectError: null,
-    localised: false,          /* until Localise has run, three tabs stay off */
     census: null,              /* the last answer from localisedState */
     loading: true
   };
@@ -89,10 +90,6 @@ const App = (() => {
     state.foreign = (stored.ok && stored.data.foreign) ? stored.data.foreign : null;
     state.project = info.ok ? info.data : null;
     state.projectError = info.ok ? null : info.error;
-    /* Content, Check and Export unlock once there are comps to work on.
-       localisedState counts comps in the project, so a market whose
-       comps are gone no longer keeps them unlocked. */
-    state.localised = localised.ok && localised.data.markets.length > 0;
     state.census = localised.ok ? localised.data : null;
 
     /* The view on screen, which on Content, Check and Export is the
@@ -251,15 +248,10 @@ const App = (() => {
   function paintTabs() {
     clear(dom.tabs);
     for (const tab of TABS) {
-      const locked = tab.id !== "setup" && !state.localised;
       dom.tabs.appendChild(el("button", {
-        class: `p-tab${state.tab === tab.id ? " on" : ""}${locked ? " off" : ""}`,
+        class: `p-tab${state.tab === tab.id ? " on" : ""}`,
         type: "button",
-        title: locked ? "Unlocks once the comps are localised" : null,
-        onclick: () => {
-          if (locked) return;
-          goToTab(tab.id);
-        }
+        onclick: () => goToTab(tab.id)
       }, [
         el("span", { class: "n", text: tab.n }),
         el("span", { class: "label", text: tab.label }),
@@ -419,9 +411,8 @@ const App = (() => {
 
   /* Recheck whether there is anything to work on yet, without reloading
      the whole step. Localise calls this when it finishes or is undone. */
-  async function refreshLocked() {
+  async function recount() {
     const answer = await Bridge.call("localisedState");
-    state.localised = answer.ok && answer.data.markets.length > 0;
     /* Kept in step, or the next Refresh reports comps appearing that the
        panel itself had just made. */
     state.census = answer.ok ? answer.data : null;
@@ -431,7 +422,6 @@ const App = (() => {
   async function goToTab(id) {
     const tab = TABS.find((t) => t.id === id);
     if (!tab) return;
-    if (tab.id !== "setup" && !state.localised) return;
     state.tab = id;
     forgetScroll();
     if (tab.view && tab.view.onEnter) tab.view.onEnter();
@@ -488,7 +478,7 @@ const App = (() => {
     paintFooter();
   }
 
-  return { start, refresh, goToStep, goToTab, repaint, repaintFooter, refreshLocked, currentStepId };
+  return { start, refresh, goToStep, goToTab, repaint, repaintFooter, recount, currentStepId };
 })();
 
 document.addEventListener("DOMContentLoaded", () => {

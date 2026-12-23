@@ -126,15 +126,13 @@ body {
   white-space: nowrap;
 }
 .p-tab .n { font: 500 10px/1 var(--font-mono); color: var(--disabled); }
-.p-tab:hover:not(.off):not(.on) { color: var(--ink-2); }
+.p-tab:hover:not(.on) { color: var(--ink-2); }
 .p-tab.on { color: var(--ink); }
 .p-tab.on .n { color: var(--lime); }
 .p-tab.on::after {
   content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px;
   height: 2px; background: var(--lime); border-radius: 2px 2px 0 0;
 }
-.p-tab.off { color: var(--disabled); }
-.p-tab.off .label { text-decoration: none; }
 
 /* ---------- step rail ---------- */
 
@@ -767,7 +765,7 @@ textarea.in.edited { border-color: var(--coral-b); }
 :root { --lift: rgba(255,255,255,.055); --lift-2: rgba(255,255,255,.1); --quick: 110ms ease-out; }
 
 button:not(:disabled), [role="button"], select, .tr.go { cursor: pointer; }
-.p-tab.off, button:disabled { cursor: default; }
+button:disabled { cursor: default; }
 .mnu-scrim { cursor: default; }
 
 .b, .rf, .in, .p-tab, .stp i, .stp span, .sg button, .sw, .sw::after, .ck, .tool, .flt, .dots,
@@ -792,7 +790,7 @@ button:not(:disabled), [role="button"], select, .tr.go { cursor: pointer; }
 button.in:hover, select.in:hover, input.in:hover:not(:focus), textarea.in:hover:not(:focus):not(.inherited):not(.edited) { border-color: var(--line-3); }
 button.in:hover { color: var(--ink); background: #202020; }
 
-.p-tab:not(.off):not(.on):hover { background: var(--lift); color: var(--ink); }
+.p-tab:not(.on):hover { background: var(--lift); color: var(--ink); }
 .stp:hover i { background: var(--ink-3); }
 .stp.done:hover i, .stp.on:hover i { background: var(--lime); }
 .stp:hover span { color: var(--ink); }

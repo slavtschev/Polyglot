@@ -124,6 +124,7 @@
 
         return PGHost.ok({
             items: items,
+            markets: live.length,
             masterText: masterTexts(data),
             counts: {
                 missing: missing.length,
