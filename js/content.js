@@ -5,9 +5,10 @@
 
       By market    one market as a form - what a translator's delivery
                    for Denmark fills in, top to bottom.
-      By variable  one variable across every market - all the
-                   backgrounds side by side, which is how pictures are
-                   compared, swapped, and given to several at once.
+      Grid         every market down the side and every variable across,
+                   like a sheet: words are typed in the cell, files are
+                   pictures in it. The names, the headings and the master
+                   stay put while the rest scrolls.
 
     A file is changed in two clicks from either: the picture, then the
     file it should be. Everything it could be is on one screen - what
@@ -27,10 +28,10 @@ const Content = (() => {
   let state = {
     table: null,
     error: null,
-    view: "market",    /* market | variable */
+    view: "grid",      /* grid | market */
     market: null,      /* the market being edited, or null for the list */
     filter: "all",     /* all | flagged */
-    find: "",          /* the search over By variable */
+    find: "",          /* the search over the grid */
     gapsOnly: false,
     show: "all",       /* all | words | files, over the same */
     busy: null,
@@ -149,7 +150,7 @@ const Content = (() => {
     }
     if (state.focusOn) goToField();
     body.appendChild(state.library ? library()
-      : (state.market ? oneMarket() : (state.view === "variable" ? byVariable() : marketList())));
+      : (state.market ? oneMarket() : (state.view === "grid" ? grid() : marketList())));
     state.fresh = null;
   }
 
@@ -190,7 +191,7 @@ const Content = (() => {
       "aria-pressed": state.view === id ? "true" : "false",
       onclick: () => { state.view = id; unpick(); App.repaint(); } });
     return el("div", { class: "bar" }, [
-      el("div", { class: "sg" }, [view("market", "By market"), view("variable", "By variable")]),
+      el("div", { class: "sg" }, [view("grid", "Grid"), view("market", "By market")]),
       /* Straight to the chooser, not to Localise's Done screen,
          which lists the markets that exist and offers no way to add
          one. */
@@ -285,110 +286,211 @@ const Content = (() => {
     App.repaint();
   }
 
-  /* ---------- one variable across the markets ---------- */
+  /* ---------- the grid ---------- */
 
-  function byVariable() {
+  /* Where the sheet is scrolled to. It scrolls by itself, inside the
+     page, so the shell does not know about it. */
+  const at = { x: 0, y: 0 };
+
+  function grid() {
     const t = state.table;
     const gaps = t.rows.reduce((n, r) => n + r.missing, 0);
-    const cells = t.rows.length * t.variables.length;
     if (!gaps) state.gapsOnly = false;
     const both = t.variables.some((v) => v.type === "Text") && t.variables.some((v) => v.type !== "Text");
     if (!both) state.show = "all";
 
-    const blocks = Groups.sections(t.variables).map((section) => {
-      const shown = section.items.map(variableBlock).filter(Boolean);
-      if (!shown.length) return null;
-      return el("div", { class: "grp" }, [
-        section.name ? Groups.head(section)
-          : (Groups.any(t.variables) ? Groups.looseHead(section) : null),
-        ...shown
-      ]);
-    }).filter(Boolean);
+    const { rows, sections } = shown();
+    const columns = sections.flatMap((x) => x.items);
 
-    return el("div", {}, [
-      heading("Content", "Every market side by side. Click a picture to change it."),
-      gap(2),
+    return el("div", { class: "content-grid" }, [
       topBar(),
       said(),
-      cells > 8
-        ? el("div", { class: "bar" }, [
-            el("input", {
-              class: "in v", type: "search", placeholder: "Find a variable, market, file or words",
-              value: state.find, "aria-label": "Search the content", "data-keep-focus": "content:find",
-              oninput: (e) => { state.find = e.target.value; unpick(); App.repaint(); }
-            }),
-            gaps
-              ? el("button", { class: `flt${state.gapsOnly ? " on" : ""}`, type: "button",
-                  "aria-pressed": state.gapsOnly ? "true" : "false", text: `Missing ${gaps}`,
-                  onclick: () => { state.gapsOnly = !state.gapsOnly; unpick(); App.repaint(); } })
-              : null
-          ])
-        : null,
-      both
-        ? el("div", { class: "bar" }, [
-            el("div", { class: "sg" }, [["all", "All"], ["words", "Words"], ["files", "Files"]].map(([id, text]) =>
+      el("div", { class: "bar" }, [
+        el("input", {
+          class: "in v", type: "search", placeholder: "Find anything",
+          value: state.find, "aria-label": "Search the content", "data-keep-focus": "content:find",
+          oninput: (e) => { state.find = e.target.value; unpick(); App.repaint(); }
+        }),
+        both
+          ? el("div", { class: "sg" }, [["all", "All"], ["words", "Words"], ["files", "Files"]].map(([id, text]) =>
               el("button", { class: state.show === id ? "on" : "", type: "button", text,
                 "aria-pressed": state.show === id ? "true" : "false",
-                onclick: () => { state.show = id; unpick(); App.repaint(); } })))
-          ])
-        : null,
-      ...(blocks.length ? blocks : [note(state.find.trim()
-        ? `Nothing matches “${state.find.trim()}”.`
-        : "Nothing is missing.")])
-    ]);
-  }
-
-  /* The markets of one variable that the search and the filter leave. */
-  function rowsShown(v) {
-    const q = state.find.trim().toLowerCase();
-    return state.table.rows.filter((row) => {
-      const cell = cellOf(row.market, v.name);
-      if (state.gapsOnly && cell.set) return false;
-      if (!q) return true;
-      return `${v.name} ${v.group || ""} ${v.type} ${row.market} ${marketName(row.market)} ${cell.file ? Pics.nameOf(cell.file) : ""} ${cell.text || ""}`
-        .toLowerCase().includes(q);
-    });
-  }
-
-  function variableBlock(v) {
-    if (state.show !== "all" && (state.show === "words") !== (v.type === "Text")) return null;
-    const rows = rowsShown(v);
-    if (!rows.length) return null;
-    const all = state.table.rows;
-    const set = all.filter((r) => cellOf(r.market, v.name).set).length;
-    const key = `\u0000${v.name}`;
-    /* a search is asking to see things, so nothing stays folded */
-    const folded = !!state.collapsed[key] && !state.find.trim();
-    const isText = v.type === "Text";
-    const picked = pickedIn(v.name);
-    const every = rows.every((r) => picked.has(r.market));
-
-    return el("div", { class: "blk" }, [
-      el("div", { class: "blk-head" }, [
-        el("button", {
-          class: "open", type: "button", "aria-expanded": folded ? "false" : "true",
-          onclick: () => { state.collapsed[key] = !folded; App.repaint(); }
-        }, [
-          el("span", { class: `turn${folded ? "" : " open"}` }, [UI.chevron()]),
-          el("span", { class: "nm", text: v.name }),
-          el("span", { class: "tg", text: v.type }),
-          el("span", { class: `m${set < all.length ? " c" : ""}`, text: `${set} of ${all.length}` })
-        ]),
-        !folded && !isText && rows.length > 1
-          ? button(every ? "Choose none" : "Choose all", { small: true, kind: "gh", onclick: () => {
-              state.picked = { variable: v.name, anchor: null, markets: new Set(every ? [] : rows.map((r) => r.market)) };
-              App.repaint();
-            } })
+                onclick: () => { state.show = id; at.x = 0; unpick(); App.repaint(); } })))
+          : null,
+        gaps
+          ? el("button", { class: `flt${state.gapsOnly ? " on" : ""}`, type: "button",
+              "aria-pressed": state.gapsOnly ? "true" : "false", text: `Missing ${gaps}`,
+              onclick: () => { state.gapsOnly = !state.gapsOnly; unpick(); App.repaint(); } })
           : null
       ]),
-      folded ? null : (isText
-        ? el("div", {}, [
-            masterOf(v.name).text ? el("p", { class: "says-master" }, ["Master ", el("span", { class: "sf", text: masterOf(v.name).text })]) : null,
-            ...rows.map((row) => textField(row, cellOf(row.market, v.name), true)),
-            fitRow(cellOf(rows[0].market, v.name))
-          ])
-        : el("div", { class: "tiles" }, rows.map((row) => tile(row, cellOf(row.market, v.name), rows))))
+      !t.variables.length ? note("No variables yet. They are made in Setup › Variables.")
+        : (columns.length && rows.length ? sheet(rows, sections, columns)
+          : note(state.find.trim() ? `Nothing matches “${state.find.trim()}”.` : "Nothing is missing."))
     ]);
+  }
+
+  /* The markets and variables that hold something the search and the
+     filters ask for. Whole rows and whole columns, so that what is left
+     is still a grid. */
+  function shown() {
+    const t = state.table;
+    const q = state.find.trim().toLowerCase();
+    const wants = (row, v) => {
+      const cell = cellOf(row.market, v.name);
+      if (state.gapsOnly && cell.set) return false;
+      return !q || `${v.name} ${v.group || ""} ${v.type} ${row.market} ${marketName(row.market)} ${cell.file ? Pics.nameOf(cell.file) : ""} ${cell.text || ""}`
+        .toLowerCase().includes(q);
+    };
+    const kind = t.variables.filter((v) => state.show === "all" || (state.show === "words") === (v.type === "Text"));
+    const rows = t.rows.filter((row) => kind.some((v) => wants(row, v)));
+    const vars = kind.filter((v) => t.rows.some((row) => wants(row, v)));
+    return { rows, sections: Groups.sections(vars) };
+  }
+
+  function sheet(rows, sections, columns) {
+    const grouped = sections.some((x) => x.name);
+    const width = (v) => (v.type === "Text" ? 158 : 128);
+    const total = 58 + columns.reduce((n, v) => n + width(v), 0);
+    const order = rows.map((r) => r.market);
+
+    const node = el("div", { class: `sheet${grouped ? " grouped" : ""}`, onscroll: () => { at.x = node.scrollLeft; at.y = node.scrollTop; } }, [
+      el("table", { style: `min-width:${total}px` }, [
+        el("colgroup", {}, [el("col", { style: "width:58px" }),
+          ...columns.map((v) => el("col", { style: `width:${width(v)}px` }))]),
+        el("thead", {}, [
+          grouped
+            ? el("tr", { class: "gp" }, [el("th", { class: "mk" }),
+                ...sections.map((x) => el("th", { colspan: String(x.items.length), scope: "colgroup" },
+                  [el("span", { text: x.name || "" })]))])
+            : null,
+          el("tr", { class: "hd" }, [el("th", { class: "mk" }), ...columns.map((v) => columnHead(v, order))])
+        ]),
+        el("tbody", {}, [
+          el("tr", { class: "ms" }, [
+            el("th", { class: "mk", scope: "row", title: "The master. It is changed in After Effects." }, [
+              el("span", { class: "mn", text: "Master" })]),
+            ...columns.map((v) => {
+              const m = masterOf(v.name);
+              return el("td", { title: v.type === "Text" ? m.text : (m.file || "") }, [v.type === "Text"
+                ? el("span", { class: "words", text: m.text })
+                : el("span", { class: "frame" }, [Pics.of(m.file, `master/${v.name}`)])]);
+            })
+          ]),
+          ...rows.map((row) => el("tr", {}, [
+            el("th", { class: "mk", scope: "row" }, [
+              el("button", { type: "button", title: `Open ${marketName(row.market)}`, onclick: () => openMarket(row.market) }, [
+                el("span", { class: "mn", text: row.market }),
+                row.missing ? el("span", { class: "gone", text: String(row.missing), title: `${row.missing} missing` }) : null
+              ])
+            ]),
+            ...columns.map((v) => {
+              const cell = cellOf(row.market, v.name);
+              return v.type === "Text" ? wordsCell(row, cell)
+                : el("td", { class: "fc" }, [tile(row, cell, rows)]);
+            })
+          ]))
+        ])
+      ])
+    ]);
+    /* once it is on the page, which is when it can be scrolled */
+    const to = { x: at.x, y: at.y };
+    queueMicrotask(() => { node.scrollLeft = to.x; node.scrollTop = to.y; });
+    return node;
+  }
+
+  /* A variable, how much of it is there, and what can be done to the
+     whole column. */
+  function columnHead(v, order) {
+    const all = state.table.rows;
+    const set = all.filter((r) => cellOf(r.market, v.name).set).length;
+    const cell = cellOf(all[0].market, v.name);
+    const items = [];
+    if (v.type !== "Text") {
+      const without = order.filter((m) => !cellOf(m, v.name).file);
+      const choose = (markets) => { state.picked = { variable: v.name, anchor: null, markets: new Set(markets) }; App.repaint(); };
+      items.push(["Choose every market", () => choose(order)]);
+      if (without.length && without.length < order.length) items.push(["Choose the ones without a file", () => choose(without)]);
+    } else if (cell.fit && cell.fit.can) {
+      items.push([cell.fit.on ? "Stop shrinking to fit the box" : "Shrink to fit the box", () => setFit(cell, !cell.fit.on)]);
+    }
+    return el("th", { scope: "col", title: `${v.name} · ${v.type} · ${set} of ${all.length}` }, [
+      el("div", {}, [
+        el("span", { class: "nm", text: v.name }),
+        set < all.length ? el("span", { class: "of", text: `${set}/${all.length}` }) : null,
+        items.length
+          ? tool("dots", `Menu for ${v.name}`, (e) => UI.menu(e.currentTarget, items.map(([text, act]) => UI.menuItem(text, act))), { cls: "end" })
+          : null
+      ])
+    ]);
+  }
+
+  /* Words, typed where they are read. The cell shows two lines until it
+     is being edited, and then all of them, over whatever is below. */
+  function wordsCell(row, cell) {
+    const inherited = !!cell.from;
+    const draft = draftOf(row.market, cell);
+    const cellNode = el("td", { class: "wc" });
+    const tag = el("span", { class: "tag" });
+
+    const area = el("textarea", {
+      class: "sf", rows: "1", readonly: inherited || undefined,
+      "aria-label": `${cell.variable} for ${row.market}`,
+      title: inherited ? `Reads ${cell.from}'s words. Open ${row.market} to give it its own.` : null,
+      "data-keep-focus": `content:${row.market}:${cell.variable}`,
+      oninput: (e) => {
+        state.drafts[keyOf(row.market, cell.variable)] = e.target.value;
+        dress();
+        App.repaintFooter();
+      },
+      onfocus: () => { cellNode.classList.add("in-it"); dress(); },
+      onblur: () => { cellNode.classList.remove("in-it"); area.scrollTop = 0; dress(); },
+      onkeydown: (e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          applyDrafts(draftsFor(null));
+        } else if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          below(cellNode);
+        } else if (e.key === "Escape" && !inherited) {
+          delete state.drafts[keyOf(row.market, cell.variable)];
+          area.value = cell.text;
+          dress();
+          App.repaintFooter();
+        }
+      }
+    });
+    area.value = draft !== null ? draft : cell.text;
+
+    function dress() {
+      const edited = !inherited && area.value !== cell.text;
+      const empty = !area.value;
+      const editing = cellNode.classList.contains("in-it");
+      cellNode.classList.toggle("edited", edited);
+      cellNode.classList.toggle("no", empty && !edited);
+      cellNode.classList.toggle("from", inherited);
+      area.placeholder = editing ? (masterOf(cell.variable).text || "") : "Missing";
+      area.style.height = "";
+      if (editing && area.scrollHeight > area.clientHeight) area.style.height = `${area.scrollHeight + 4}px`;
+      tag.textContent = inherited ? `= ${cell.from}` : (!edited && cell.scaledTo ? `${cell.scaledTo}%` : "");
+      tag.title = !inherited && cell.scaledTo ? `Scaled to ${cell.scaledTo}% to fit its box` : "";
+      tag.className = `tag${!inherited && cell.scaledTo ? " c" : ""}`;
+    }
+    cellNode.append(area, tag);
+    dress();
+    return cellNode;
+  }
+
+  /* Enter goes down the column, as in any sheet, past what cannot be
+     typed in. */
+  function below(td) {
+    const index = [...td.parentNode.children].indexOf(td);
+    let tr = td.parentNode.nextElementSibling;
+    while (tr) {
+      const next = tr.children[index] && tr.children[index].querySelector("textarea:not([readonly])");
+      if (next) { next.focus(); next.select(); return; }
+      tr = tr.nextElementSibling;
+    }
+    td.querySelector("textarea").blur();
   }
 
   /* ---------- choosing several ---------- */
@@ -433,20 +535,21 @@ const Content = (() => {
       title: cell.file ? cell.file : "No file of its own. The master's is used.",
       onclick: act,
       onkeydown: (e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act(e); }
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter") { e.preventDefault(); act(e); }
+        if (e.key === " ") { e.preventDefault(); pick(e, cell.variable, row.market, order); }
       }
     }, [
       el("div", { class: "frame" }, [
         Pics.of(cell.file || masterOf(cell.variable).file, `tile/${row.market}/${cell.variable}`, cell.file ? "" : "ghost"),
         el("span", { class: "act", text: cell.file ? "Replace" : "Add" }),
         el("button", {
-          class: "tick-box", type: "button", role: "checkbox", "aria-checked": on ? "true" : "false",
+          class: "tick-box", type: "button", role: "checkbox", tabindex: "-1", "aria-checked": on ? "true" : "false",
           "aria-label": `Choose ${row.market}`,
           onclick: (e) => { e.stopPropagation(); pick(e, cell.variable, row.market, order); }
         }, [el("span", { class: `ck${on ? " on" : ""}` })])
       ]),
       el("div", { class: "cap" }, [
-        el("b", { text: row.market }),
         el("span", { text: cell.file ? Pics.nameOf(cell.file) : "Master's" }),
         cell.enlargedTo > 120 ? el("em", { text: `${cell.enlargedTo}%`, title: "Enlarged past its own size" }) : null
       ])
@@ -493,7 +596,7 @@ const Content = (() => {
     return el("div", {}, [
       el("button", { class: "back", type: "button",
         onclick: () => { state.market = null; shut(); App.repaint(); } },
-        ["‹ Markets"]),
+        [state.view === "grid" ? "‹ Grid" : "‹ Markets"]),
       el("h2", { class: "t", text: `${row.market} · ${marketName(row.market)}` }),
       gap(2),
       said(),
@@ -558,9 +661,7 @@ const Content = (() => {
     ]);
   }
 
-  /* `across` is By variable, where the field is headed by its market
-     rather than its name and the fit switch is said once for all. */
-  function textField(row, cell, across) {
+  function textField(row, cell) {
     const inherited = !!cell.from;
     const draft = draftOf(row.market, cell);
     const text = draft !== null ? draft : cell.text;
@@ -609,12 +710,10 @@ const Content = (() => {
     }
     queueMicrotask(settle);
 
-    return el("div", { class: `field${across ? " across" : ""}${!across && state.highlight === cell.variable ? " sent-to" : ""}` }, [
+    return el("div", { class: `field${state.highlight === cell.variable ? " sent-to" : ""}` }, [
       el("div", { class: "field-head" }, [
-        across
-          ? el("span", { class: "nm" }, [el("span", { class: "mn", text: row.market })])
-          : el("span", { class: "nm", text: cell.variable }),
-        across ? null : el("span", { class: "tg", text: cell.type }),
+        el("span", { class: "nm", text: cell.variable }),
+        el("span", { class: "tg", text: cell.type }),
         status,
         /* How hard the text had to shrink to fit. It stays on screen
            rather than appearing only just after an edit: a person coming
@@ -625,7 +724,7 @@ const Content = (() => {
           : null
       ]),
       area,
-      across ? null : fitRow(cell)
+      fitRow(cell)
     ]);
   }
 
@@ -824,7 +923,7 @@ const Content = (() => {
   function library() {
     const l = state.library;
     const cell = cellOf([...l.markets][0] || state.table.rows[0].market, l.variable);
-    if (!cell) { state.library = null; return byVariable(); }
+    if (!cell) { state.library = null; return grid(); }
 
     const q = l.search.trim().toLowerCase();
     const suits = (path, words) =>
@@ -1279,7 +1378,7 @@ const Content = (() => {
       };
     }
 
-    if (!state.market && state.view === "variable") {
+    if (!state.market && state.view === "grid") {
       const p = state.picked;
       if (p.markets.size) {
         const markets = state.table.rows.map((r) => r.market).filter((m) => p.markets.has(m));
