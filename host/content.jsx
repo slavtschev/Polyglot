@@ -1111,6 +1111,13 @@ var PGContent = {};
         }
     }
 
+    /* One market's comps beside the master's, for the panel to show what
+       has been written. Asked for when a market is opened, and not with
+       the table, which is read after every word applied. */
+    PGHost.register("marketFrames", function (args) {
+        return PGHost.ok({ frames: PGLocalised.framesOf(args ? String(args.market) : "", PGStore.read()) });
+    });
+
     PGHost.register("contentTable", function () {
         var data = PGStore.read();
         var content = data.content || {};

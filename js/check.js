@@ -269,53 +269,21 @@ const Check = (() => {
     return mine.length ? mine : all;
   }
 
-  /* The market's comp and the master's, side by side, and the formats to
-     choose between underneath. */
   function framesFor(item) {
     const frames = framesOf(item);
     if (!frames.length) return [note("None of this market's comps use it.")];
-    const shown = frames.find((f) => f.comp === state.comp)
-      || frames.find((f) => f.comp === item.worstComp) || frames[0];
-
-    return [
-      el("div", { class: "versus" }, [
-        side("Master", shown.master, `master/${shown.master.id}`),
-        side(item.market, shown, `market/${shown.id}`)
-      ]),
-      frames.length > 1 ? el("div", { class: "formats" }, frames.map((f) => format(item, f, f === shown))) : null
-    ].filter(Boolean);
-  }
-
-  function side(name, f, slot) {
-    return el("figure", {}, [
-      el("figcaption", { class: "l", text: name }),
-      el("div", { class: "frame", title: f.comp, style: `aspect-ratio:${f.width} / ${f.height};--shape:${f.width / f.height}` },
-        [Pics.of(`comp:${f.id}`, `check/${slot}`)])
-    ]);
-  }
-
-  /* One format: the comp small, and what this came out at in it. Coral
-     where that is over the line. */
-  function format(item, f, on) {
-    const percent = (item.fit || {})[f.comp];
-    const known = typeof percent === "number";
-    const bad = known && (item.issue === "enlarged"
-      ? percent > state.data.thresholds.footage
-      : percent < state.data.thresholds.text);
-    return el("button", { class: `format${bad ? " bad" : ""}${on ? " on" : ""}`, type: "button", title: f.comp,
-      "aria-pressed": on ? "true" : "false",
-      onclick: () => { state.comp = f.comp; App.repaint(); } }, [
-      el("span", { class: "frame", style: `aspect-ratio:${f.width} / ${f.height};--shape:${f.width / f.height}` },
-        [Pics.of(`comp:${f.id}`, `check/small/${f.id}`)]),
-      el("b", { text: formatName(f) }),
-      known ? el("span", { class: "mn", text: `${Math.round(percent)}%` }) : null
-    ]);
-  }
-
-  /* "9x16" where the name says so, and the size where it does not. */
-  function formatName(f) {
-    const m = String(f.master.comp).match(/(?:^|_)([\d.]+x[\d.]+)(?:_|$)/);
-    return m ? m[1] : `${f.width}×${f.height}`;
+    return Frames.pair({
+      frames, market: item.market, at: "check",
+      comp: state.comp || item.worstComp,
+      onPick: (comp) => { state.comp = comp; App.repaint(); },
+      mark: (f) => {
+        const percent = (item.fit || {})[f.comp];
+        if (typeof percent !== "number") return null;
+        return { text: `${Math.round(percent)}%`, bad: item.issue === "enlarged"
+          ? percent > state.data.thresholds.footage
+          : percent < state.data.thresholds.text };
+      }
+    });
   }
 
   function compare(item) {

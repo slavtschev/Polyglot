@@ -54,7 +54,10 @@ const Content = (() => {
     renameOption: null,/* {path, to} while one is being renamed */
     highlight: null,   /* the variable another tab sent us to */
     focusOn: null,     /* the same, until its field has the cursor */
-    sharing: null      /* the market whose word-sharing list is open */
+    sharing: null,     /* the market whose word-sharing list is open */
+    preview: true,     /* whether a market's comps are shown over its form */
+    frames: null,      /* {market, list}: those comps, beside the master's */
+    format: null       /* the one shown large, kept from market to market */
   };
 
   function keyOf(market, variable) {
@@ -97,7 +100,15 @@ const Content = (() => {
       for (const row of state.table.rows) for (const cell of row.cells) pictured(cell);
       Check.counted(state.table.flagged);
     }
+    if (state.market) await loadFrames();
     if (onProject()) await Assets.load();
+  }
+
+  async function loadFrames() {
+    const market = state.market;
+    const answer = await Bridge.call("marketFrames", { market });
+    /* another market may have been opened while this one was asked for */
+    if (market === state.market) state.frames = { market, list: answer.ok ? answer.data.frames : [] };
   }
 
   /* What a cell shows and what it is called, the same way for a file
@@ -302,9 +313,63 @@ const Content = (() => {
       /* Straight to the chooser, not to Localise's Done screen,
          which lists the markets that exist and offers no way to add
          one. */
+      el("span", { style: "flex:1" }),
+      state.table.rows.length && state.table.variables.some((v) => v.type === "Text")
+        ? button("CSV", { small: true, title: "The words, as a sheet",
+            onclick: (e) => UI.menu(e.currentTarget, [
+              UI.menuItem("Export the words…", exportCsv),
+              UI.menuItem("Import translations…", importCsv)
+            ]) })
+        : null,
       button("+ Market", { small: true,
         onclick: () => { Localise.addMarkets(); App.goToStep("localise"); } })
     ]);
+  }
+
+  /* ---------- the words as a sheet (js/csv.js) ---------- */
+
+  async function exportCsv() {
+    const project = document.querySelector("#file .name");
+    const base = ((project && project.textContent) || "Polyglot").replace(/\.aepx?$/i, "").replace(/[\\/:*?"<>|]/g, "-");
+    const got = Bridge.saveText({ title: "Export the words", name: `${base}_words.csv`, type: "csv", text: Csv.write(Csv.fromTable(state.table)) });
+    if (got.cancelled) return;
+    const waiting = draftsFor(null).length;
+    if (!got.ok) say(got.error);
+    else say(`Saved as ${Pics.nameOf(got.path)}: the master's words and ${state.table.rows.length} market${state.table.rows.length === 1 ? "" : "s"}.` +
+      (waiting ? ` ${waiting} not applied ${waiting === 1 ? "is" : "are"} not in it.` : ""), !waiting);
+    App.repaint();
+  }
+
+  /* What comes in is held like something typed: it is in the grid to be
+     looked at, and Apply writes it. */
+  async function importCsv() {
+    const got = await Bridge.chooseFile({ title: "Import translations", types: ["csv", "tsv", "txt"], hint: { csv: true } });
+    if (got.cancelled) return;
+    const file = got.ok ? Bridge.readBytes(got.path) : got;
+    if (!file.ok) { say(file.error); App.repaint(); return; }
+
+    const read = Csv.decode(file.bytes);
+    const found = Csv.compare(Csv.parse(read.text), state.table, marketName);
+    const name = Pics.nameOf(got.path);
+    if (found.error) { say(`${name}: ${found.error}`); App.repaint(); return; }
+
+    for (const c of found.changes) state.drafts[keyOf(c.market, c.variable)] = c.text;
+    const n = found.changes.length;
+    const some = (list) => (list.length > 4 ? `${list.slice(0, 4).join(", ")} and ${list.length - 4} more` : list.join(", "));
+    const left = [...found.markets, ...found.variables];
+    say([n ? `${n} from ${name}, not applied yet. Look through the grid, then press Apply.` : `Nothing in ${name} is different from what is here.`,
+      n && found.same ? `${found.same} already the same.` : "",
+      found.empty ? `${found.empty} empty in the file, left as they are.` : "",
+      left.length ? `Not in this project: ${some(left)}.` : "",
+      read.sure ? "" : "The file is not UTF-8, so check letters like å and é."].filter(Boolean).join(" "),
+      read.sure && !left.length);
+
+    state.view = "grid";
+    state.find = "";
+    state.flaggedOnly = false;
+    state.show = "all";
+    at.x = at.y = 0;
+    App.repaint();
   }
 
   /* ---------- the list of markets ---------- */
@@ -391,6 +456,7 @@ const Content = (() => {
     state.highlight = null;
     shut();
     App.repaint();
+    loadFrames().then(App.repaint);
   }
 
   /* ---------- the grid ---------- */
@@ -709,12 +775,14 @@ const Content = (() => {
     const inheritFrom = row.cells.find((c) => c.from);
     const others = state.table.rows.filter((r) => r.market !== row.market).map((r) => r.market);
 
-    return el("div", {}, [
+    const preview = previewOf(row);
+    return el("div", { class: `one-market${preview && state.preview ? " seen" : ""}` }, [el("div", { class: "top" }, [
       el("button", { class: "back", type: "button",
         onclick: () => { state.market = null; shut(); App.repaint(); } },
         [state.view === "grid" ? "‹ Grid" : "‹ Markets"]),
       el("h2", { class: "t", text: `${row.market} · ${marketName(row.market)}` }),
-      gap(2),
+      gap(2)
+      ]), preview, el("div", { class: "form" }, [
       said(),
 
       /* Text can come from another market. Footage stays its
@@ -734,6 +802,29 @@ const Content = (() => {
             title: "For when the comps were changed or made again by hand",
             onclick: () => writeAgain(row) })])
         : null
+    ])].filter(Boolean));
+  }
+
+  /* The market's comps as they are now, over the form and in view while
+     it scrolls; beside it in a wide panel. After Effects draws them, so
+     they show what has been applied and not what is being typed. */
+  function previewOf(row) {
+    const list = state.frames && state.frames.market === row.market ? state.frames.list : null;
+    if (list && !list.length) return null;
+    const waiting = draftsFor(row.market).length;
+    return el("section", { class: `preview${state.preview ? "" : " shut"}`, "aria-label": "Preview" }, [
+      el("div", { class: "head" }, [
+        el("button", { class: "ask", type: "button", "aria-expanded": state.preview ? "true" : "false",
+          "data-keep-focus": "preview",
+          onclick: () => { state.preview = !state.preview; App.repaint(); } },
+          [state.preview ? "Hide preview" : "Show preview"]),
+        state.preview && waiting ? el("span", { class: "nt c", text: "Apply to see what you typed" }) : null
+      ]),
+      ...(state.preview && list ? Frames.pair({
+        frames: list, market: row.market, at: "content",
+        comp: (list.find((f) => f.master.comp === state.format) || {}).comp,
+        onPick: (comp) => { state.format = list.find((f) => f.comp === comp).master.comp; App.repaint(); }
+      }) : [])
     ]);
   }
 
@@ -941,6 +1032,7 @@ const Content = (() => {
               ? `Shrinking to fit. Written in ${where}, ${scaledSays(d.scaled)}.`
               : `Shrinking to fit. Written in ${where}; nothing needed to shrink.`)
           : `Back to the designed size in ${where}.`);
+    Pics.forgetComps();
     await reload();
   }
 
@@ -975,7 +1067,7 @@ const Content = (() => {
             ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), `Enlarged to ${cell.enlargedTo}%`])
             : null
         ]),
-        el("span", { class: "mn", text: cell.called || `Uses the master's ${cell.whole ? "pre-comp" : "file"}` })
+        el("span", { class: cell.called ? "mn" : "nt", text: cell.called || `Uses the master's ${cell.whole ? "pre-comp" : "file"}` })
       ]),
       el("span", { class: "row-tools" }, [
         cell.file
@@ -1515,7 +1607,11 @@ const Content = (() => {
     App.repaint();
 
     const scaled = [];
+    let at = 0;
     for (const draft of drafts) {
+      /* a whole sheet takes a while, so it counts */
+      state.busy = drafts.length > 3 ? `${++at} of ${drafts.length}` : true;
+      App.repaintFooter();
       const answer = await Bridge.call("setContent", {
         market: draft.market, variable: draft.variable, text: draft.text
       });
@@ -1576,6 +1672,7 @@ const Content = (() => {
       const answer = await Bridge.call("setContent", { market: row.market, variable: cell.variable, from });
       if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
     }
+    Pics.forgetComps();
     await reload();
   }
 
@@ -1585,6 +1682,7 @@ const Content = (() => {
       const answer = await Bridge.call("setContent", { market: row.market, variable: cell.variable, text: cell.text });
       if (!answer.ok) { state.message = answer.error; state.good = false; App.repaint(); return; }
     }
+    Pics.forgetComps();
     await reload();
   }
 
@@ -1647,7 +1745,7 @@ const Content = (() => {
       if (waiting.length) {
         return {
           status: { state: "warn", text: `${waiting.length} not applied` },
-          actions: [button(state.busy ? "Applying…" : `Apply ${waiting.length}`, {
+          actions: [button(state.busy ? (state.busy === true ? "Applying…" : `Applying ${state.busy}`) : `Apply ${waiting.length}`, {
             kind: "pri", disabled: !!state.busy, onclick: () => applyDrafts(waiting) })]
         };
       }
@@ -1670,7 +1768,7 @@ const Content = (() => {
             onclick: () => openMarket(rows[at + 1].market) }),
           /* The write, as its own act. Nothing reaches After Effects
              until this is pressed. */
-          button(state.busy ? "Applying…" : `Apply ${waiting.length || ""}`.trim(), {
+          button(state.busy ? (state.busy === true ? "Applying…" : `Applying ${state.busy}`) : `Apply ${waiting.length || ""}`.trim(), {
             kind: "pri",
             disabled: !waiting.length || !!state.busy,
             onclick: () => applyDrafts(waiting)

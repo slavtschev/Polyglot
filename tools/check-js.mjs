@@ -29,7 +29,7 @@ const KEYWORDS = new Set([
 /* What a panel module may call without declaring it: the other modules,
    and what the browser and the language give it. */
 const GLOBALS = [
-  "App", "UI", "Bridge", "Pics", "Host", "Sample", "Markets", "Groups",
+  "TextEncoder", "App", "UI", "Bridge", "Pics", "Host", "Sample", "Markets", "Groups",
   "Organise", "Outputs", "Variables", "Connect", "Settings", "Localise",
   "Content", "Footage", "Check", "Export", "CSInterface", "CSEvent",
   "document", "window", "console", "setTimeout", "setInterval",

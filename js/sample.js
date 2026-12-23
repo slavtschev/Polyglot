@@ -366,9 +366,27 @@ const Sample = (() => {
      is all a realistic filename needs. */
   function chooseFile({ hint }) {
     const h = hint || {};
+    if (h.csv) return { ok: true, path: "/Users/you/Downloads/translations.csv" };
     const market = (h.market || "xx").toLowerCase();
     const ext = h.variable === "logo" ? "png" : (h.variable === "scene" ? "mp4" : "jpg");
     return { ok: true, path: `/Users/you/BlackFriday/Assets/${h.variable || "file"}_${market}.${ext}` };
+  }
+
+  /* What a translator might send back: semicolons, a market this project
+     does not have, and some of it not done yet. */
+  const saved = {};
+
+  function fileBytes(path) {
+    const made = saved[path] || ["Variable;Master;SE;DK;FR",
+      "title;Black Friday Deals;Black Friday-deals;Black Friday-tilbud;Offres Black Friday",
+      "tagline;Up to 50% off. Today only.;Upp till 50 % rabatt. Bara idag.;;Jusqu'à -50 %",
+      "cta;Shop now;Handla nu;Køb nu;Acheter", "disclaimer;Terms apply;Villkor gäller;;"].join("\n");
+    return new TextEncoder().encode(made);
+  }
+
+  function saveText({ name, text }) {
+    saved[`/Users/you/BlackFriday/${name}`] = text;
+    return { ok: true, path: `/Users/you/BlackFriday/${name}` };
   }
 
   /* Three versions of the same thing, named the way a person would
@@ -1011,6 +1029,10 @@ const Sample = (() => {
     if (name === "downloadFolder") {
       return { ok: true, data: { path: "/Users/you/BlackFriday/Polyglot downloads" } };
     }
+    if (name === "marketFrames") {
+      const row = answers.localised.rows.find((r) => r.market === args.market);
+      return { ok: true, data: { frames: row ? framesOf(row) : [] } };
+    }
     if (name === "flagged") {
       return { ok: true, data: { flagged: answer("checkItems", {}).data.items.filter((i) => !i.accepted).length } };
     }
@@ -1225,5 +1247,5 @@ const Sample = (() => {
     return { ok: true, data: answers[name] };
   }
 
-  return { picture, chooseFile, chooseFiles, fetchLink, answer, pretendDeleted, pretendForeign, pretendBare };
+  return { picture, chooseFile, chooseFiles, fileBytes, saveText, fetchLink, answer, pretendDeleted, pretendForeign, pretendBare };
 })();

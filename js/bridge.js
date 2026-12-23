@@ -110,6 +110,34 @@ const Bridge = (() => {
     return paths.length ? { ok: true, paths } : { ok: false, cancelled: true };
   }
 
+  /* A file of text, whole, as its bytes: what alphabet it is in is for
+     whoever asked to work out. */
+  function readBytes(path) {
+    if (!inHost) return { ok: true, bytes: Sample.fileBytes(path) };
+    const cep = window.cep;
+    if (!cep || !cep.fs || typeof cep.fs.readFile !== "function") {
+      return { ok: false, error: "This version of After Effects cannot read files from the panel." };
+    }
+    const answer = cep.fs.readFile(path, cep.encoding.Base64);
+    if (answer.err !== 0) return { ok: false, error: `${path} could not be read.` };
+    return { ok: true, bytes: Uint8Array.from(window.atob(answer.data), (c) => c.charCodeAt(0)) };
+  }
+
+  /* Asks where, then writes. */
+  function saveText({ title, name, type, text }) {
+    if (!inHost) return Sample.saveText({ name, text });
+    const cep = window.cep;
+    if (!cep || !cep.fs || typeof cep.fs.showSaveDialogEx !== "function") {
+      return { ok: false, error: "This version of After Effects cannot open a save dialog from the panel." };
+    }
+    const asked = cep.fs.showSaveDialogEx(title, "", [type], name);
+    if (asked.err !== 0) return { ok: false, error: "The save dialog could not be opened." };
+    if (!asked.data) return { ok: false, cancelled: true };
+    const path = new RegExp(`\\.${type}$`, "i").test(asked.data) ? asked.data : `${asked.data}.${type}`;
+    const wrote = cep.fs.writeFile(path, text, cep.encoding.UTF8);
+    return wrote.err === 0 ? { ok: true, path } : { ok: false, error: `${path} could not be written. Choose a folder you can save in.` };
+  }
+
   /* What the panel can draw of a file, or null when it cannot. The
      manifest allows the panel to read files, which is what lets an
      image on disk be shown as one. */
@@ -297,5 +325,5 @@ const Bridge = (() => {
     return { ok: true, path: file };
   }
 
-  return { call, inHost, onProjectChange, chooseFile, chooseFiles, fetchLink, canFetchLinks, picture, compPicture, askAgain, droppedPaths };
+  return { call, inHost, onProjectChange, chooseFile, chooseFiles, readBytes, saveText, fetchLink, canFetchLinks, picture, compPicture, askAgain, droppedPaths };
 })();
