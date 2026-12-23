@@ -88,7 +88,22 @@
                         }, accepted, key, resolved.text);
                     }
                 } else {
-                    if (!cell || !cell.file) {
+                    /* no pre-comp chosen is the master's, on purpose */
+                    if (v.type === "Pre-comp" && !cell) {
+                        continue;
+                    }
+                    if (v.type === "Pre-comp" && PGPrecomps.cell(content, market, v.name).gone) {
+                        push(missing, {
+                            market: market, variable: v.name, type: v.type,
+                            issue: "missing-comp",
+                            says: cell.name + " was deleted.",
+                            file: cell.name,
+                            comps: PGLocalised.compsOf(market),
+                            against: cell.name
+                        }, accepted, key, cell.name);
+                        continue;
+                    }
+                    if (v.type === "Footage" && (!cell || !cell.file)) {
                         push(missing, {
                             market: market, variable: v.name, type: v.type,
                             issue: "missing-file",
@@ -112,9 +127,9 @@
                             worstComp: most.comp,
                             comps: PGGet(marketComps, v.name) || [],
                             fit: cell.scale || {},
-                            file: String(cell.file),
-                            against: String(cell.file)
-                        }, accepted, key, String(cell.file));
+                            file: String(cell.file || cell.name),
+                            against: String(cell.file || cell.name)
+                        }, accepted, key, String(cell.file || cell.name));
                     }
                 }
             }

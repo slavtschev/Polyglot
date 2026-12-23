@@ -316,6 +316,92 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
   is("unless it can be seen through", [mine.box[3], fitted.fitted], [200, 1]);
 }
 
+/* ---- whole pre-comps, one per market ---- */
+{
+  class FolderItem {
+    constructor(name) { this.name = name; this.id = nextId++; }
+    get numItems() { return app.project.items.filter((x) => x.parentFolder === this).length; }
+    item(i) { return app.project.items.filter((x) => x.parentFolder === this)[i - 1]; }
+  }
+  ctx.FolderItem = FolderItem;
+  const words = (name, text, size) => Object.assign(new TextLayer(), {
+    name, id: nextId++, comment: `◆ ${name}`, source: null,
+    doc: { text, fontSize: size, leading: 0, autoLeading: true, font: "Arial" },
+    property() { const l = this; return { get value() { return { ...l.doc }; }, setValue(v) { l.doc = { ...v }; } }; },
+    twin() { const t = words(name, text, size); t.doc = { ...this.doc }; return t; }
+  });
+  const root = { get numItems() { return app.project.items.filter((x) => x.parentFolder === root).length; },
+    item: (i) => app.project.items.filter((x) => x.parentFolder === root)[i - 1] };
+  const real = (c, ...layers) => {
+    put(c, ...layers);
+    c.duration = c.duration || 10;
+    c.parentFolder = c.parentFolder || root;
+    c.duplicate = () => {
+      const d = real(comp(c.name + " 2"), ...c.layers.map((l) => l.twin()));
+      sized(d, c.width, c.height, { duration: c.duration });
+      app.project.items.push(d);
+      return d;
+    };
+    return c;
+  };
+  const card = real(comp("EndCard", 60), words("title", "Master", 80));
+  const promo = real(sized(comp("EndCard_promo", 61), 1080, 1080, { duration: 3 }), words("title", "Promo", 40));
+  const plain = real(comp("Sting", 62));
+  const slot = new AVLayer("Card", card, { comment: "◆ card", startTime: 4, inPoint: 4, outPoint: 9 });
+  const master = real(comp("Master_16x9", 7), slot);
+  const wrap = real(comp("Wrap", 63), new AVLayer("in", master));
+  fresh({ variables: [{ name: "title", type: "Text" }, { name: "card", type: "Pre-comp" }], markets: [], options: {},
+    settings: { title: { forAll: { autoScale: false } } },
+    content: { DE: { title: { text: "Hallo" } }, SE: {} }, marketFonts: {}, accepted: {} }, [master, card, promo, plain, wrap]);
+  app.project.rootFolder = root;
+  app.project.items.addFolder = (name) => { const f = new FolderItem(name); f.parentFolder = root; app.project.items.push(f); return f; };
+  is("two markets", [call("localiseMarket", { market: "DE" }).ok, call("localiseMarket", { market: "SE" }).ok], [true, true]);
+
+  const named = (n) => app.project.items.find((x) => x.name === n);
+  const de = named("DE_Master_16x9").layers[0];
+  const se = named("SE_Master_16x9").layers[0];
+  const cell = (m) => call("contentTable").data.rows.find((r) => r.market === m).cells[1];
+  is("none chosen is the master's, and not missing", [cell("SE").set, cell("SE").comp.id, cell("SE").comp.shows === se.source.id], [true, null, true]);
+  is("nor for Check", call("checkItems").data.items.filter((i) => i.variable === "card").length, 0);
+
+  const list = call("projectComps", { variable: "card" }).data.comps;
+  is("the markets' copies are not offered", list.map((c) => c.name), ["EndCard", "EndCard_promo", "Master_16x9", "Sting", "Wrap"]);
+  is("nor what holds the layer itself", list.filter((c) => c.blocked).map((c) => c.name), ["Master_16x9", "Wrap"]);
+  is("and choosing one refuses", call("setPrecomp", { markets: ["DE"], variable: "card", id: 63 }).ok, false);
+  is("a file refuses too", call("setFile", { markets: ["DE"], variable: "card", path: "/f/a.mp4" }).ok, false);
+
+  const homely = de.source;
+  const done = call("setPrecomp", { markets: ["DE", "SE"], variable: "card", id: 61 });
+  is("swapped", [done.ok, done.error], [true, undefined]);
+  is("each its own copy", [de.source.name, se.source.name], ["DE_EndCard_promo", "SE_EndCard_promo"]);
+  is("in its own folder", [de.source.parentFolder.name, de.source.parentFolder.parentFolder.name], ["Precomps", "DE"]);
+  is("with its own words", [de.source.layers[0].doc.text, se.source.layers[0].doc.text], ["Hallo", "Promo"]);
+  is("at that comp's own size", de.source.layers[0].doc.fontSize, 40);
+  is("the original untouched", promo.layers[0].doc.text, "Promo");
+  is("fitted, not cropped", de.box, [420, 0, 1080, 1080]);
+  is("where it was in time", [de.startTime, de.inPoint], [4, 4]);
+  is("the size and the gap are told", [done.data.resized.to, done.data.short, done.data.copied.length], [{ w: 1080, h: 1080 }, 2, 2]);
+  is("stored as what was chosen", store().content.DE.card, { comp: 61, name: "EndCard_promo", scale: { DE_Master_16x9: 100 } });
+
+  const count = app.project.items.length;
+  call("setPrecomp", { markets: ["SE"], variable: "card", id: 62 });
+  is("nothing connected in it is shared", se.source, plain);
+  call("setPrecomp", { markets: ["SE"], variable: "card", id: 61 });
+  is("the copy is used again", [se.source.name, app.project.items.length], ["SE_EndCard_promo", count]);
+
+  call("setContent", { market: "DE", variable: "title", text: "Tag" });
+  is("words typed reach the one in place", [de.source.layers[0].doc.text, homely.layers[0].doc.text], ["Tag", "Master"]);
+  call("setPrecomp", { markets: ["DE"], variable: "card", id: null });
+  is("the market's own back, with the words of now", [de.source.id, de.source.layers[0].doc.text], [homely.id, "Tag"]);
+  is("and its size and place", [de.box, de.outPoint, store().content.DE.card], [slot.box, 9, undefined]);
+
+  app.project.items.splice(app.project.items.indexOf(promo), 1);
+  is("a market's copy outlives the comp it came from", [cell("SE").set, cell("SE").comp.name], [true, "EndCard_promo"]);
+  se.source = null;
+  is("and only a layer left with nothing is gone", [cell("SE").set, cell("SE").comp.gone], [false, true]);
+  is("which Check says", call("checkItems").data.items.filter((i) => i.issue === "missing-comp").map((i) => i.market), ["SE"]);
+}
+
 /* ---- a market made in Organise takes its font when it goes ---- */
 {
   fresh({ customMarkets: [], markets: [], marketFonts: {}, marketFontsPS: {} }, []);

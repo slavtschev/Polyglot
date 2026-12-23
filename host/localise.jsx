@@ -290,6 +290,55 @@ var PGLocalised = {};
         d.copies[market] = mine;
     }
 
+    PGLocalised.holdsConnected = function (comp) {
+        return holdsConnectedLayer(comp, connectedNames(), 0, {});
+    };
+
+    /* What a market uses when it is given this comp: the comp itself
+       when nothing in it is connected, and otherwise the market's own
+       copy, since the words in it will be the market's. The copy made
+       the last time is used again. */
+    PGLocalised.copyFor = function (market, comp) {
+        if (!PGLocalised.holdsConnected(comp)) {
+            return { comp: comp, own: false, made: false };
+        }
+        var data = PGStore.read();
+        var mine = PGGet(data.copies, market) || {};
+        var known = PGHas(mine, String(comp.id)) ? itemById(mine[String(comp.id)]) : null;
+        var where = known && known instanceof CompItem ? ancestorNames(known) : [];
+        if (where[0] === ROOT && where[1] === market) {
+            return { comp: known, own: true, made: false };
+        }
+
+        var how = PGName.scheme(data);
+        var copies = {};
+        var made = { comps: [], precomps: [] };
+        var folders = {
+            market: market,
+            precompsAt: ROOT + "/" + market + "/" + PRECOMPS,
+            top: masterTop(outputComps()),
+            made: {}
+        };
+        var id, item, copy;
+        /* a precomp of it the market has already is shared, as it is
+           between the market's own outputs */
+        for (id in mine) {
+            item = PGHas(mine, id) ? itemById(mine[id]) : null;
+            if (item && item instanceof CompItem && ancestorNames(item)[1] === market) {
+                copies[id] = item;
+            }
+        }
+        copy = comp.duplicate();
+        copy.name = PGName.nameFor(comp.name, market, how);
+        copy.parentFolder = precompsFolder(folders, pathOf(comp, market, folders.top));
+        copies[comp.id] = copy;
+        relink(copy, market, connectedNames(), copies, made, folders, how, 0);
+        PGStore.update(function (d) {
+            noteCopies(d, market, copies);
+        });
+        return { comp: copy, own: true, made: true };
+    };
+
     /* The master's comp behind a market's: the output it was made from,
        the precomp it is a copy of, or itself when it is shared. */
     PGLocalised.masterOf = function (comp, market, data) {

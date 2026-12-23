@@ -92,7 +92,28 @@ const Content = (() => {
     const answer = await Bridge.call("contentTable");
     state.error = answer.ok ? null : answer.error;
     state.table = answer.ok ? answer.data : null;
+    if (state.table) {
+      for (const cell of state.table.master.cells) pictured(cell);
+      for (const row of state.table.rows) for (const cell of row.cells) pictured(cell);
+    }
     if (onProject()) await Footage.load();
+  }
+
+  /* What a cell shows and what it is called, the same way for a file
+     and for a pre-comp, which is written "comp:12". */
+  function pictured(cell) {
+    cell.whole = cell.type === "Pre-comp";
+    if (cell.whole) {
+      const c = cell.comp || {};
+      cell.file = c.id || c.name ? `comp:${c.id || c.shows || 0}` : null;
+      cell.pic = c.shows ? `comp:${c.shows}` : null;
+      cell.called = c.name || "";
+    } else if (cell.type !== "Text") {
+      cell.pic = cell.file;
+      cell.called = cell.file ? Pics.nameOf(cell.file) : "";
+    }
+    /* a file is asked for; a pre-comp is the master's until one is chosen */
+    cell.lacks = !cell.set;
   }
 
   /* Whether the project's own files are what is showing: chosen, or all
@@ -387,7 +408,7 @@ const Content = (() => {
     const wants = (row, v) => {
       const cell = cellOf(row.market, v.name);
       if (state.gapsOnly && cell.set) return false;
-      return !q || `${v.name} ${v.group || ""} ${v.type} ${row.market} ${marketName(row.market)} ${cell.file ? Pics.nameOf(cell.file) : ""} ${cell.text || ""}`
+      return !q || `${v.name} ${v.group || ""} ${v.type} ${row.market} ${marketName(row.market)} ${cell.called || ""} ${cell.text || ""}`
         .toLowerCase().includes(q);
     };
     const kind = t.variables.filter((v) => state.show === "all" || (state.show === "words") === (v.type === "Text"));
@@ -420,9 +441,9 @@ const Content = (() => {
               el("span", { class: "mn", text: "Master" })]),
             ...columns.map((v) => {
               const m = masterOf(v.name);
-              return el("td", { title: v.type === "Text" ? m.text : (m.file || "") }, [v.type === "Text"
+              return el("td", { title: v.type === "Text" ? m.text : (m.whole ? m.called : (m.file || "")) }, [v.type === "Text"
                 ? el("span", { class: "words", text: m.text })
-                : el("span", { class: "frame" }, [Pics.of(m.file, `master/${v.name}`)])]);
+                : el("span", { class: "frame" }, [Pics.of(m.pic, `master/${v.name}`)])]);
             })
           ]),
           ...rows.map((row) => el("tr", {}, [
@@ -458,7 +479,7 @@ const Content = (() => {
       const without = order.filter((m) => !cellOf(m, v.name).file);
       const choose = (markets) => { state.picked = { variable: v.name, anchor: null, markets: new Set(markets) }; App.repaint(); };
       items.push(["Choose every market", () => choose(order)]);
-      if (without.length && without.length < order.length) items.push(["Choose the ones without a file", () => choose(without)]);
+      if (without.length && without.length < order.length) items.push([cell.whole ? "Choose the ones on the master's" : "Choose the ones without a file", () => choose(without)]);
     } else if (cell.fit && cell.fit.can) {
       items.push([cell.fit.on ? "Stop shrinking to fit the box" : "Shrink to fit the box", () => setFit(cell, !cell.fit.on)]);
     }
@@ -577,11 +598,11 @@ const Content = (() => {
       else openLibrary(cell.variable, [row.market]);
     };
     const node = el("div", {
-      class: `tile${on ? " on" : ""}${cell.file ? "" : " no"}${stateOf(cell.variable, row.market)}`,
+      class: `tile${on ? " on" : ""}${cell.lacks ? " no" : ""}${stateOf(cell.variable, row.market)}`,
       role: "button", tabindex: "0",
       "data-keep-focus": `tile:${cell.variable}:${row.market}`,
-      "aria-label": `${cell.variable} for ${row.market}: ${cell.file ? Pics.nameOf(cell.file) : "no file of its own"}`,
-      title: cell.file ? cell.file : "No file of its own. The master's is used.",
+      "aria-label": `${cell.variable} for ${row.market}: ${cell.file ? cell.called : `the master's ${cell.whole ? "pre-comp" : "file"}`}`,
+      title: cell.whole ? (cell.called || "The master's pre-comp") : (cell.file || "No file of its own. The master's is used."),
       onclick: act,
       onkeydown: (e) => {
         if (e.target !== e.currentTarget) return;
@@ -590,8 +611,8 @@ const Content = (() => {
       }
     }, [
       el("div", { class: "frame" }, [
-        Pics.of(cell.file || masterOf(cell.variable).file, `tile/${row.market}/${cell.variable}`, cell.file ? "" : "ghost"),
-        el("span", { class: "act", text: cell.file ? "Replace" : "Add" }),
+        Pics.of(cell.pic || masterOf(cell.variable).pic, `tile/${row.market}/${cell.variable}`, cell.lacks ? "ghost" : ""),
+        el("span", { class: "act", text: verb(cell) }),
         el("button", {
           class: "tick-box", type: "button", role: "checkbox", tabindex: "-1", "aria-checked": on ? "true" : "false",
           "aria-label": `Choose ${row.market}`,
@@ -599,12 +620,18 @@ const Content = (() => {
         }, [el("span", { class: `ck${on ? " on" : ""}` })])
       ]),
       el("div", { class: "cap" }, [
-        el("span", { text: cell.file ? Pics.nameOf(cell.file) : "Master's" }),
+        el("span", { text: cell.called || "Master's" }),
         cell.enlargedTo > 120 ? el("em", { text: `${cell.enlargedTo}%`, title: "Enlarged past its own size" }) : null
       ])
     ]);
+    if (cell.whole) return node;
     /* let go on one of several chosen, it is for all of them */
     return takesFiles(node, (paths) => place(cell.variable, on ? [...picked] : [row.market], { path: paths[0] }));
+  }
+
+  function verb(cell) {
+    if (cell.whole) return cell.lacks ? "Choose" : "Swap";
+    return cell.file ? "Replace" : "Add";
   }
 
   /* Whether a file is going into this one now, or just has. */
@@ -887,11 +914,11 @@ const Content = (() => {
      whichever list was open underneath - for every file in the market. */
   function fileField(row, cell) {
     const node = el("div", {
-      class: `asset${cell.file ? "" : " no"}${stateOf(cell.variable, row.market)}${state.highlight === cell.variable ? " sent-to" : ""}`,
+      class: `asset${cell.lacks ? " no" : ""}${stateOf(cell.variable, row.market)}${state.highlight === cell.variable ? " sent-to" : ""}`,
       role: "button", tabindex: "0",
       "data-keep-focus": `asset:${cell.variable}`,
-      "aria-label": `${cell.file ? "Replace" : "Add"} ${cell.variable} for ${row.market}`,
-      title: cell.file || "No file of its own. The master's is used.",
+      "aria-label": `${verb(cell)} ${cell.variable} for ${row.market}`,
+      title: cell.whole ? null : (cell.file || "No file of its own. The master's is used."),
       onclick: () => openLibrary(cell.variable, [row.market]),
       onkeydown: (e) => {
         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -901,7 +928,7 @@ const Content = (() => {
       }
     }, [
       el("div", { class: "frame" }, [
-        Pics.of(cell.file || masterOf(cell.variable).file, `asset/${row.market}/${cell.variable}`, cell.file ? "" : "ghost")
+        Pics.of(cell.pic || masterOf(cell.variable).pic, `asset/${row.market}/${cell.variable}`, cell.lacks ? "ghost" : "")
       ]),
       el("div", { class: "what" }, [
         el("div", { class: "field-head", style: "margin:0" }, [
@@ -911,16 +938,17 @@ const Content = (() => {
             ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), `Enlarged to ${cell.enlargedTo}%`])
             : null
         ]),
-        el("span", { class: "mn", text: cell.file ? Pics.nameOf(cell.file) : "Uses the master's file" })
+        el("span", { class: "mn", text: cell.called || `Uses the master's ${cell.whole ? "pre-comp" : "file"}` })
       ]),
       el("span", { class: "row-tools" }, [
         cell.file
-          ? tool("back", "Back to the master's file", () => place(cell.variable, [row.market], {}), { cls: "quiet" })
+          ? tool("back", `Back to the master's ${cell.whole ? "pre-comp" : "file"}`, () => place(cell.variable, [row.market], {}), { cls: "quiet" })
           : null,
-        tool("upload", "Upload a file from disk", () => upload(cell.variable, [row.market]), { cls: "quiet" }),
-        el("span", { class: "act", text: cell.file ? "Replace" : "Add" })
+        cell.whole ? null : tool("upload", "Upload a file from disk", () => upload(cell.variable, [row.market]), { cls: "quiet" }),
+        el("span", { class: "act", text: verb(cell) })
       ])
     ]);
+    if (cell.whole) return node;
     return takesFiles(node, (paths) => place(cell.variable, [row.market], { path: paths[0] }));
   }
 
@@ -935,6 +963,7 @@ const Content = (() => {
     if (!cell && !swapping) return;
     const l = {
       variable, type: cell ? cell.type : null,
+      whole: !!(cell && cell.whole),  /* comps to choose from, not files */
       item: null,         /* a file of the project, when that is what changes */
       dropped: null,      /* a file let go on it, waiting for a yes */
       ...swapping,
@@ -949,9 +978,9 @@ const Content = (() => {
     state.message = null;
     if (!now) App.repaint();
 
-    const answer = await Bridge.call("projectFootage");
+    const answer = await Bridge.call(l.whole ? "projectComps" : "projectFootage", l.whole ? { variable } : {});
     if (state.library !== l) return;
-    l.footage = answer.ok ? answer.data.footage : [];
+    l.footage = !answer.ok ? [] : (l.whole ? answer.data.comps.map((c) => ({ ...c, path: `comp:${c.id}` })) : answer.data.footage);
     if (!answer.ok) say(answer.error);
     /* A project small enough to read is shown open. In a big one, the
        folder holding the file in use is, and the rest is a click. */
@@ -981,32 +1010,33 @@ const Content = (() => {
     const q = l.search.trim().toLowerCase();
     const suits = (path, words) =>
       (l.kind === "all" || (l.kind === "still") === isStill(path)) && (!q || words.toLowerCase().includes(q));
-    const options = (cell.options || []);
-    const used = options.filter((o) => suits(o.path, `${o.name} ${Pics.nameOf(o.path)} ${o.usedBy.join(" ")}`));
+    const thing = l.whole ? "comp" : "file";
+    const options = l.whole ? chosenComps(l) : (cell.options || []);
+    const used = options.filter((o) => suits(o.path, `${o.name} ${l.whole ? "" : Pics.nameOf(o.path)} ${o.usedBy.join(" ")}`));
     const footage = (l.footage || []).filter((f) => suits(f.path, `${f.name} ${f.folder}`));
     const every = options.concat(l.footage || []).map((f) => f.path);
-    const mixed = every.some(isStill) && every.some((p) => !isStill(p));
+    const mixed = !l.whole && every.some(isStill) && every.some((p) => !isStill(p));
     const now = l.item ? new Set([l.item.path])
-      : new Set([...l.markets].map((m) => cellOf(m, l.variable).file).filter(Boolean));
+      : new Set([...l.markets].map((m) => cellOf(m, l.variable).file || (l.whole ? masterOf(l.variable).file : null)).filter(Boolean));
 
     const node = el("div", { class: "library" }, [
       el("button", { class: "back", type: "button", onclick: closeLibrary },
         [l.item ? "‹ Project files" : (state.market ? `‹ ${state.market}` : "‹ Content")]),
       l.item ? heading(l.item.name, "Click the file it should become, or drop one here.")
-        : heading(l.variable, "Click a file to use it, or drop one here."),
+        : heading(l.variable, l.whole ? "Click the pre-comp to use." : "Click a file to use it, or drop one here."),
       gap(2),
       said(),
       l.item ? changes(l) : forMarkets(l),
       el("div", { class: "bar" }, [
         el("input", {
-          class: "in v", type: "search", placeholder: "Find a file", value: l.search,
-          "aria-label": "Find a file", "data-keep-focus": "library:search",
+          class: "in v", type: "search", placeholder: `Find a ${thing}`, value: l.search,
+          "aria-label": `Find a ${thing}`, "data-keep-focus": "library:search",
           oninput: (e) => { l.search = e.target.value; App.repaint(); }
         }),
-        button("Upload…", { onclick: () => upload(l.variable, [...l.markets]) }),
+        l.whole ? null : button("Upload…", { onclick: () => upload(l.variable, [...l.markets]) }),
         /* Assets arrive as links as often as they arrive as files, and
            saving one to the desktop first was a step nobody needed. */
-        Bridge.canFetchLinks()
+        !l.whole && Bridge.canFetchLinks()
           ? button("Link…", { title: "Fetch a file from a web address", onclick: () => {
               l.link = l.link ? null : { url: "", error: null, busy: false };
               App.repaint();
@@ -1030,7 +1060,7 @@ const Content = (() => {
       el("div", { class: "shelf" }, [
         label("In the project"),
         !l.footage ? note("Reading the project…")
-          : (!l.footage.length ? note("No footage in this project yet. Upload a file or paste a link.")
+          : (!l.footage.length ? note(l.whole ? "No comps in this project yet." : "No footage in this project yet. Upload a file or paste a link.")
           : (!footage.length ? note(q ? `Nothing matches “${l.search.trim()}”.` : "None of this kind.")
           : (q
             ? el("div", {}, [
@@ -1040,7 +1070,26 @@ const Content = (() => {
             : el("div", {}, branch(l, footage, "", 0, now)))))
       ])
     ]);
+    if (l.whole) return node;
     return takesFiles(node, (paths) => bring(l.variable, [...l.markets], paths));
+  }
+
+  /* The comps in use for this variable: the master's, then the ones
+     markets were given. */
+  function chosenComps(l) {
+    const out = new Map();
+    const add = (path, name, market) => {
+      if (!out.has(path)) out.set(path, { path, name, usedBy: [] });
+      if (market) out.get(path).usedBy.push(market);
+    };
+    const m = masterOf(l.variable);
+    if (m.file) add(m.file, m.called);
+    for (const r of state.table.rows) {
+      const c = cellOf(r.market, l.variable);
+      if (c.comp && c.comp.id) add(c.file, c.called, r.market);
+      else if (m.file) add(m.file, m.called, r.market);
+    }
+    return [...out.values()];
   }
 
   /* What a swap reaches, said before it happens. In coral when it goes
@@ -1098,16 +1147,16 @@ const Content = (() => {
     const naming = state.renameOption && state.renameOption.path === o.path;
     return el("div", {
       class: `tile${on ? " now" : ""}`, role: "button", tabindex: "0",
-      "aria-label": `Use ${o.name}`, title: o.path,
-      onclick: () => { if (!naming) use({ path: o.path }); },
+      "aria-label": `Use ${o.name}`, title: l.whole ? o.name : o.path,
+      onclick: () => { if (!naming) use({ path: o.path, name: o.name }); },
       onkeydown: (e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); use({ path: o.path }); }
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); use({ path: o.path, name: o.name }); }
       }
     }, [
       el("div", { class: "frame" }, [
         Pics.of(o.path, `option/${l.variable}`),
         el("span", { class: "act", text: on && now.size === 1 ? "In use" : "Use" }),
-        tool("dots", `Menu for ${o.name}`, (e) => optionMenu(l, o, e.currentTarget), { cls: "corner" })
+        l.whole ? null : tool("dots", `Menu for ${o.name}`, (e) => optionMenu(l, o, e.currentTarget), { cls: "corner" })
       ]),
       naming ? optionName(l, o) : el("div", { class: "cap" }, [
         el("b", { text: o.name }),
@@ -1171,14 +1220,15 @@ const Content = (() => {
     const on = now.has(f.path);
     const size = f.width ? `${f.width}×${f.height}` : "";
     return el("button", {
-      class: `file${on ? " now" : ""}`, type: "button", disabled: f.missing, title: f.path,
+      class: `file${on ? " now" : ""}`, type: "button", disabled: f.missing || f.blocked,
+      title: f.blocked ? `It has the ${l.variable} layer inside it, so it cannot go in its place.` : (l.whole ? f.name : f.path),
       style: `padding-left:${8 + depth * 16}px`,
-      onclick: () => use({ id: f.id, path: f.path })
+      onclick: () => use({ id: f.id, path: f.path, name: f.name })
     }, [
       Pics.of(f.path, `file/${f.id}`),
       el("span", { class: "nm", text: f.name }),
       el("span", { class: `m${f.missing ? " c" : ""}`,
-        text: f.missing ? "file missing" : (on ? "in use" : (searching ? f.folder : size)) })
+        text: f.missing ? "file missing" : f.blocked ? "holds this layer" : (on ? "in use" : (searching ? f.folder : size)) })
     ]);
   }
 
@@ -1209,7 +1259,8 @@ const Content = (() => {
     const l = state.library;
     if (l.item) { swap(file); return; }
     if (!l.markets.size) { say("Choose at least one market for it first."); App.repaint(); return; }
-    place(l.variable, [...l.markets], file);
+    /* the master's own comp is not a swap: it is going back to it */
+    place(l.variable, [...l.markets], l.whole && file.path === masterOf(l.variable).file ? {} : file);
   }
 
   /* From disk. One file goes straight in; several cannot all, so they
@@ -1318,22 +1369,30 @@ const Content = (() => {
     unpick();
     App.repaint();
 
-    const answer = await Bridge.call("setFile", file.id
-      ? { variable, markets, id: file.id }
-      : { variable, markets, path: file.path || null });
+    const whole = cellOf(markets[0], variable).whole;
+    const answer = whole
+      ? await Bridge.call("setPrecomp", { variable, markets, id: file.path ? Number(file.path.slice(5)) : null })
+      : await Bridge.call("setFile", file.id
+        ? { variable, markets, id: file.id }
+        : { variable, markets, path: file.path || null });
     state.placing = null;
+    Pics.forgetComps();
 
     const where = markets.length > 4 ? `${markets.length} markets` : markets.join(", ");
     if (!answer.ok) {
       say(answer.error);
     } else if (!file.path) {
-      say(`${variable} is back to the master's file in ${where}.`, true);
+      say(`${variable} is back to the master's ${whole ? "pre-comp" : "file"} in ${where}.`, true);
     } else {
       /* the enlargement, and a transform the designer animated, are
          the two things worth saying out loud */
       const big = answer.data.enlarged || [];
       const animated = answer.data.animated || [];
-      const more = [];
+      const more = whole ? swapSays(answer.data) : [];
+      const fine = !more.length;
+      if (whole && answer.data.copied.length) {
+        more.push(`It has connected layers, so ${markets.length === 1 ? `${markets[0]} has` : "each market has"} its own copy with its own words.`);
+      }
       if (big.length) {
         const worst = big.reduce((a, b) => (b.percent > a.percent ? b : a));
         more.push(`Enlarged past its own size in ${big.length} comp${big.length === 1 ? "" : "s"}, most in ${worst.comp} at ${worst.percent}%.`);
@@ -1346,10 +1405,24 @@ const Content = (() => {
           "keyframes on the transform, so size and position were left alone: " +
           animated.slice(0, 4).map((a) => `${a.layer} in ${a.comp}`).join(", ") + (animated.length > 4 ? "…" : "."));
       }
-      say([`${Pics.nameOf(file.path)} is in ${where}.`, ...more].join(" "), !more.length);
+      say([`${file.name || Pics.nameOf(file.path)} is in ${where}.`, ...more].join(" "),
+        fine && !big.length && !animated.length && !answer.data.fitted);
       state.fresh = { variable, markets };
     }
     await reload();
+  }
+
+  /* What to look at after a pre-comp went in. */
+  function swapSays(d) {
+    const out = [];
+    if (!d.layers) out.push("No layer there is connected to it any more, so no comp changed.");
+    if (d.resized) {
+      const { from, to } = d.resized;
+      out.push(`It is ${to.w}×${to.h} and the one before was ${from.w}×${from.h}, so it was sized to the same space.`);
+    }
+    if (d.short) out.push(`It ends ${d.short}s before its layer should.`);
+    if (d.scaled && d.scaled.length) out.push(`${scaledSays(d.scaled)}.`);
+    return out;
   }
 
   /* ---------- writing ----------
@@ -1379,6 +1452,7 @@ const Content = (() => {
       for (const s of answer.data.scaled || []) scaled.push(s);
     }
     state.busy = null;
+    Pics.forgetComps();
 
     const n = drafts.length;
     say(scaled.length
@@ -1413,6 +1487,7 @@ const Content = (() => {
       }
     }
     state.busy = null;
+    Pics.forgetComps();
     state.good = true;
     state.message = `Written into the comps again: ${stored.length} field${stored.length === 1 ? "" : "s"}.`;
     await reload();
@@ -1471,7 +1546,7 @@ const Content = (() => {
         actions: [
           button("Cancel", { onclick: closeLibrary }),
           button("Use the master's", { disabled: !own.length,
-            title: "Take the file off, so the comps show what the master shows",
+            title: "Back to what the master shows",
             onclick: () => place(l.variable, own, {}) })
         ]
       };
@@ -1489,7 +1564,7 @@ const Content = (() => {
           status: { state: "ok", text: `${markets.length} chosen` },
           actions: [
             button("Clear", { onclick: () => { unpick(); App.repaint(); } }),
-            button("Choose a file…", { kind: "pri", onclick: () => openLibrary(p.variable, markets) })
+            button(cellOf(markets[0], p.variable).whole ? "Choose a pre-comp…" : "Choose a file…", { kind: "pri", onclick: () => openLibrary(p.variable, markets) })
           ]
         };
       }

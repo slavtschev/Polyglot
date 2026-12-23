@@ -28,6 +28,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `host/marks.jsx` | the `◆ name` a layer carries, as Spike 9 settled it |
 | `host/naming.jsx` | what a localised comp is called. Pure, and tested |
 | `js/markets.js` | the markets, config file and the project's own |
+| `host/precomps.jsx` | whole pre-comps, one per market, and a frame of a comp |
 | `host/footage.jsx`, `js/footage.js` | the project's own files, swapped where they stand |
 | `js/groups.js` | the variable list, gathered under headings. Tested |
 | `js/pics.js` | the picture of a file, wherever one is shown |
@@ -238,7 +239,7 @@ the original, chosen, so F2 renames it. It has the same type, group and
 fit settings and no marks, because a mark names one variable. Deleting
 asks only if layers are marked, and asks on the row.
 
-Type - Text, Footage, Logo - is not a category. It says how a thing is
+Type - Text, Footage, Pre-comp - is not a category. It says how a thing is
 written into After Effects, not what it is for, which is why three of
 them cannot organise a list that people think about as headlines, legal
 lines and product shots.
@@ -332,6 +333,28 @@ draws it; what is stored and how it is written did not change.
 **By market** is a list of markets, then one market as a form: its
 words, and a line per file. Clicking a market's name in the grid opens
 the same form.
+
+**Pre-comps** are swapped as files are: a Pre-comp variable shows the
+master's comp until a market is given another, which is an answer and
+not a gap, so neither Content nor Check asks for one. A comp with
+nothing connected in it is shared between markets. One with connected
+layers is copied for each, into `Localised/<M>/Precomps`, and filled
+with that market's words and files as it goes in; the copy is kept and
+used again. The store keeps the comp that was chosen, and the layer may
+show the market's copy of it. A comp holding the variable's own layer is
+listed and cannot be chosen, because it would be inside itself. A comp of
+the same size keeps the layer's transform exactly; any other follows the
+fit. The layer keeps its place in time.
+
+What a layer was before the first file went in is remembered (`placed`
+in the store), so the second file is measured against the design and not
+against the first, and going back to the master's puts size, place and
+timing back too.
+
+A picture of a comp is a frame from its middle. After Effects writes it
+in its own time (Spike 7), so the panel asks for one, waits until the
+file stops growing, and only then asks for the next. Where After Effects
+may not write files there are names and no pictures.
 
 **Project files** needs no variable and no market, so it is the whole
 tab until there are some. It is After Effects' Replace Footage with its

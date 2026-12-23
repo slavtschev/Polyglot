@@ -198,6 +198,13 @@
         if (!selected || selected.length === 0) {
             return PGHost.fail("Select a layer in " + active.name + " first.");
         }
+        if (known.type === "Pre-comp") {
+            for (var n = 0; n < selected.length; n++) {
+                if (!isPrecomp(selected[n])) {
+                    return PGHost.fail("'" + selected[n].name + "' is not a pre-comp layer, and '" + name + "' swaps whole pre-comps.");
+                }
+            }
+        }
 
         return PGHost.undoGroup("Polyglot: connect to '" + name + "'", function () {
             var connected = [];
@@ -217,6 +224,10 @@
         });
     });
 
+
+    function isPrecomp(layer) {
+        return !!(layer.source && layer.source instanceof CompItem);
+    }
 
     /* Connect by layer name, across every output.
 
@@ -251,7 +262,7 @@
                 /* a fresh seen-set per output: the same precomp in two
                    outputs must be marked for both */
                 walk(outputs[i], function (layer) {
-                    if (layer.name !== layerName) {
+                    if (layer.name !== layerName || (known.type === "Pre-comp" && !isPrecomp(layer))) {
                         return;
                     }
                     var had = PGMarks.parse(layer.comment);

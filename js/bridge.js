@@ -125,6 +125,39 @@ const Bridge = (() => {
     return { kind, src: `file://${href}${kind === "video" ? "#t=0.5" : ""}` };
   }
 
+  /* A frame of a comp, as something to draw, or null. After Effects
+     writes it in its own time, so the panel asks until the file has
+     stopped growing; and one at a time, so that a screen of comps does
+     not ask it for thirty frames at once. */
+  let last = Promise.resolve();
+  let refused = 0;
+
+  function compPicture(id) {
+    if (!inHost) return Promise.resolve(Sample.picture(`comp ${id}`));
+    const mine = last.then(() => drawn(id)).catch(() => null);
+    last = mine;
+    return mine;
+  }
+
+  async function drawn(id) {
+    /* it cannot write files, most likely: names will have to do */
+    if (refused >= 3) return null;
+    const answer = await call("compPicture", { id });
+    if (!answer.ok) { refused += 1; return null; }
+    let before = 0;
+    for (let tries = 0; tries < 30; tries++) {
+      await new Promise((r) => setTimeout(r, 150));
+      const size = await call("pictureSize", { path: answer.data.path });
+      const bytes = size.ok ? size.data.bytes : 0;
+      if (bytes && bytes === before) { refused = 0; return picture(answer.data.path).src; }
+      before = bytes;
+    }
+    refused += 1;
+    return null;
+  }
+
+  function askAgain() { refused = 0; }
+
   /* The files let go over a field. Their paths are there because the
      manifest turns Node on; without one there is nothing to import. */
   function droppedPaths(e) {
@@ -264,5 +297,5 @@ const Bridge = (() => {
     return { ok: true, path: file };
   }
 
-  return { call, inHost, onProjectChange, chooseFile, chooseFiles, fetchLink, canFetchLinks, picture, droppedPaths };
+  return { call, inHost, onProjectChange, chooseFile, chooseFiles, fetchLink, canFetchLinks, picture, compPicture, askAgain, droppedPaths };
 })();

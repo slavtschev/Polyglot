@@ -7,6 +7,8 @@
       Footage  Fill, Fit, Width, Height, None; Keep, Trim, Loop;
                per layer, a focus point on Fill and one of nine
                positions on the rest
+      Pre-comp the same fits, and no length: a pre-comp keeps the place
+               in time its layer has
 
     Nothing is applied to the comps here. These are the rules Localise and
     Content follow when they place real content, and that Check measures
@@ -25,12 +27,15 @@
 
     var DEFAULTS = {
         Text: { autoScale: true },
-        Footage: { fit: "Fill", length: "Trim" }
+        Footage: { fit: "Fill", length: "Trim" },
+        "Pre-comp": { fit: "Fit" }
     };
 
     var ALLOWED = {
         "Footage.fit": ["Fill", "Fit", "Width", "Height", "None"],
-        "Footage.length": ["Keep", "Trim", "Loop"]
+        "Footage.length": ["Keep", "Trim", "Loop"],
+        "Pre-comp.fit": ["Fill", "Fit", "Width", "Height", "None"],
+        "Pre-comp.length": []
     };
 
     var POSITIONS = ["top left", "top centre", "top right",

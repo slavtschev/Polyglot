@@ -20,6 +20,9 @@
     ES3 only.
 */
 
+/* What precomps.jsx needs of the placing and writing here. */
+var PGContent = {};
+
 (function () {
 
     var MIN_PERCENT = 10;
@@ -506,6 +509,7 @@
         var now = stanceOf(layer);
         var was = known ? designNow(known, now) : now;
         var rotation = rotationOf(transform);
+        var whole = variable.type === "Pre-comp";
         var theirs, forAll, frame, corner, origin, animated, source, own, focus, seeThrough, fit, placed, moved, masterId;
 
         if (!known && PGGet(PGGet(data.content, market) || {}, variable.name)) {
@@ -555,8 +559,8 @@
         /* Nobody has said how it should fit, and it has a transparent
            background: a logo or a cut-out, where filling the frame
            would crop the thing itself. */
-        seeThrough = !forAll.fit && hasAlpha(item);
-        fit = forAll.fit || (seeThrough ? "Fit" : "Fill");
+        seeThrough = !forAll.fit && !whole && hasAlpha(item);
+        fit = forAll.fit || ((whole || seeThrough) ? "Fit" : "Fill");
         source = { w: item.width, h: item.height };
         placed = PGFit.footage(source, frame, fit, focus);
 
@@ -575,7 +579,11 @@
             }
         }
 
-        applyLength(layer, forAll.length || "Trim", home);
+        /* A pre-comp keeps the place in time its layer has: an end card
+           at 0:12 is still at 0:12. */
+        if (!whole) {
+            applyLength(layer, forAll.length || "Trim", home);
+        }
 
         now = stanceOf(layer);
         said.placed[key] = {
@@ -585,6 +593,11 @@
 
         return {
             placed: placed, animated: animated,
+            resized: source.w !== was.w || source.h !== was.h,
+            from: { w: was.w, h: was.h },
+            /* seconds of the layer the new one is too short to fill */
+            short: (whole && !layer.timeRemapEnabled)
+                ? Math.max(0, was.ends - (was.start + item.duration)) : 0,
             /* worth saying only where filling would have looked different */
             fitted: seeThrough && placed.letterboxed
         };
@@ -660,8 +673,8 @@
         if (!variable) {
             return PGHost.fail("There is no variable called '" + name + "'.");
         }
-        if (variable.type === "Text") {
-            return PGHost.fail("'" + name + "' takes words, not a file.");
+        if (variable.type !== "Footage") {
+            return PGHost.fail("'" + name + (variable.type === "Text" ? "' takes words, not a file." : "' takes a pre-comp, not a file."));
         }
         if (path && !(new File(path)).exists) {
             return PGHost.fail("There is no file at " + path + ".");
@@ -757,6 +770,19 @@
                     continue;
                 }
                 outcome = placeFile(layer, item, variable, settings, home, market, data, said);
+                if (variable.type === "Pre-comp") {
+                    if (outcome.short > 0.04) {
+                        said.short = Math.max(said.short || 0, PGRound(outcome.short));
+                    }
+                    if (!outcome.resized) {
+                        /* the scale it has is the designer's own */
+                        if (outcome.animated) {
+                            said.animated.push({ comp: comps[i].name, layer: layer.name });
+                        }
+                        continue;
+                    }
+                    said.resized = { from: outcome.from, to: { w: item.width, h: item.height } };
+                }
                 done[keyOf(layer, home)] = PGRound(outcome.placed.scalePercent);
                 scale[comps[i].name] = PGRound(outcome.placed.scalePercent);
                 if (outcome.fitted) {
@@ -834,8 +860,8 @@
         if (!variable) {
             return PGHost.fail("There is no variable called '" + name + "'.");
         }
-        if (variable.type === "Text") {
-            return PGHost.fail("'" + name + "' takes words, not files.");
+        if (variable.type !== "Footage") {
+            return PGHost.fail("'" + name + (variable.type === "Text" ? "' takes words, not files." : "' takes a pre-comp, not files."));
         }
         for (i = 0; i < paths.length; i++) {
             if (!(new File(String(paths[i]))).exists) {
@@ -952,7 +978,7 @@
         var out = {};
         var i, j, list, made;
         for (i = 0; i < variables.length; i++) {
-            if (variables[i].type === "Text") {
+            if (variables[i].type !== "Footage") {
                 continue;
             }
             list = optionsFor(data, variables[i].name);
@@ -1023,7 +1049,7 @@
         var data = PGStore.read();
         var content = data.content || {};
         var rows = [];
-        var i, j, v, market, cells, resolved, flagged;
+        var i, j, v, market, cells, resolved, flagged, whole;
 
         var variables = data.variables;
 
@@ -1053,6 +1079,7 @@
                 group: v.group || "",
                 text: v.type === "Text" ? masterValue(v.name) : "",
                 file: v.type === "Text" ? null : masterFile(v.name),
+                comp: v.type === "Pre-comp" ? PGPrecomps.master(v.name) : null,
                 from: null,
                 set: true
             });
@@ -1066,9 +1093,13 @@
             for (j = 0; j < variables.length; j++) {
                 v = variables[j];
                 resolved = resolve(content, market, v.name, 0);
+                whole = v.type === "Pre-comp" ? PGPrecomps.cell(content, market, v.name) : null;
+                if (whole && whole.gone) {
+                    flagged++;
+                }
                 if (v.type === "Text" && !resolved.text) {
                     flagged++;
-                } else if (v.type !== "Text" && !fileFor(content, market, v.name)) {
+                } else if (v.type === "Footage" && !fileFor(content, market, v.name)) {
                     /* D-11 draws "No file added" as something to review */
                     flagged++;
                 }
@@ -1079,14 +1110,18 @@
                     text: resolved.text,
                     from: resolved.from,
                     loop: !!resolved.loop,
-                    set: v.type === "Text" ? !!resolved.text : !!fileFor(content, market, v.name),
+                    /* Pre-comp: nothing chosen is an answer, the
+                       master's, and not something missing */
+                    set: v.type === "Text" ? !!resolved.text
+                        : (whole ? !whole.gone : !!fileFor(content, market, v.name)),
+                    comp: whole,
                     /* Footage: the file this market uses, and
                        how far it had to be scaled to fit. */
                     file: fileFor(content, market, v.name),
                     /* Footage: the versions this variable has
                        and which markets use them, so a market is picked
                        from a list rather than found on disk again. */
-                    options: v.type === "Text" ? null : PGGet(choices, v.name),
+                    options: v.type === "Footage" ? PGGet(choices, v.name) : null,
                     enlargedTo: worstScale(content, market, v.name),
                     /* what the fit came out at, so Content can show it
                        beside the text the way the board does. The worst
@@ -1640,4 +1675,82 @@
         }
         return false;
     }
+
+    /* the file where the person put it, before a second copy */
+    function withPath(path) {
+        var proj = app.project;
+        var i, it;
+        for (i = 1; i <= proj.numItems; i++) {
+            it = proj.item(i);
+            if (it instanceof FootageItem && it.file && it.file.fsName === path) {
+                return it;
+            }
+        }
+        return null;
+    }
+
+    /* A market's own file into one comp of its own. */
+    PGContent.placeFileOf = function (market, variable, path, comp, said) {
+        var data = PGStore.read();
+        if (!(new File(path)).exists) {
+            return;
+        }
+        said.placed = {};
+        placeInto([comp], withPath(path) || importOnce(path, market), variable, PGGet(data.settings, variable.name) || {}, market, data, said);
+        PGStore.update(function (d) {
+            notePlaced(d, said.placed);
+        });
+    };
+
+    PGContent.marketComps = marketComps;
+    PGContent.markedLayers = markedLayers;
+    PGContent.masterSource = masterSource;
+    PGContent.placeInto = placeInto;
+    PGContent.notePlaced = notePlaced;
+    PGContent.itemById = itemById;
+    PGContent.folderPathOf = folderPathOf;
+    PGContent.variableNamed = variableNamed;
+
+    /* A comp just copied for a market holds the master's words. What
+       each of its text layers was designed at is learned from it first:
+       another comp may have a layer of the same name at another size. */
+    PGContent.fillWords = function (market, comp, fresh, said) {
+        var data = PGStore.read();
+        var seeds = {};
+        var i, j, v, layers, doc, resolved, applied;
+        for (i = 0; i < data.variables.length; i++) {
+            v = data.variables[i];
+            if (v.type !== "Text") {
+                continue;
+            }
+            layers = markedLayers(comp, v.name, 0, {}, []);
+            if (!layers.length) {
+                continue;
+            }
+            for (j = 0; fresh && j < layers.length; j++) {
+                if (layers[j] instanceof TextLayer) {
+                    doc = layers[j].property("Source Text").value;
+                    seeds[homeOf(layers[j], comp).name + "\u0000" + layers[j].name] = {
+                        size: doc.fontSize, leading: doc.leading, autoLeading: doc.autoLeading, style: styleOf(doc)
+                    };
+                }
+            }
+            data = PGStore.update(function (d) {
+                var k;
+                for (k in seeds) {
+                    if (PGHas(seeds, k)) {
+                        d.designed[k] = seeds[k];
+                    }
+                }
+            });
+            resolved = resolve(data.content, market, v.name, 0);
+            if (resolved.loop || !resolved.text) {
+                continue;
+            }
+            applied = writeInto(market, v.name, resolved.text, data);
+            said.words++;
+            said.scaled = said.scaled.concat(applied.scaled || []);
+            data = PGStore.read();
+        }
+    };
 }());

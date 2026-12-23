@@ -198,6 +198,7 @@ const Check = (() => {
   function headlineFor(item) {
     if (item.issue === "scaled") return `Text scaled to ${Math.round(item.percent)}%`;
     if (item.issue === "missing-file") return "No file added";
+    if (item.issue === "missing-comp") return "Pre-comp is gone";
     if (item.issue === "enlarged") return `Enlarged to ${Math.round(item.percent)}%`;
     return "No text entered";
   }
@@ -208,6 +209,9 @@ const Check = (() => {
     }
     if (item.issue === "missing-file") {
       return `The master file is used in ${item.market}.`;
+    }
+    if (item.issue === "missing-comp") {
+      return `${item.file} was deleted from the project, so ${item.market} has nothing there.`;
     }
     if (item.issue === "enlarged") {
       return `${Pics.nameOf(item.file)} is smaller than its layer. Past ${state.data.thresholds.footage}% it starts to soften.`;
@@ -222,6 +226,7 @@ const Check = (() => {
     if (item.issue === "enlarged") {
       return [formatsFor(item)];
     }
+    if (item.issue === "missing-comp") return [];
     if (item.issue === "missing-file") {
       return [el("div", { style: "display:flex;gap:16px" }, [
         el("div", { style: "flex:1" }, [
@@ -304,6 +309,13 @@ const Check = (() => {
       onclick: () => openComp_(comp, item.variable)
     });
 
+    if (item.issue === "missing-comp") {
+      return [
+        button("Choose another", { kind: "pri", onclick: () => goEdit(item) }),
+        accept,
+        openComp
+      ];
+    }
     if (item.issue === "missing-file") {
       return [
         button("Add file", { kind: "pri", onclick: () => goEdit(item) }),
@@ -313,7 +325,7 @@ const Check = (() => {
     }
     if (item.issue === "enlarged") {
       return [
-        button("Replace file", { kind: "pri", onclick: () => goEdit(item) }),
+        button(item.type === "Pre-comp" ? "Swap pre-comp" : "Replace file", { kind: "pri", onclick: () => goEdit(item) }),
         accept,
         openComp
       ];
@@ -334,6 +346,9 @@ const Check = (() => {
   }
 
   function footnoteFor(item) {
+    if (item.type === "Pre-comp") {
+      return "Accept hides this until another pre-comp is chosen.";
+    }
     if (item.issue === "enlarged") {
       return "Replace file opens the files for this variable. Accept keeps this one, and the item comes back if the file changes.";
     }

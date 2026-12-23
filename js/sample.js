@@ -80,7 +80,7 @@ const Sample = (() => {
 
     /* The six on the design board, with the marks Connect would have made. */
     getVariables: {
-      types: ["Text", "Footage"],
+      types: ["Text", "Footage", "Pre-comp"],
       variables: [
         /* Two in a group and three loose, so the headings and the
            "not in a group" section are both on screen in the preview. */
@@ -89,7 +89,8 @@ const Sample = (() => {
         { name: "cta",        type: "Text",    marks: 4, group: "" },
         { name: "background", type: "Footage", marks: 5, group: "" },
         { name: "scene",      type: "Footage", marks: 0, group: "" },
-        { name: "logo",       type: "Footage", marks: 0, group: "" }
+        { name: "logo",       type: "Footage", marks: 0, group: "" },
+        { name: "endcard",    type: "Pre-comp", marks: 5, group: "" }
       ]
     }
   };
@@ -123,7 +124,7 @@ const Sample = (() => {
          "not connected" column; logo is connected so its settings, which
          are a third variant of that screen, can be reached in the
          preview. */
-      const howMany = { title: 5, tagline: 5, cta: 4, background: 5, scene: 0, logo: 5 };
+      const howMany = { title: 5, tagline: 5, cta: 4, background: 5, scene: 0, logo: 5, endcard: 5 };
       return answers.getVariables.variables.map((v) => {
         const n = howMany[v.name] ?? 0;
         return { name: v.name, type: v.type, group: v.group || "", outputs: connectedIn(n, v.name), connected: n, total: OUTPUTS.length };
@@ -171,6 +172,14 @@ const Sample = (() => {
         layer: "LogoMark", path: "", inPrecomp: false, kind: "",
         exception: i === 0 ? { position: "middle left" } : null
       }))
+    },
+    endcard: {
+      type: "Pre-comp",
+      forAll: { fit: "Fit" },
+      layers: FORMATS.map((f, i) => ({
+        ref: `4${i}:2`, output: `BlackFriday_${f}`, format: f,
+        layer: "EndCard", path: "", inPrecomp: false, kind: "", exception: null
+      }))
     }
   };
 
@@ -205,6 +214,16 @@ const Sample = (() => {
     { id: 904, name: "product-02.jpg", path: "/Users/you/BlackFriday/Stills/product-02.jpg", folder: "Stills", width: 1920, height: 1080, still: false, missing: false },
     { id: 908, name: "key-art.psd", path: "/Users/you/BlackFriday/key-art.psd", folder: "", width: 1920, height: 1080, still: false, missing: false },
     { id: 905, name: "old-cutdown.mov", path: "/Users/you/Archive/old-cutdown.mov", folder: "Archive", width: 1920, height: 1080, still: false, missing: true }
+  ];
+
+  /* comps to swap in; words: something in it is connected */
+  const COMPS = [
+    { id: 71, name: "EndCard", folder: "Precomps/End cards", width: 1920, height: 1080, seconds: 5, words: true },
+    { id: 72, name: "EndCard_promo", folder: "Precomps/End cards", width: 1920, height: 1080, seconds: 5, words: true },
+    { id: 73, name: "EndCard_legal", folder: "Precomps/End cards", width: 1920, height: 1080, seconds: 3, words: false },
+    { id: 74, name: "Offer_square", folder: "Precomps", width: 1080, height: 1080, seconds: 5, words: false },
+    { id: 40, name: "bg_loop", folder: "Precomps", width: 1600, height: 1600, seconds: 5, words: false },
+    { id: 10, name: "BlackFriday_16x9", folder: "Output/Digital", width: 1920, height: 1080, seconds: 15, words: true }
   ];
 
   /* A project nothing was set up in: no variables, no outputs. */
@@ -458,6 +477,23 @@ const Sample = (() => {
        so the scale is a stand-in: 100% normally, and a basename starting
        "small" stands for a file smaller than the layer, which is the
        state Check cares about. The rules around it are the host's. */
+    if (name === "projectComps") {
+      return { ok: true, data: { comps: COMPS.map((c) => ({ ...c, blocked: c.name.startsWith("BlackFriday") && !!args.variable })) } };
+    }
+    if (name === "setPrecomp") {
+      const c = COMPS.find((x) => x.id === args.id);
+      if (args.id && !c) return { ok: false, error: "That comp is not in this project any more." };
+      for (const m of args.markets) {
+        answers.content[m] = answers.content[m] || {};
+        if (c) answers.content[m][args.variable] = { comp: c.id, name: c.name };
+        else delete answers.content[m][args.variable];
+      }
+      return { ok: true, data: { markets: args.markets, variable: args.variable, name: c ? c.name : null, cleared: !c,
+        layers: OUTPUTS.length * args.markets.length, enlarged: [], animated: [], scaled: [],
+        resized: c && c.width !== 1920 ? { from: { w: 1920, h: 1080 }, to: { w: c.width, h: c.height } } : null,
+        short: c && c.seconds < 5 ? 5 - c.seconds : 0,
+        copied: c && c.words ? args.markets.map((m) => nameFor(c.name, m, schemeNow())) : [] } };
+    }
     if (name === "setFile") {
       const v = answers.getVariables.variables.find((x) => x.name === args.variable);
       if (!v) return { ok: false, error: `There is no variable called '${args.variable}'.` };
@@ -468,7 +504,7 @@ const Sample = (() => {
         if (!inProject) return { ok: false, error: "That footage is not in this project any more." };
         args = { ...args, path: inProject.path };
       }
-      if (v.type === "Text") return { ok: false, error: `'${args.variable}' takes words, not a file.` };
+      if (v.type !== "Footage") return { ok: false, error: `'${args.variable}' takes ${v.type === "Text" ? "words" : "a pre-comp"}, not a file.` };
       const markets = args.markets || [args.market];
       const not = markets.find((m) => !answers.localised.markets.includes(m));
       if (not) return { ok: false, error: `'${not}' has not been localised yet.` };
@@ -534,8 +570,8 @@ const Sample = (() => {
     }
 
     if (name === "addVariable") {
-      if (!["Text", "Footage"].includes(args.type)) {
-        return { ok: false, error: `'${args.type}' is not a variable type. Use Text or Footage.` };
+      if (!["Text", "Footage", "Pre-comp"].includes(args.type)) {
+        return { ok: false, error: `'${args.type}' is not a variable type. Use Text, Footage or Pre-comp.` };
       }
       const checked = checkName(args.name, null);
       if (!checked.ok) return { ok: false, error: checked.error };
@@ -720,7 +756,7 @@ const Sample = (() => {
       const known = SETTINGS[args.variable];
       const type = v.type;
       const layers = known ? known.layers : [];
-      const defaults = { Text: { autoScale: true }, Footage: { fit: "Fill", length: "Trim" } };
+      const defaults = { Text: { autoScale: true }, Footage: { fit: "Fill", length: "Trim" }, "Pre-comp": { fit: "Fit" } };
       return { ok: true, data: {
         variable: args.variable,
         type,
@@ -786,7 +822,8 @@ const Sample = (() => {
       const content = answers.content;
       const master = { market: null, label: "Master", cells: vars.map((v) => ({
         variable: v.name, type: v.type, group: v.group || "", from: null, set: true,
-        file: v.type === "Text" ? null : `/Users/you/BlackFriday/Assets/${v.name}.${v.name === "logo" ? "png" : "jpg"}`,
+        comp: v.type === "Pre-comp" ? { id: 71, name: "EndCard", shows: 71 } : null,
+        file: v.type !== "Footage" ? null : `/Users/you/BlackFriday/Assets/${v.name}.${v.name === "logo" ? "png" : "jpg"}`,
         text: v.type === "Text" ? ({ title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" }[v.name] || "") : ""
       })) };
       const resolve = (market, name2, depth = 0) => {
@@ -809,15 +846,17 @@ const Sample = (() => {
           const scale = (cellNow && cellNow.scale) || null;
           const most = scale ? Math.max(...Object.values(scale)) : null;
           const file = (cellNow && cellNow.file) || null;
-          if (v.type !== "Text" && !file) missing++;
+          if (v.type === "Footage" && !file) missing++;
           return {
             variable: v.name, type: v.type, group: v.group || "", text: r.text, from: r.from,
-            set: v.type === "Text" ? !!r.text : !!file,
+            set: v.type === "Text" ? !!r.text : (v.type === "Pre-comp" || !!file),
+            comp: v.type !== "Pre-comp" ? null
+              : { id: (cellNow && cellNow.comp) || null, name: (cellNow && cellNow.name) || null, shows: (cellNow && cellNow.comp) || 71, gone: false },
             file,
             scaledTo: worst !== null && worst < 100 ? worst : null,
             enlargedTo: most !== null && most > 100 ? most : null,
             fit: v.type === "Text" ? fitStateOf(v.name) : null,
-            options: v.type === "Text" ? null : optionsOf(v.name)
+            options: v.type === "Footage" ? optionsOf(v.name) : null
           };
         });
         return { market: m, cells, missing, comps: 5 };
@@ -962,6 +1001,7 @@ const Sample = (() => {
             }
             continue;
           }
+          if (v.type === "Pre-comp") continue;
           if (v.type !== "Text") {
             items.push({ key, market, variable: v.name, type: v.type, issue: "missing-file",
               says: "No file added. The master file is used.", against: "", comps: compsFor(v.name),

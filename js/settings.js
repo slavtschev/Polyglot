@@ -9,6 +9,7 @@
       Footage  fit and video length for every layer. Per layer, a focus
                point while it fills the frame, since that crops, and one
                of nine positions for any other fit.
+      Pre-comp the same, without the length.
 
     A layer that differs from the rest wears a lime label, so the
     exceptions are visible without opening anything.
@@ -108,7 +109,9 @@ const Settings = (() => {
 
     return el("div", {}, [
       settingRow("Fit", d.choices.fit, d.forAll.fit, (v) => change({ fit: v })),
-      settingRow("If a video is a different length", d.choices.length, d.forAll.length, (v) => change({ length: v }))
+      d.type === "Footage"
+        ? settingRow("If a video is a different length", d.choices.length, d.forAll.length, (v) => change({ length: v }))
+        : null
     ]);
   }
 
@@ -252,7 +255,7 @@ const Settings = (() => {
         el("div", {}, [
           label("Position in the layer"),
           el("p", { class: "nt", style: "margin-top:8px;max-width:190px", text:
-            "Where a file with a different shape sits inside the layer's size." })
+            "Where one with a different shape sits inside the layer's size." })
         ]),
         el("div", { class: "grid3" }, positions.map((p) =>
           el("button", {
@@ -294,9 +297,12 @@ const Settings = (() => {
         note("The size shown is worked out, not measured: After Effects hides paragraph text that overflows its box, so it cannot be measured directly. Polyglot leaves a small margin, so text errs on the small side.")
       ];
     }
+    if (d.type === "Pre-comp") {
+      return [note("A pre-comp of the same size goes exactly where the master's was. Any other size follows this fit. The layer keeps its place in time.")];
+    }
     return [
       note(d.fitChosen
-        ? { Fill: "Fill covers the layer's size and crops what is left over.",
+        ? { Fill: "Fill covers the layer's size. What is left over runs past it.",
             Fit: "Fit never crops. The file stays inside the layer's size." }[d.forAll.fit] || "Anything past the layer's size still shows."
         : "Files with a transparent background, such as logos, start on Fit so they are never cropped. Choose a fit to use it for every file."),
       gap(),
@@ -311,6 +317,9 @@ const Settings = (() => {
         gap(),
         note("A layer inside a precomp is fine. Polyglot copies that precomp for each market.")
       ];
+    }
+    if (d.type === "Pre-comp") {
+      return [note("Pre-comps are chosen per market in Content. One with connected layers inside is copied for each market, so its words stay that market's own.")];
     }
     return [note("Files are chosen per market in Content: add a file or paste a link.")];
   }

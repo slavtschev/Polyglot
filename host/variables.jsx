@@ -2,7 +2,7 @@
     variables.jsx  -  Setup step 3.
 
     BUILD-BRIEF.md: "Name and type. Drag to reorder, menu to rename or
-    delete." Type is Text or Footage. Fit settings belong to Connect,
+    delete." Type is Text, Footage or Pre-comp. Fit settings belong to Connect,
     not here.
 
     A variable's name is not just a label: it is what the mark on a layer
@@ -24,7 +24,7 @@
 
 (function () {
 
-    var TYPES = ["Text", "Footage"];
+    var TYPES = ["Text", "Footage", "Pre-comp"];
 
     function validType(t) {
         var i;
@@ -92,7 +92,7 @@
     PGHost.register("addVariable", function (args) {
         var type = (args && args.type) ? String(args.type) : "Text";
         if (!validType(type)) {
-            return PGHost.fail("'" + type + "' is not a variable type. Use Text or Footage.");
+            return PGHost.fail("'" + type + "' is not a variable type. Use Text, Footage or Pre-comp.");
         }
 
         var data = PGStore.read();
