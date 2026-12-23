@@ -651,7 +651,7 @@ const Content = (() => {
       gap(2),
       said(),
 
-      /* Text can come from another market. Footage and logo stay its
+      /* Text can come from another market. Footage stays its
          own. This was a segmented control of the first two other
          markets, which is no help when the one you want is the third,
          and it never said what it meant. */
@@ -673,7 +673,7 @@ const Content = (() => {
 
   /* Whose words this market uses. Austria writes nothing and reads
      Germany's; Mexico and Spain are two markets with one language and
-     two sets of words. The footage and the logo stay the market's own
+     two sets of words. The footage stays the market's own
      either way, which is the part worth saying out loud. */
   function sharedWords(row, others, inheritFrom) {
     const from = inheritFrom ? inheritFrom.from : null;
@@ -688,7 +688,7 @@ const Content = (() => {
       ]),
       choosing
         ? el("div", { class: "versions" }, [
-            note("A market can read another's words instead of having its own — Austria reads Germany's German — and still keeps its own footage and logo. Change the other market's text and this one changes with it."),
+            note("A market can read another's words instead of having its own — Austria reads Germany's German — and still keeps its own footage. Change the other market's text and this one changes with it."),
             gap(2),
             el("button", {
               class: `r vr${from ? "" : " on"}`, type: "button",
@@ -881,7 +881,7 @@ const Content = (() => {
     await reload();
   }
 
-  /* Footage and logo: the picture, its name, and the whole line opens
+  /* Footage: the picture, its name, and the whole line opens
      the files it could be. It was a line of three ways to get a file,
      a second line of what could be done to the one that was there, and
      whichever list was open underneath - for every file in the market. */
@@ -993,7 +993,7 @@ const Content = (() => {
       el("button", { class: "back", type: "button", onclick: closeLibrary },
         [l.item ? "‹ Project files" : (state.market ? `‹ ${state.market}` : "‹ Content")]),
       l.item ? heading(l.item.name, "Click the file it should become, or drop one here.")
-        : heading(l.variable, `Click a ${l.type === "Logo" ? "logo" : "file"} to use it, or drop one here.`),
+        : heading(l.variable, "Click a file to use it, or drop one here."),
       gap(2),
       said(),
       l.item ? changes(l) : forMarkets(l),
@@ -1220,7 +1220,7 @@ const Content = (() => {
     const got = await Bridge.chooseFiles({
       title: `Choose a file for ${item ? item.name : variable}`,
       one: !!item,
-      types: type === "Logo" ? ["png", "ai", "eps", "psd", "svg", "jpg", "jpeg"] : [],
+      types: [],
       hint: { market: markets[0], variable, type }
     });
     if (got.cancelled) return;
@@ -1337,6 +1337,9 @@ const Content = (() => {
       if (big.length) {
         const worst = big.reduce((a, b) => (b.percent > a.percent ? b : a));
         more.push(`Enlarged past its own size in ${big.length} comp${big.length === 1 ? "" : "s"}, most in ${worst.comp} at ${worst.percent}%.`);
+      }
+      if (answer.data.fitted) {
+        more.push("It has a transparent background, so it was fitted without cropping. Connect's settings can change that.");
       }
       if (animated.length) {
         more.push(`${animated.length === 1 ? "One layer has" : `${animated.length} layers have`} ` +

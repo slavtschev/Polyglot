@@ -20,7 +20,7 @@ const Variables = (() => {
 
   const { el, label, button, note, heading, hr, gap, problem, clear, svg, append, tool } = UI;
 
-  const TYPES = ["Text", "Footage", "Logo"];
+  const TYPES = ["Text", "Footage"];
 
   let state = {
     list: null,
@@ -508,8 +508,7 @@ const Variables = (() => {
 
   function hintFor(type) {
     if (type === "Text") return "Words or numbers. Fit settings are set in Connect.";
-    if (type === "Footage") return "A still or a video, one per market. Fit settings are set in Connect.";
-    return "A logo, never cropped. Position is set in Connect.";
+    return "A picture, a video or a logo, one per market. Fit and position are set in Connect.";
   }
 
   async function doAdd() {

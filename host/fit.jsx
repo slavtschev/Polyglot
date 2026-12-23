@@ -1,5 +1,5 @@
 /*
-    fit.jsx  -  the footage, logo and text fitting maths.
+    fit.jsx  -  the footage and text fitting maths.
 
     Pure arithmetic: nothing here touches the After Effects API, so it can
     be tested on its own and exercised against real layers by the spikes.
@@ -10,12 +10,12 @@
       Width   match the frame's width, whatever the height does
       Height  match the frame's height
       None    leave it alone
-    Logo settings: Contain, Width, Height - and never cropped, so Contain
-    is Fit by another name and Width and Height are clamped so the other
-    axis cannot overflow.
+    A logo is footage on Fit, which never crops.
 
     A focus point is where in the source the interesting part is, as a
     fraction: {x: 0.5, y: 0.5} is the middle, {x: 0.5, y: 0} the top edge.
+    Where there is room to spare it says where in the frame the source
+    sits, so one of nine positions is a focus point too: see gridFocus.
 
     ES3 only.
 */
@@ -53,35 +53,10 @@ var PGFit = (function () {
             throw new Error("unknown footage mode: " + mode);
         }
 
-        return place(source, frame, s, focus, false);
+        return place(source, frame, s, focus);
     }
 
-    /* Logos are never cropped. Contain is Fit; Width and Height are
-       capped at the Fit scale so the other axis cannot spill out. */
-    function logo(source, frame, mode, position) {
-        var sx = frame.w / source.w;
-        var sy = frame.h / source.h;
-        var contain = Math.min(sx, sy);
-        var s;
-
-        switch (mode) {
-        case "Contain":
-            s = contain;
-            break;
-        case "Width":
-            s = Math.min(sx, contain);
-            break;
-        case "Height":
-            s = Math.min(sy, contain);
-            break;
-        default:
-            throw new Error("unknown logo mode: " + mode);
-        }
-
-        return place(source, frame, s, gridFocus(position), true);
-    }
-
-    /* A logo's 3 x 3 position becomes a focus point, so one placement
+    /* One of the nine positions, as a focus point, so one placement
        routine serves both. */
     function gridFocus(position) {
         var cols = { left: 0, centre: 0.5, right: 1 };
@@ -101,7 +76,7 @@ var PGFit = (function () {
         return { x: cols[h], y: rows[v] };
     }
 
-    function place(source, frame, s, focus, neverCrop) {
+    function place(source, frame, s, focus) {
         var f = normaliseFocus(focus);
         var w = source.w * s;
         var h = source.h * s;
@@ -116,13 +91,9 @@ var PGFit = (function () {
            let a focus point pull an edge inside the frame. */
         if (w >= frame.w) {
             x = clamp(x, frame.w - w / 2, w / 2);
-        } else if (neverCrop) {
-            x = clamp(x, w / 2, frame.w - w / 2);
         }
         if (h >= frame.h) {
             y = clamp(y, frame.h - h / 2, h / 2);
-        } else if (neverCrop) {
-            y = clamp(y, h / 2, frame.h - h / 2);
         }
 
         return {
@@ -428,7 +399,6 @@ var PGFit = (function () {
 
     return {
         footage: footage,
-        logo: logo,
         gridFocus: gridFocus,
         textToFit: textToFit,
         textToFitComputed: textToFitComputed,

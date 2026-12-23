@@ -80,8 +80,10 @@ is built, and the first two Setup steps work against a real project:
   Its **settings** open from a connected variable, and differ by type:
   Text gets the scale-to-fit switch and says which layers are paragraph
   text and so can be scaled at all; Footage gets fit and video length,
-  with a focus point per layer; Logo gets fit and a 3 x 3 position per
-  layer. A layer that differs from the rest wears a lime label. Nothing
+  and per layer a focus point on Fill or one of nine positions on any
+  other fit. A logo is footage: a file with a transparent background
+  starts on Fit, which never crops, until a person chooses otherwise.
+  A layer that differs from the rest wears a lime label. Nothing
   is applied to the comps here — these are the rules Localise and Content
   follow and Check measures against, and the arithmetic is `host/fit.jsx`.
 

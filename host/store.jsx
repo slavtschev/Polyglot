@@ -71,7 +71,7 @@ var PGStore = (function () {
             customMarkets: [],
             /* fit settings per variable: {forAll, perLayer} */
             settings: {},
-            /* the files a Footage or Logo variable can be set to, per
+            /* the files a Footage variable can be set to, per
                variable: [{name, path}]. A background that comes in ten
                versions is one variable with ten options, not ten
                variables, and a market picks from them rather than
@@ -193,7 +193,27 @@ var PGStore = (function () {
 
     function parsedFrom(meta, prop) {
         var v = meta.getProperty(NS, prop);
-        return v ? merge(blank(), JSON.parse(String(v.value))) : null;
+        return v ? settled(merge(blank(), JSON.parse(String(v.value)))) : null;
+    }
+
+    /* Logo used to be a type of its own. It was footage that is never
+       cropped, which is footage on Fit, so that is what it is read as.
+       Its three fits all came out at the same scale, and its position
+       per layer means the same thing for footage. */
+    function settled(data) {
+        var i, v, own;
+        for (i = 0; i < data.variables.length; i++) {
+            v = data.variables[i];
+            if (v.type !== "Logo") {
+                continue;
+            }
+            v.type = "Footage";
+            own = PGGet(data.settings, v.name) || {};
+            own.forAll = { fit: "Fit", length: "Keep" };
+            own.perLayer = own.perLayer || {};
+            data.settings[v.name] = own;
+        }
+        return data;
     }
 
     /* Writing touches the project, so it belongs in the caller's undo

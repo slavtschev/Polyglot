@@ -94,22 +94,20 @@ console.log("Focus point: respected, but never pulls an edge into the frame");
     near(a.position.y, b.position.y) && near(a.size.h, noSlack.h), [a.position.y, b.position.y]);
 }
 
-console.log("Logo: never cropped, 3x3 position");
+console.log("Fit with one of nine positions: how a logo lands");
 for (const [fn, frame] of Object.entries(FORMATS)) {
   for (const [sn, src] of Object.entries(SOURCES)) {
-    for (const mode of ["Contain", "Width", "Height"]) {
-      const r = F.logo(src, frame, mode, "middle centre");
-      ok(`logo ${sn}->${fn} ${mode} not cropped`, !r.cropped, r.size);
-      ok(`logo ${sn}->${fn} ${mode} inside frame`,
-        r.size.w <= frame.w + 0.001 && r.size.h <= frame.h + 0.001, r.size);
-    }
+    const r = F.footage(src, frame, "Fit", F.gridFocus("middle centre"));
+    ok(`logo ${sn}->${fn} not cropped`, !r.cropped, r.size);
+    ok(`logo ${sn}->${fn} inside frame`,
+      r.size.w <= frame.w + 0.001 && r.size.h <= frame.h + 0.001, r.size);
   }
 }
 {
   const frame = FORMATS["16x9"], src = SOURCES.tiny;
-  const tl = F.logo(src, frame, "Contain", "top left");
-  const br = F.logo(src, frame, "Contain", "bottom right");
-  const c  = F.logo(src, frame, "Contain", "middle centre");
+  const tl = F.footage(src, frame, "Fit", F.gridFocus("top left"));
+  const br = F.footage(src, frame, "Fit", F.gridFocus("bottom right"));
+  const c  = F.footage(src, frame, "Fit", F.gridFocus("middle centre"));
   ok("logo top left pins to 0,0",
     near(tl.position.x - tl.size.w / 2, 0) && near(tl.position.y - tl.size.h / 2, 0),
     tl.position);

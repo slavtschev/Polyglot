@@ -80,7 +80,7 @@ const Sample = (() => {
 
     /* The six on the design board, with the marks Connect would have made. */
     getVariables: {
-      types: ["Text", "Footage", "Logo"],
+      types: ["Text", "Footage"],
       variables: [
         /* Two in a group and three loose, so the headings and the
            "not in a group" section are both on screen in the preview. */
@@ -89,7 +89,7 @@ const Sample = (() => {
         { name: "cta",        type: "Text",    marks: 4, group: "" },
         { name: "background", type: "Footage", marks: 5, group: "" },
         { name: "scene",      type: "Footage", marks: 0, group: "" },
-        { name: "logo",       type: "Logo",    marks: 0, group: "" }
+        { name: "logo",       type: "Footage", marks: 0, group: "" }
       ]
     }
   };
@@ -139,7 +139,7 @@ const Sample = (() => {
 
   /* Settings, as the D-05 board draws them: title is Text with five
      layers one of which is point text and so cannot scale; background is
-     Footage with a focus point of its own on 9x16; logo is a Logo with
+     Footage with a focus point of its own on 9x16; logo is on Fit, with
      per-layer positions. */
   const FORMATS = ["16x9", "9x16", "1x1", "4x5", "1.91x1"];
 
@@ -163,8 +163,9 @@ const Sample = (() => {
       }))
     },
     logo: {
-      type: "Logo",
-      forAll: { fit: "Contain" },
+      type: "Footage",
+      fitChosen: true,
+      forAll: { fit: "Fit", length: "Keep" },
       layers: FORMATS.map((f, i) => ({
         ref: `3${i}:4`, output: `BlackFriday_${f}`, format: f,
         layer: "LogoMark", path: "", inPrecomp: false, kind: "",
@@ -330,7 +331,7 @@ const Sample = (() => {
   function chooseFile({ hint }) {
     const h = hint || {};
     const market = (h.market || "xx").toLowerCase();
-    const ext = h.type === "Logo" ? "png" : (h.variable === "scene" ? "mp4" : "jpg");
+    const ext = h.variable === "logo" ? "png" : (h.variable === "scene" ? "mp4" : "jpg");
     return { ok: true, path: `/Users/you/BlackFriday/Assets/${h.variable || "file"}_${market}.${ext}` };
   }
 
@@ -338,7 +339,7 @@ const Sample = (() => {
      name them, so the pick-list has something to show. */
   function chooseFiles({ hint, one }) {
     const h = hint || {};
-    const ext = h.type === "Logo" ? "png" : (h.variable === "scene" ? "mp4" : "jpg");
+    const ext = h.variable === "logo" ? "png" : (h.variable === "scene" ? "mp4" : "jpg");
     return {
       ok: true,
       paths: (one ? ["forest"] : ["forest", "city", "studio"]).map((v) =>
@@ -453,7 +454,7 @@ const Sample = (() => {
       return { label: typed };
     };
 
-    /* Footage and Logo take a file. The sample cannot measure anything,
+    /* Footage takes a file. The sample cannot measure anything,
        so the scale is a stand-in: 100% normally, and a basename starting
        "small" stands for a file smaller than the layer, which is the
        state Check cares about. The rules around it are the host's. */
@@ -533,8 +534,8 @@ const Sample = (() => {
     }
 
     if (name === "addVariable") {
-      if (!["Text", "Footage", "Logo"].includes(args.type)) {
-        return { ok: false, error: `'${args.type}' is not a variable type. Use Text, Footage or Logo.` };
+      if (!["Text", "Footage"].includes(args.type)) {
+        return { ok: false, error: `'${args.type}' is not a variable type. Use Text or Footage.` };
       }
       const checked = checkName(args.name, null);
       if (!checked.ok) return { ok: false, error: checked.error };
@@ -719,7 +720,7 @@ const Sample = (() => {
       const known = SETTINGS[args.variable];
       const type = v.type;
       const layers = known ? known.layers : [];
-      const defaults = { Text: { autoScale: true }, Footage: { fit: "Fill", length: "Trim" }, Logo: { fit: "Contain" } };
+      const defaults = { Text: { autoScale: true }, Footage: { fit: "Fill", length: "Trim" } };
       return { ok: true, data: {
         variable: args.variable,
         type,
@@ -727,9 +728,10 @@ const Sample = (() => {
         total: FORMATS.length,
         layerCount: layers.length,
         forAll: (known && known.forAll) || defaults[type] || {},
+        fitChosen: !!(known && known.fitChosen),
         layers,
         choices: {
-          fit: type === "Logo" ? ["Contain", "Width", "Height"] : ["Fill", "Fit", "Width", "Height", "None"],
+          fit: ["Fill", "Fit", "Width", "Height", "None"],
           length: ["Keep", "Trim", "Loop"],
           positions: ["top left", "top centre", "top right", "middle left", "middle centre",
                       "middle right", "bottom left", "bottom centre", "bottom right"]
@@ -770,6 +772,7 @@ const Sample = (() => {
     if (name === "setVariableSettings") {
       const known = SETTINGS[args.variable];
       if (known) Object.assign(known.forAll, args.forAll);
+      if (known && args.forAll.fit) known.fitChosen = true;
       return { ok: true, data: { forAll: known ? known.forAll : args.forAll } };
     }
     if (name === "setLayerException") {
@@ -783,7 +786,7 @@ const Sample = (() => {
       const content = answers.content;
       const master = { market: null, label: "Master", cells: vars.map((v) => ({
         variable: v.name, type: v.type, group: v.group || "", from: null, set: true,
-        file: v.type === "Text" ? null : `/Users/you/BlackFriday/Assets/${v.name}.${v.type === "Logo" ? "png" : "jpg"}`,
+        file: v.type === "Text" ? null : `/Users/you/BlackFriday/Assets/${v.name}.${v.name === "logo" ? "png" : "jpg"}`,
         text: v.type === "Text" ? ({ title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" }[v.name] || "") : ""
       })) };
       const resolve = (market, name2, depth = 0) => {

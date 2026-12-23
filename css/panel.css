@@ -333,7 +333,7 @@ select.in:focus { outline: 0; border-color: var(--lime); box-shadow: 0 0 0 3px v
 .sw.on { background: var(--lime); }
 .sw.on::after { left: 17px; background: var(--forest); }
 
-/* ---------- a logo's 3 x 3 position ---------- */
+/* ---------- one of nine positions ---------- */
 
 .grid3 {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;

@@ -6,9 +6,9 @@
       Text     one switch: scale down to fit the box. Only paragraph text
                can be scaled, so a point text layer says so instead of
                pretending.
-      Footage  fit and video length for every layer, with a focus point
-               per layer where one is wanted.
-      Logo     fit, never cropped, with a 3 x 3 position per layer.
+      Footage  fit and video length for every layer. Per layer, a focus
+               point while it fills the frame, since that crops, and one
+               of nine positions for any other fit.
 
     A layer that differs from the rest wears a lime label, so the
     exceptions are visible without opening anything.
@@ -106,15 +106,9 @@ const Settings = (() => {
       ]);
     }
 
-    if (d.type === "Footage") {
-      return el("div", {}, [
-        settingRow("Fit", d.choices.fit, d.forAll.fit, (v) => change({ fit: v })),
-        settingRow("If a video is a different length", d.choices.length, d.forAll.length, (v) => change({ length: v }))
-      ]);
-    }
-
     return el("div", {}, [
-      settingRow("Fit", d.choices.fit, d.forAll.fit, (v) => change({ fit: v }))
+      settingRow("Fit", d.choices.fit, d.forAll.fit, (v) => change({ fit: v })),
+      settingRow("If a video is a different length", d.choices.length, d.forAll.length, (v) => change({ length: v }))
     ]);
   }
 
@@ -179,7 +173,7 @@ const Settings = (() => {
   }
 
   /* Text says what the layer is, because that decides whether scaling can
-     happen at all. Footage and logo say whether this layer differs. */
+     happen at all. Footage says whether this layer differs. */
   function describeException(d, l) {
     if (d.type === "Text") {
       if (l.kind === "paragraph") return { own: false, text: "Paragraph text" };
@@ -187,11 +181,12 @@ const Settings = (() => {
       if (l.kind === "not text") return { own: false, text: "Not a text layer" };
       return { own: false, text: "Missing" };
     }
-    if (d.type === "Footage") {
-      return l.exception && l.exception.focus
+    if (d.forAll.fit === "Fill") {
+      return l.exception
         ? { own: true, text: "Own focus point" }
         : { own: false, text: "Same as above" };
     }
+    if (l.exception && l.exception.focus) return { own: true, text: "Own position" };
     const position = (l.exception && l.exception.position) || "middle centre";
     return { own: !!(l.exception && l.exception.position), text: `Position: ${shortPosition(position)}` };
   }
@@ -201,15 +196,21 @@ const Settings = (() => {
   }
 
   function exceptionFor(d, l) {
-    if (d.type === "Footage") return focusPicker(l);
-    if (d.type === "Logo") return positionPicker(l);
-    return el("div");
+    return d.forAll.fit === "Fill" ? focusPicker(l) : positionPicker(l);
+  }
+
+  /* A position as the point it stands for, as PGFit.gridFocus has it,
+     so what was set for one fit still shows after changing to another. */
+  function pointOf(position) {
+    const [v, h] = position.split(" ");
+    return { x: { left: 0, centre: 0.5, right: 1 }[h], y: { top: 0, middle: 0.5, bottom: 1 }[v] };
   }
 
   /* The focus point: where in the footage the interesting part is. Click
      the picture to put it somewhere. */
   function focusPicker(l) {
-    const focus = (l.exception && l.exception.focus) || { x: 0.5, y: 0.5 };
+    const own = l.exception || {};
+    const focus = own.focus || pointOf(own.position || "middle centre");
     const pic = el("button", {
       class: "focus",
       type: "button",
@@ -242,14 +243,16 @@ const Settings = (() => {
 
   function positionPicker(l) {
     const positions = state.data.choices.positions;
-    const current = (l.exception && l.exception.position) || "middle centre";
+    const own = l.exception || {};
+    /* a focus point set while it filled is none of the nine */
+    const current = own.focus ? null : (own.position || "middle centre");
 
     return el("div", { class: "layer-open" }, [
       el("div", { style: "display:flex;gap:14px;align-items:flex-start;justify-content:space-between" }, [
         el("div", {}, [
           label("Position in the layer"),
           el("p", { class: "nt", style: "margin-top:8px;max-width:190px", text:
-            "Where a logo with a different shape is placed inside the layer's size." })
+            "Where a file with a different shape sits inside the layer's size." })
         ]),
         el("div", { class: "grid3" }, positions.map((p) =>
           el("button", {
@@ -291,10 +294,14 @@ const Settings = (() => {
         note("The size shown is worked out, not measured: After Effects hides paragraph text that overflows its box, so it cannot be measured directly. Polyglot leaves a small margin, so text errs on the small side.")
       ];
     }
-    if (d.type === "Footage") {
-      return [note("Check flags footage enlarged above 120%.")];
-    }
-    return [note("A logo is never cropped. It stays inside the layer's current size.")];
+    return [
+      note(d.fitChosen
+        ? { Fill: "Fill covers the layer's size and crops what is left over.",
+            Fit: "Fit never crops. The file stays inside the layer's size." }[d.forAll.fit] || "Anything past the layer's size still shows."
+        : "Files with a transparent background, such as logos, start on Fit so they are never cropped. Choose a fit to use it for every file."),
+      gap(),
+      note("Check flags footage enlarged above 120%.")
+    ];
   }
 
   function tailNotesFor(d) {
@@ -305,10 +312,7 @@ const Settings = (() => {
         note("A layer inside a precomp is fine. Polyglot copies that precomp for each market.")
       ];
     }
-    if (d.type === "Footage") {
-      return [note("Files are chosen per market in Content: add a file or paste a link.")];
-    }
-    return [note("A variable can have more than one layer in an output.")];
+    return [note("Files are chosen per market in Content: add a file or paste a link.")];
   }
 
   function footer() {

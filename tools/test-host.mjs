@@ -215,6 +215,22 @@ is("a file that fits is not an item", call("checkItems").data.items.length, 0);
   is("and nothing is stored for it", call("projectFiles").data.files.map((f) => f.path), ["/f/b.mp4"]);
 }
 
+/* ---- Logo was a type of its own, and is footage on Fit ---- */
+{
+  fresh({ variables: [{ name: "mark", type: "Logo", group: "Brand" }, { name: "bg", type: "Footage" }],
+    settings: { mark: { forAll: { fit: "Width" }, perLayer: { "7:1": { position: "top left" } } } } },
+    [comp("Master_16x9", 7, ["mark"])]);
+  is("a logo is read as footage", call("getVariables").data.variables.map((v) => v.type), ["Footage", "Footage"]);
+  const now = call("variableSettings", { variable: "mark" }).data;
+  is("that is never cropped", [now.forAll, now.fitChosen], [{ fit: "Fit", length: "Keep" }, true]);
+  is("where it was put", now.layers.map((l) => l.exception), [{ position: "top left" }]);
+  is("no logo can be made", call("addVariable", { name: "x", type: "Logo" }).ok, false);
+  is("a length alone does not choose a fit",
+    call("setVariableSettings", { variable: "bg", forAll: { length: "Loop" } }).data.forAll, { fit: "Fill", length: "Loop" });
+  is("so none is stored", [store().settings.bg.forAll, call("variableSettings", { variable: "bg" }).data.fitChosen],
+    [{ length: "Loop" }, false]);
+}
+
 /* ---- a market made in Organise takes its font when it goes ---- */
 {
   fresh({ customMarkets: [], markets: [], marketFonts: {}, marketFontsPS: {} }, []);

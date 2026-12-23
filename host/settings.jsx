@@ -5,9 +5,8 @@
 
       Text     scale down to fit the box (paragraph text only)
       Footage  Fill, Fit, Width, Height, None; Keep, Trim, Loop;
-               focus point per layer
-      Logo     Contain, Width, Height, never cropped; 3 x 3 position
-               per layer
+               per layer, a focus point on Fill and one of nine
+               positions on the rest
 
     Nothing is applied to the comps here. These are the rules Localise and
     Content follow when they place real content, and that Check measures
@@ -26,14 +25,12 @@
 
     var DEFAULTS = {
         Text: { autoScale: true },
-        Footage: { fit: "Fill", length: "Trim" },
-        Logo: { fit: "Contain" }
+        Footage: { fit: "Fill", length: "Trim" }
     };
 
     var ALLOWED = {
         "Footage.fit": ["Fill", "Fit", "Width", "Height", "None"],
-        "Footage.length": ["Keep", "Trim", "Loop"],
-        "Logo.fit": ["Contain", "Width", "Height"]
+        "Footage.length": ["Keep", "Trim", "Loop"]
     };
 
     var POSITIONS = ["top left", "top centre", "top right",
@@ -133,9 +130,12 @@
             total: mine.total,
             layerCount: layers.length,
             forAll: forAll,
+            /* false until a person picks one, and until then a file
+               with a transparent background is fitted, not filled */
+            fitChosen: !!(stored.forAll && stored.forAll.fit),
             layers: layers,
             choices: {
-                fit: variable.type === "Logo" ? ALLOWED["Logo.fit"] : ALLOWED["Footage.fit"],
+                fit: ALLOWED["Footage.fit"],
                 length: ALLOWED["Footage.length"],
                 positions: POSITIONS
             }
@@ -204,16 +204,16 @@
                 if (!d.settings[name]) {
                     d.settings[name] = { forAll: {}, perLayer: {} };
                 }
-                d.settings[name].forAll = merge(
-                    merge(defaultsFor(variable.type), d.settings[name].forAll || {}),
-                    changes);
+                /* only what was chosen: a default written down reads as
+                   a decision nobody made */
+                d.settings[name].forAll = merge(d.settings[name].forAll || {}, changes);
             });
-            return PGHost.ok({ forAll: after.settings[name].forAll });
+            return PGHost.ok({ forAll: merge(defaultsFor(variable.type), after.settings[name].forAll) });
         });
     });
 
-    /* A per-layer exception: a focus point for footage, a position for a
-       logo. Passing null puts the layer back to the shared setting. */
+    /* A per-layer exception: a focus point, or one of the nine
+       positions. Passing null puts the layer back to the shared setting. */
     PGHost.register("setLayerException", function (args) {
         var name = args ? String(args.variable) : "";
         var ref = args ? String(args.ref) : "";

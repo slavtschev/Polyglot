@@ -15,8 +15,7 @@
     What is stored is the text. What is in the comps is the result. The
     store is the record so a value survives a rebuild from the master.
 
-    Footage and logo cells take a file; that is not built yet, and the
-    table says so rather than offering a cell that does nothing.
+    Footage cells take a file: see setFile.
 
     ES3 only.
 */
@@ -145,10 +144,10 @@
         return { text: cell.text || "", from: null };
     }
 
-    /* ---------- files: Footage and Logo ---------- */
+    /* ---------- files ---------- */
 
     /* A file is not inherited the way text is. D-09: a market taking
-       another's text still keeps its own footage and logo, so this reads
+       another's text still keeps its own footage, so this reads
        one market's own cell and never follows "from". */
     function fileFor(content, market, name) {
         var cell = PGHas(content, market) ? PGGet(content[market], name) : null;
@@ -390,13 +389,14 @@
         var forAll = settings.forAll || {};
         var placed;
 
-        if (variable.type === "Logo") {
-            placed = PGFit.logo(source, frame, forAll.fit || "Contain",
-                (own && own.position) ? own.position : "middle centre");
-        } else {
-            placed = PGFit.footage(source, frame, forAll.fit || "Fill",
-                (own && own.focus) ? own.focus : null);
-        }
+        var focus = (own && own.focus) ? own.focus
+            : ((own && own.position) ? PGFit.gridFocus(own.position) : null);
+
+        /* Nobody has said how it should fit, and it has a transparent
+           background: a logo or a cut-out, where filling the frame
+           would crop the thing itself. */
+        var seeThrough = !forAll.fit && hasAlpha(item);
+        placed = PGFit.footage(source, frame, forAll.fit || (seeThrough ? "Fit" : "Fill"), focus);
 
         if (!animated) {
             var moved = turn(placed.position.x, placed.position.y, rotation);
@@ -405,11 +405,21 @@
             positionProp.setValue(sameShape(positionBefore, origin.x + moved.x, origin.y + moved.y));
         }
 
-        var length = (variable.type === "Footage")
-            ? applyLength(layer, forAll.length || "Trim", comp)
-            : null;
+        var length = applyLength(layer, forAll.length || "Trim", comp);
 
-        return { placed: placed, length: length, animated: animated };
+        return {
+            placed: placed, length: length, animated: animated,
+            /* worth saying only where filling would have looked different */
+            fitted: seeThrough && placed.letterboxed
+        };
+    }
+
+    function hasAlpha(item) {
+        try {
+            return item.mainSource.hasAlpha === true;
+        } catch (e) {
+            return false;
+        }
     }
 
     /* A 3D layer's Position, Anchor Point and Scale have three values,
@@ -499,7 +509,7 @@
             var clearing = !path;
             var settings = PGGet(data.settings || {}, name) || {};
             var back = clearing ? masterSource(name) : null;
-            var said = { touched: 0, enlarged: [], animated: [] };
+            var said = { touched: 0, enlarged: [], animated: [], fitted: 0 };
             var scales = [];
             var k;
 
@@ -538,7 +548,8 @@
                 cleared: clearing,
                 layers: said.touched,
                 enlarged: said.enlarged,
-                animated: said.animated
+                animated: said.animated,
+                fitted: said.fitted
             });
         });
     });
@@ -564,6 +575,9 @@
                 }
                 outcome = placeFile(layer, item, variable, settings, comps[i]);
                 scale[comps[i].name] = PGRound(outcome.placed.scalePercent);
+                if (outcome.fitted) {
+                    said.fitted++;
+                }
                 if (outcome.animated) {
                     said.animated.push({ comp: comps[i].name, layer: layer.name });
                 }
@@ -841,7 +855,7 @@
            nothing to type into until it is localised again. */
         var live = PGLocalised.markets();
 
-        /* The files each Footage or Logo variable can be set to, and
+        /* The files each Footage variable can be set to, and
            which markets have been given each one. Worked out once for
            the whole table rather than per cell. */
         var choices = optionStates(data, variables, live);
@@ -882,10 +896,10 @@
                     from: resolved.from,
                     loop: !!resolved.loop,
                     set: v.type === "Text" ? !!resolved.text : !!fileFor(content, market, v.name),
-                    /* Footage and Logo: the file this market uses, and
+                    /* Footage: the file this market uses, and
                        how far it had to be scaled to fit. */
                     file: fileFor(content, market, v.name),
-                    /* Footage and Logo: the versions this variable has
+                    /* Footage: the versions this variable has
                        and which markets use them, so a market is picked
                        from a list rather than found on disk again. */
                     options: v.type === "Text" ? null : PGGet(choices, v.name),
@@ -993,7 +1007,7 @@
             return PGHost.fail("'" + from + "' has no comps in this project.");
         }
         if (variable.type !== "Text") {
-            return PGHost.fail("Only text is typed here. " + variable.type + " takes a file, which is not built yet.");
+            return PGHost.fail("Only text is typed here. " + variable.type + " is chosen, not typed.");
         }
 
         return PGHost.undoGroup("Polyglot: " + name + " for " + market, function () {
