@@ -193,6 +193,7 @@ var PGHost = (function () {
 #include "localise.jsx"
 #include "content.jsx"
 #include "precomps.jsx"
+#include "rebuild.jsx"
 #include "footage.jsx"
 #include "assets.jsx"
 #include "check.jsx"

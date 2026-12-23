@@ -1206,6 +1206,14 @@ const Sample = (() => {
          make the progress state unreviewable in the browser. */
       return new Promise((resolve) => setTimeout(() => resolve(localiseOne(args)), 350));
     }
+    if (name === "rebuildMarket") {
+      return new Promise((resolve) => setTimeout(() => {
+        const row = answers.localised.rows.find((r) => r.market === args.market);
+        if (!row) return resolve({ ok: false, error: `'${args.market}' has not been localised yet.` });
+        localiseOne(args);
+        resolve({ ok: true, data: { market: args.market, comps: 5, precomps: 2, words: 2, files: 1, missing: [], left: [] } });
+      }, 350));
+    }
     if (name === "removeLocalised") {
       /* the host takes a list and leaves the markets it was not given,
          so the sample does the same */

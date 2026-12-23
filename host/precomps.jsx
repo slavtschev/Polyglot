@@ -250,6 +250,8 @@ var PGPrecomps = {};
         }
     }
 
+    PGPrecomps.give = give;
+
     /* The market's own copy, back in. Words typed while another comp
        was in its place never reached it. */
     function refill(market, comps, name, said, depth) {

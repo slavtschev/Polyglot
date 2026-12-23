@@ -1768,6 +1768,14 @@ var PGContent = {};
         });
     };
 
+    /* The item for a path: the one that is there, or the file brought
+       in, or null when there is neither. */
+    PGContent.itemForFile = function (path, market) {
+        return withPath(path) || ((new File(path)).exists ? importOnce(path, market) : null);
+    };
+
+    PGContent.resolve = resolve;
+    PGContent.writeInto = writeInto;
     PGContent.marketComps = marketComps;
     PGContent.markedLayers = markedLayers;
     PGContent.masterSource = masterSource;

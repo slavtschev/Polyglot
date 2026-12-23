@@ -30,6 +30,8 @@ const Localise = (() => {
     progress: null,         /* {done, total, market, comp, failed:[]} */
     adding: null,           /* {code, name, error} while adding a market */
     cancel: false,
+    rebuild: null,          /* the markets asked about, before it is done */
+    rebuilt: null,          /* what came of it, in words */
     error: null
   };
 
@@ -94,6 +96,8 @@ const Localise = (() => {
     if (state.phase === "running") return;
     state.phase = "choose";
     state.adding = null;
+    state.rebuild = null;
+    state.rebuilt = null;
   }
 
   /* ---------- render ---------- */
@@ -143,9 +147,8 @@ const Localise = (() => {
         button("+ Add a market", { small: true, kind: "gh", onclick: openAdd }),
         ...ownChips()
       ]),
-      /* Markets already made stay reachable from here. Rebuilding the
-         comps from the master is its own screen in the design (D-07) and
-         is not built yet; removing one market, or all of them, is here. */
+      /* Markets already made stay reachable from here: to rebuild them
+         from the master, or to remove them. */
       /* Shown whenever the store holds a market, not only when comps
          exist: a market whose comps are gone is exactly the one a person
          needs to see and act on. */
@@ -287,6 +290,7 @@ const Localise = (() => {
     return el("div", {}, [
       label("In the project"),
       gap(),
+      rebuildNews(),
       note(`${already()} comp${already() === 1 ? "" : "s"}, counted in the project itself. Ticking a market that is already there creates nothing new.`),
       gap(2),
       ...rows.map((r, i) => marketState(r, i === rows.length - 1)),
@@ -295,7 +299,7 @@ const Localise = (() => {
          about it rather than quietly putting the status right. */
       gone.length || partial.length ? gap(2) : null,
       gone.length
-        ? note(`${gone.map((r) => r.market).join(", ")} ${gone.length === 1 ? "has" : "have"} no comps left in this project. The text entered for ${gone.length === 1 ? "it" : "them"} is still here — create the comps again, then press Write again in Content to put it back, or forget the market to drop it from the panel.`)
+        ? note(`${gone.map((r) => r.market).join(", ")} ${gone.length === 1 ? "has" : "have"} no comps left in this project. The text entered for ${gone.length === 1 ? "it" : "them"} is still here — rebuild to make the comps again with it in them, or forget the market to drop it from the panel.`)
         : null,
       partial.length ? gap() : null,
       partial.length
@@ -303,6 +307,9 @@ const Localise = (() => {
         : null,
       gap(2),
       el("div", { class: "chips" }, [
+        rows.length > 1
+          ? button("Rebuild them all…", { small: true, onclick: () => askRebuild(rows.map((r) => r.market)) })
+          : null,
         e.markets.length > 1
           ? button("Remove them all", { small: true, kind: "gh", onclick: () => removeMarkets(e.markets.slice()) })
           : null,
@@ -327,10 +334,94 @@ const Localise = (() => {
         nameOf(r.market)
       ]),
       el("span", { class: "m mn", style: "margin-right:10px", text: says }),
+      button("Rebuild", { small: true, kind: "gh", title: "Make its comps again from the master", onclick: () => askRebuild([r.market]) }),
       r.state === "gone"
         ? button("Forget", { small: true, kind: "gh", onclick: () => forget([r.market]) })
         : button("Remove", { small: true, kind: "gh", onclick: () => removeMarkets([r.market]) })
     ]);
+  }
+
+  /* ---------- rebuilding from the master ---------- */
+
+  function askRebuild(markets) {
+    state.rebuild = markets;
+    state.rebuilt = null;
+    App.repaint();
+    const box = document.querySelector("#body .rebuild");
+    if (box) box.scrollIntoView({ block: "nearest" });
+  }
+
+  function listed(markets) {
+    return markets.length > 6 ? `${markets.length} markets` : markets.join(", ");
+  }
+
+  /* The question, or what came of it. */
+  function rebuildNews() {
+    if (state.rebuilt) {
+      return el("div", { class: `rebuild msg ${state.rebuilt.fine ? "ok" : "bad"}`, style: "margin-bottom:14px" }, [state.rebuilt.says]);
+    }
+    if (!state.rebuild) return null;
+    return el("div", { class: "rebuild msg bad", style: "margin-bottom:14px" }, [
+      el("div", {}, [
+        el("b", { text: `Rebuild ${listed(state.rebuild)} from the master? ` }),
+        "The comps are made again from the master as it is now, and the words, files, pre-comps and fonts are put back. Anything changed by hand inside the old comps is lost, and they leave the Render Queue."
+      ]),
+      el("div", { class: "chips", style: "margin-top:12px" }, [
+        button("Rebuild", { small: true, onclick: () => rebuild(state.rebuild) }),
+        button("Cancel", { small: true, kind: "gh", onclick: () => { state.rebuild = null; App.repaint(); } })
+      ])
+    ]);
+  }
+
+  async function rebuild(markets) {
+    const outputs = (state.existing && state.existing.rows[0] ? state.existing.rows[0].of : 0);
+    const back = state.phase;
+    const cells = markets.map(() => new Array(outputs).fill("todo"));
+    state.rebuild = null;
+    state.phase = "running";
+    state.cancel = false;
+    state.progress = { again: true, done: 0, total: markets.length * outputs, markets, cells, where: "", failed: [] };
+
+    const missing = [];
+    const left = [];
+    let made = 0;
+    for (let i = 0; i < markets.length && !state.cancel; i++) {
+      cells[i].fill("now");
+      state.progress.where = `${markets[i]} · rebuilding`;
+      App.repaint();
+      await paint();
+      const answer = await Bridge.call("rebuildMarket", { market: markets[i] });
+      cells[i].fill(answer.ok ? "ok" : "bad");
+      if (answer.ok) {
+        made++;
+        state.progress.done += outputs;
+        for (const m of answer.data.missing) missing.push(`${m} (${markets[i]})`);
+        left.push(...answer.data.left);
+      } else {
+        state.progress.failed.push(answer.error);
+      }
+      App.repaint();
+      await paint();
+    }
+
+    const failed = state.progress.failed;
+    const stopped = state.cancel && made + failed.length < markets.length;
+    state.rebuilt = {
+      fine: !failed.length && !missing.length && !left.length,
+      says: [
+        `${made} of ${markets.length} market${markets.length === 1 ? "" : "s"} rebuilt from the master.${stopped ? " The rest were not started." : ""}`,
+        ...failed,
+        missing.length ? `Not found, so the master's is used: ${missing.join(", ")}.` : "",
+        left.length ? `Kept, because a comp of your own uses them and the master no longer has them: ${left.join(", ")}.` : "",
+        made ? `Edit › Undo brings back one market at a time.` : ""
+      ].filter(Boolean).join(" ")
+    };
+    Pics.forgetComps();
+    state.phase = back;
+    state.progress = null;
+    await load();
+    await App.recount();
+    App.repaint();
   }
 
   /* Drops a market Polyglot has no comps for. Nothing in the project
@@ -430,7 +521,7 @@ const Localise = (() => {
   function running() {
     const p = state.progress;
     return el("div", {}, [
-      heading("Creating comps", "After Effects is busy until this finishes."),
+      heading(p.again ? "Rebuilding from the master" : "Creating comps", "After Effects is busy until this finishes."),
       gap(2),
       el("div", { class: "big" }, [String(p.done), el("span", { text: `of ${p.total}` })]),
       gap(2),
@@ -464,13 +555,17 @@ const Localise = (() => {
         ? el("div", { class: "msg bad" }, [el("b", { text: `${failed.length} failed. ` }), failed.join("; ")])
         : null,
       hr(),
+      rebuildNews(),
       note("Adding a market leaves the markets already made alone: only the comps that are not there yet are created."),
       gap(2),
       /* Spike 3a: Edit > Undo reverts one market, not all of them. Saying
          so, and offering the action that does revert all of them. */
       note("Edit › Undo reverts one market at a time, because each is made in its own step."),
       gap(2),
+      note("When the master changes, rebuild to bring the change to every market."),
+      gap(2),
       el("div", { class: "chips" }, [
+        button("Rebuild from the master…", { small: true, onclick: () => askRebuild(state.existing ? state.existing.rows.map((r) => r.market) : []) }),
         button("Remove the localised comps", { small: true, kind: "gh",
           onclick: () => removeMarkets(state.existing ? state.existing.markets.slice() : []) })
       ])

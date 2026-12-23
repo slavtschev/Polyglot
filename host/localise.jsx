@@ -214,62 +214,8 @@ var PGLocalised = {};
             return PGHost.fail("No output comps have been chosen yet.");
         }
 
-        var names = connectedNames();
-        var how = PGName.scheme(PGStore.read());
-
         return PGHost.undoGroup("Polyglot: localise " + market, function () {
-            var made = { comps: [], precomps: [] };
-            var copiesOfPrecomp = {};          /* one copy per precomp, per market */
-            var i, output, copy, folder;
-
-            var marketFolder = ensureFolder(ROOT + "/" + market);
-
-            /* The comps you deliver and the comps that feed them are two
-               different things, and a market folder holding both mixed
-               together is a folder nobody can read. So each market gets
-               the same shape the project itself is asked for in Organise:
-               Output for the deliverables, in whatever sub-folders they
-               had, and Precomps for the copies made to feed them. */
-            var folders = {
-                market: market,
-                precompsAt: ROOT + "/" + market + "/" + PRECOMPS,
-                top: masterTop(outputs),        /* the master's own folder, not repeated */
-                made: {}                        /* path -> folder, on first use */
-            };
-
-            for (i = 0; i < outputs.length; i++) {
-                output = outputs[i];
-
-                if (findComp(PGName.nameFor(output.name, market, how))) {
-                    continue;                   /* already localised */
-                }
-
-                copy = output.duplicate();
-                copy.name = PGName.nameFor(output.name, market, how);
-                folder = ensureFolder(ROOT + "/" + market + "/" + OUTPUT +
-                    withPath(pathOf(output, market, folders.top)));
-                copy.parentFolder = folder;
-                made.comps.push(copy.name);
-
-                relink(copy, market, names, copiesOfPrecomp, made, folders, how, 0);
-            }
-
-            PGStore.update(function (d) {
-                if (!contains(d.markets, market)) {
-                    d.markets.push(market);
-                }
-                noteCopies(d, market, copiesOfPrecomp);
-                /* Settle the scheme here, with the first market. Without
-                   this, "a project with markets was made by the older
-                   build, so its comps are suffixed" - which is what an
-                   unset scheme means - would catch this project as soon
-                   as it had one market, and name the second one the old
-                   way. */
-                if (!d.naming) {
-                    d.naming = { place: how.place, strip: how.strip };
-                }
-            });
-
+            var made = PGLocalised.make(market);
             return PGHost.ok({
                 market: market,
                 comps: made.comps,
@@ -278,6 +224,74 @@ var PGLocalised = {};
             });
         });
     });
+
+    PGLocalised.outputs = outputComps;
+
+    PGLocalised.isIn = function (item, market) {
+        var where = ancestorNames(item);
+        return where[0] === ROOT && where[1] === market;
+    };
+
+    /* The market's comps that are not there yet, copied from the
+       master's. Inside the caller's undo group: localising and
+       rebuilding (rebuild.jsx) both come through here. */
+    PGLocalised.make = function (market) {
+        var outputs = outputComps();
+        var names = connectedNames();
+        var how = PGName.scheme(PGStore.read());
+        var made = { comps: [], precomps: [] };
+        var copiesOfPrecomp = {};          /* one copy per precomp, per market */
+        var i, output, copy, folder;
+
+        var marketFolder = ensureFolder(ROOT + "/" + market);
+
+        /* The comps you deliver and the comps that feed them are two
+           different things, and a market folder holding both mixed
+           together is a folder nobody can read. So each market gets
+           the same shape the project itself is asked for in Organise:
+           Output for the deliverables, in whatever sub-folders they
+           had, and Precomps for the copies made to feed them. */
+        var folders = {
+            market: market,
+            precompsAt: ROOT + "/" + market + "/" + PRECOMPS,
+            top: masterTop(outputs),        /* the master's own folder, not repeated */
+            made: {}                        /* path -> folder, on first use */
+        };
+
+        for (i = 0; i < outputs.length; i++) {
+            output = outputs[i];
+
+            if (findComp(PGName.nameFor(output.name, market, how))) {
+                continue;                   /* already localised */
+            }
+
+            copy = output.duplicate();
+            copy.name = PGName.nameFor(output.name, market, how);
+            folder = ensureFolder(ROOT + "/" + market + "/" + OUTPUT +
+                withPath(pathOf(output, market, folders.top)));
+            copy.parentFolder = folder;
+            made.comps.push(copy.name);
+
+            relink(copy, market, names, copiesOfPrecomp, made, folders, how, 0);
+        }
+
+        PGStore.update(function (d) {
+            if (!contains(d.markets, market)) {
+                d.markets.push(market);
+            }
+            noteCopies(d, market, copiesOfPrecomp);
+            /* Settle the scheme here, with the first market. Without
+               this, "a project with markets was made by the older
+               build, so its comps are suffixed" - which is what an
+               unset scheme means - would catch this project as soon
+               as it had one market, and name the second one the old
+               way. */
+            if (!d.naming) {
+                d.naming = { place: how.place, strip: how.strip };
+            }
+        });
+        return made;
+    };
 
     function noteCopies(d, market, copies) {
         var mine = PGGet(d.copies, market) || {};

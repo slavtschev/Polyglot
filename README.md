@@ -34,6 +34,10 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `js/comptree.js` | the comps in their folders, to tick; Outputs and Assets share it |
 | `js/groups.js` | the variable list, gathered under headings. Tested |
 | `js/pics.js` | the picture of a file or a comp, wherever one is shown |
+| `js/frames.js` | a market's comps beside the master's; Check and Content share it |
+| `js/csv.js` | the words as a sheet, out and in. Tested |
+| `js/stored.js` | what Polyglot has stored, behind the button beside Refresh |
+| `host/rebuild.jsx` | a market's comps made again from the master |
 | `tools/serve.py` | static server for the browser preview, no-store |
 
 ## State
@@ -137,9 +141,25 @@ is built, and the first two Setup steps work against a real project:
   really did nothing, because the question it asked was answered from
   the store.
 
-Board D-07, rebuilding the comps from the master, is not built. Removing
-is: a market at a time from the "Already localised" list, or all of them
-at once.
+**Rebuilding** (board D-07) is for when the master changes late. In
+Localise, one market or all of them: the comps are copied again from the
+master as it is now, and the market's words, files, pre-comps and font
+are put back in them. The panel asks first, because anything changed by
+hand inside the old comps is lost and they leave the Render Queue.
+
+- The new comps are finished before the old ones go. If something stops
+  it half way the new ones are taken out and the market is as it was.
+- A comp of your own that used a market's comp is given the new one. If
+  the master no longer has that format, the old comp stays, with
+  "(before)" in its name.
+- A pre-comp that was chosen for a market and deleted since cannot be
+  made again, so the market's copy of it is kept.
+- A file that is not on disk or in the project any more is named, and
+  stays on record for when it is found.
+- One market is one undo step. A market with no comps left can be
+  rebuilt too, which puts its content back at the same time.
+
+Removing is in the same place: a market at a time, or all at once.
 
 ## Markets, and where they are made
 
@@ -347,6 +367,26 @@ draws it; what is stored and how it is written did not change.
 **By market** is a list of markets, then one market as a form: its
 words, and a line per file. Clicking a market's name in the grid opens
 the same form.
+
+Over the form is a **preview**: the market's comp beside the master's,
+the same frames Check uses, with the formats to choose between. It stays
+in view while the form scrolls, and sits beside it from 760px. It shows
+what has been applied, not what is being typed, because After Effects
+draws it and a write takes about half a second. It can be hidden.
+
+**CSV** takes the words out as a sheet and brings translations back:
+
+    Variable,Master,SE,DK
+    title,Black Friday Deals,Black Friday-deals,Black Friday-tilbud
+
+A line per variable, the master's words, then a column per market. Only
+text goes in it. Coming in, commas, semicolons and tabs are all read, a
+sheet turned on its side is too, and markets can be named by code or by
+name. An empty cell is "not translated yet" and changes nothing. What is
+different is put in the grid as if it had been typed, so it can be looked
+through before **Apply** writes it; markets and variables this project
+does not have are named. A file that is not UTF-8 is read as Excel's
+older alphabet, and the panel says to check the accents.
 
 **Pre-comps** are swapped as files are: a Pre-comp variable shows the
 master's comp until a market is given another, which is an answer and
@@ -773,6 +813,7 @@ node tools/check-js.mjs     # the panel's own JavaScript
 node tools/test-fit.mjs     # the fitting maths
 node tools/test-naming.mjs  # what a localised comp is called
 node tools/test-groups.mjs  # how the variable list is gathered
+node tools/test-csv.mjs     # the words out as a sheet, and back
 node tools/test-host.mjs    # the store, variables, forgetting and Check, on a pretend project
 node tools/test-json.mjs    # the bundled JSON
 node tools/test-wrap.mjs    # the computed fit

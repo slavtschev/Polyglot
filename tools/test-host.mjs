@@ -409,6 +409,103 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
   is("which Check says", call("checkItems").data.items.filter((i) => i.issue === "missing-comp").map((i) => i.market), ["SE"]);
 }
 
+/* ---- made again from the master ---- */
+{
+  nextId = 200;                      /* clear of the ones given by hand below */
+  const root = { get numItems() { return app.project.items.filter((x) => x.parentFolder === root).length; },
+    item: (i) => app.project.items.filter((x) => x.parentFolder === root)[i - 1] };
+  const TextL = (name, text, size) => Object.assign(new TextLayer(), {
+    name, id: nextId++, comment: `◆ ${name}`, source: null,
+    doc: { text, fontSize: size, leading: 0, autoLeading: true, font: "Arial" },
+    property() { const l = this; return { get value() { return { ...l.doc }; }, setValue(v) { l.doc = { ...v }; } }; },
+    twin() { const t = TextL(name, text, size); t.doc = { ...this.doc }; return t; }
+  });
+  const real = (c, ...layers) => {
+    put(c, ...layers);
+    c.duration = c.duration || 10;
+    c.parentFolder = c.parentFolder || root;
+    c.remove = () => {
+      app.project.items.splice(app.project.items.indexOf(c), 1);
+      for (const x of app.project.items) for (const l of x.layers || []) if (l.source === c) l.source = null;
+    };
+    c.duplicate = () => {
+      if (c.broken) throw new Error("After Effects said no.");
+      const d = real(comp(c.name + " 2"), ...c.layers.map((l) => l.twin()));
+      sized(d, c.width, c.height, { duration: c.duration });
+      app.project.items.push(d);
+      return d;
+    };
+    return c;
+  };
+  const art = Object.assign(sized(footage("art.png", 70), 400, 200, { duration: 0 }), { parentFolder: root });
+  const own = Object.assign(sized(footage("own.png", 71), 800, 100, { duration: 0 }), { parentFolder: root });
+  const inner = real(comp("Inner", 72), TextL("title", "Master", 80));
+  const card = real(comp("Card", 73));
+  const swapIn = real(comp("Card_se", 74), TextL("title", "Card", 40));
+  const wide = real(comp("Master_16x9", 7), new AVLayer("in", inner), new AVLayer("logo", art, { at: [300, 200], comment: "◆ logo" }),
+    new AVLayer("card", card, { comment: "◆ card" }));
+  const tall = real(comp("Master_9x16", 9), new AVLayer("in", inner));
+  fresh({ outputs: [{ id: 7, name: "Master_16x9" }, { id: 9, name: "Master_9x16" }],
+    variables: [{ name: "title", type: "Text" }, { name: "logo", type: "Footage" }, { name: "card", type: "Pre-comp" }],
+    markets: [], options: {}, content: {}, copies: {}, designed: {}, placed: {}, accepted: {}, marketFonts: {},
+    settings: { title: { forAll: { autoScale: false } }, logo: { forAll: { fit: "Fit" } } } }, [art, own, inner, card, swapIn, wide, tall]);
+  app.project.rootFolder = root;
+  app.project.items.addFolder = (name) => { const f = new ctx.FolderItem(name); f.parentFolder = root; app.project.items.push(f); return f; };
+  const named = (n) => app.project.items.find((x) => x.name === n);
+  const compNames = () => app.project.items.filter((x) => x instanceof CompItem).map((x) => x.name).sort();
+  const layerIn = (c, n) => named(c).layers.find((l) => l.name === n);
+
+  call("localiseMarket", { market: "SE" });
+  call("localiseMarket", { market: "DK" });
+  call("setContent", { market: "SE", variable: "title", text: "Hej" });
+  call("setContent", { market: "DK", variable: "title", from: "SE" });
+  call("setFile", { market: "SE", variable: "logo", id: 71 });
+  call("setPrecomp", { markets: ["SE"], variable: "card", id: 74 });
+  const before = compNames();
+  const oldId = named("SE_Master_16x9").id;
+  const dk = named("DK_Master_16x9").id;
+  /* somebody's own comp, with a market's inside it */
+  const reel = real(comp("Reel", 75), new AVLayer("se", named("SE_Master_16x9")));
+  app.project.items.push(reel);
+
+  /* the master changes */
+  layerIn("Master_16x9", "logo").t.Position.value = [500, 200];
+  inner.layers[0].doc.fontSize = 60;
+  wide.layers.push(new AVLayer("new", art, { index: 4, containingComp: wide }));
+
+  const done = call("rebuildMarket", { market: "SE" });
+  is("rebuilt", [done.error, done.data && done.data.comps, done.data && done.data.missing, done.data && done.data.left], [undefined, 2, [], []]);
+  is("as many comps as there were, by the same names", compNames(), [...before, "Reel"].sort());
+  is("new ones", [named("SE_Master_16x9").id === oldId, named("SE_Master_16x9").layers.length], [false, 4]);
+  is("the words back, at the master's new size", layerIn("SE_Inner", "title").doc, { text: "Hej", fontSize: 60, leading: 0, autoLeading: true, font: "Arial" });
+  is("the file back, where the master has it now", [layerIn("SE_Master_16x9", "logo").source.name, layerIn("SE_Master_16x9", "logo").box], ["own.png", [300, 175, 400, 50]]);
+  is("the pre-comp back, with the words in it", [layerIn("SE_Master_16x9", "card").source.name, layerIn("SE_Card_se", "title").doc.text], ["SE_Card_se", "Hej"]);
+  is("both formats share the one copy", layerIn("SE_Master_9x16", "in").source === layerIn("SE_Master_16x9", "in").source, true);
+  is("what is stored is what it was", [store().content.SE.logo, store().content.SE.card.comp, store().markets], [{ file: "/f/own.png", scale: { SE_Master_16x9: 50 } }, 74, ["SE", "DK"]]);
+  is("a comp that used it uses the new one", reel.layers[0].source === named("SE_Master_16x9"), true);
+  is("the other market is not touched", named("DK_Master_16x9").id, dk);
+  is("nothing is known of comps that are gone", Object.keys(store().placed).every((k) => app.project.items.some((x) => String(x.id) === k.split(":")[0])), true);
+
+  /* stopped half way */
+  const was = store();
+  const ids = app.project.items.map((x) => x.id);
+  tall.broken = true;
+  const no = call("rebuildMarket", { market: "SE" });
+  is("it says it was not done", [no.ok, /as it was/.test(no.error)], [false, true]);
+  is("and the market is as it was", [app.project.items.filter((x) => x instanceof CompItem).map((x) => x.id), compNames()],
+    [ids.filter((id) => app.project.items.some((x) => x.id === id && x instanceof CompItem)), [...before, "Reel"].sort()]);
+  is("in the store too", [store().content, store().copies, store().designed, store().placed], [was.content, was.copies, was.designed, was.placed]);
+  tall.broken = false;
+
+  /* a chosen comp deleted since: the market's copy is all there is */
+  swapIn.remove();
+  const copy = named("SE_Card_se").id;
+  is("still rebuilt", call("rebuildMarket", { market: "SE" }).ok, true);
+  is("and the copy kept", [layerIn("SE_Master_16x9", "card").source.id, named("SE_Card_se").id], [copy, copy]);
+  is("words taken from another market", [call("rebuildMarket", { market: "DK" }).ok, layerIn("DK_Inner", "title").doc.text, store().content.DK.title.from], [true, "Hej", "SE"]);
+  is("a market nobody made refuses", call("rebuildMarket", { market: "FR" }).ok, false);
+}
+
 /* ---- a market made in Organise takes its font when it goes ---- */
 {
   fresh({ customMarkets: [], markets: [], marketFonts: {}, marketFontsPS: {} }, []);
