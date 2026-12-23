@@ -397,9 +397,9 @@ const Check = (() => {
       return {
         status: { state: "ink", text: `${at + 1} of ${items.length}` },
         actions: [
-          button("Previous", { small: true, disabled: at <= 0,
+          button("Previous", { disabled: at <= 0,
             onclick: () => { state.item = items[at - 1].key; App.repaint(); } }),
-          button("Next item", { small: true, disabled: at >= items.length - 1,
+          button("Next item", { disabled: at >= items.length - 1,
             onclick: () => { state.item = items[at + 1].key; App.repaint(); } })
         ]
       };

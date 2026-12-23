@@ -207,6 +207,8 @@ p.s { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-2)
 .b.dg { background: var(--coral); border-color: var(--coral); color: var(--forest); }
 .b.gh { border-color: transparent; color: var(--ink-2); }
 .b.gh:hover { color: var(--ink); border-color: transparent; }
+/* two ways to do one thing stand as a pair */
+.b.twin { min-width: 128px; padding: 0 12px; }
 .b.sm { height: 28px; padding: 0 11px; border-radius: 5px; font-size: 12.5px; }
 .b:disabled { color: var(--ink-3); border-color: var(--line); background: transparent; }
 .b.pri:disabled { background: var(--line-2); border-color: transparent; color: var(--ink-3); }

@@ -584,11 +584,15 @@ const Export = (() => {
     return {
       status: { state: ready ? "ok" : "todo", text: why || `${n} comp${n === 1 ? "" : "s"}` },
       actions: [
+        /* two places the same comps can go: one size, one line, and
+           lime on the one that holds still */
         button(state.busy === "ame" ? "Sending…" : "Media Encoder", {
-          small: true, disabled: !ready || !!state.busy, onclick: () => send("ame")
+          kind: "twin", title: "Send to the Media Encoder queue",
+          disabled: !ready || !!state.busy, onclick: () => send("ame")
         }),
-        button(state.busy === "rq" ? "Adding…" : "Add to Render Queue", {
-          kind: "pri", disabled: !ready || !!state.busy, onclick: () => send("rq")
+        button(state.busy === "rq" ? "Adding…" : "Render Queue", {
+          kind: "pri twin", title: "Add to After Effects' Render Queue",
+          disabled: !ready || !!state.busy, onclick: () => send("rq")
         })
       ]
     };

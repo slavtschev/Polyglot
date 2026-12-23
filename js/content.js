@@ -507,7 +507,14 @@ const Content = (() => {
 
       ...fields(row),
       gap(3),
-      note("Words are written into the comps when you press Apply. Enter applies the field you are in; Shift+Enter adds a line break. Files go in at once.")
+      note("Words are written into the comps when you press Apply. Enter applies the field you are in; Shift+Enter adds a line break. Files go in at once."),
+      /* Only where there is stored text to write, which is also the
+         only time the comps and the store can disagree. */
+      row.cells.some((c) => c.type === "Text" && c.set && c.text && !c.from)
+        ? el("div", { style: "margin-top:12px" }, [button("Write the words again", { small: true, disabled: !!state.busy,
+            title: "For when the comps were changed or made again by hand",
+            onclick: () => writeAgain(row) })])
+        : null
     ]);
   }
 
@@ -1305,17 +1312,10 @@ const Content = (() => {
           ? { state: "warn", text: `${waiting.length} not applied` }
           : { state: "ink", text: `${at + 1} of ${rows.length}` },
         actions: [
-          button("Previous", { small: true, disabled: at === 0,
+          button("Previous", { disabled: at === 0,
             onclick: () => openMarket(rows[at - 1].market) }),
-          button("Next market", { small: true, disabled: at === rows.length - 1,
+          button("Next", { title: "Next market", disabled: at === rows.length - 1,
             onclick: () => openMarket(rows[at + 1].market) }),
-          /* Only where there is stored text to write, which is also the
-             only time the comps and the store can disagree. */
-          row.cells.some((c) => c.type === "Text" && c.set && c.text && !c.from)
-            ? button("Write again", { small: true, kind: "gh", disabled: !!state.busy,
-                title: "Write this market's text into the comps again",
-                onclick: () => writeAgain(row) })
-            : null,
           /* The write, as its own act. Nothing reaches After Effects
              until this is pressed. */
           button(state.busy ? "Applying…" : `Apply ${waiting.length || ""}`.trim(), {
