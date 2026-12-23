@@ -286,8 +286,8 @@
        end, Loop time-remaps with loopOut("cycle"). Stills have no
        duration and are left alone. */
     function applyLength(layer, mode, comp) {
-        if (!layer.source || !layer.source.duration) {
-            return null;
+        if (mode === "Keep" || !layer.source || !layer.source.duration) {
+            return;
         }
         layer.startTime = 0;
         layer.inPoint = 0;
@@ -301,11 +301,168 @@
             layer.property("Time Remap").expression = 'loopOut("cycle")';
             layer.outPoint = comp.duration;
         }
+    }
+
+    /* ---------- how a layer was designed ----------
+
+       Placing a file measures the layer it goes into, and the second
+       file must not measure what the first one left: on Fit, a wide logo
+       and then a tall one made each the size of the last, and taking the
+       file off left the master's picture at the wrong scale. So a layer
+       is remembered as it was the first time, with how it was left. If
+       somebody has moved it since, the design moves by as much. */
+
+    function stanceOf(layer) {
+        var t = layer.property("Transform");
         return {
-            mode: mode,
-            gap: Math.max(0, comp.duration - layer.outPoint),
-            overrun: Math.max(0, layer.outPoint - comp.duration)
+            w: layer.width,
+            h: layer.height,
+            anchor: numbers(t.property("Anchor Point").value),
+            scale: numbers(t.property("Scale").value),
+            position: numbers(t.property("Position").value),
+            start: layer.startTime,
+            begins: layer.inPoint,
+            ends: layer.outPoint,
+            remap: layer.timeRemapEnabled === true,
+            source: layer.source ? layer.source.id : null
         };
+    }
+
+    function numbers(v) {
+        var out = [];
+        var i;
+        for (i = 0; i < v.length; i++) {
+            out.push(v[i]);
+        }
+        return out;
+    }
+
+    function sameStance(a, b) {
+        var keys = ["anchor", "scale", "position"];
+        var i, j;
+        for (i = 0; i < keys.length; i++) {
+            for (j = 0; j < a[keys[i]].length; j++) {
+                if (!(Math.abs(a[keys[i]][j] - b[keys[i]][j]) < 0.05)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /* The design, with whatever was done by hand since it was left. */
+    function designNow(known, now) {
+        var was = known.was;
+        var left = known.left;
+        var out = {};
+        var k, i;
+        for (k in was) {
+            if (PGHas(was, k)) {
+                out[k] = was[k];
+            }
+        }
+        if (sameStance(left, now)) {
+            return out;
+        }
+        out.scale = [];
+        out.position = [];
+        for (i = 0; i < was.scale.length; i++) {
+            out.scale.push(left.scale[i] ? was.scale[i] * now.scale[i] / left.scale[i] : was.scale[i]);
+        }
+        for (i = 0; i < was.position.length; i++) {
+            out.position.push(was.position[i] + now.position[i] - left.position[i]);
+        }
+        return out;
+    }
+
+    function homeOf(layer, comp) {
+        try {
+            return layer.containingComp || comp;
+        } catch (e) {
+            return comp;
+        }
+    }
+
+    function keyOf(layer, home) {
+        return home.id + ":" + (layer.id || layer.index);
+    }
+
+    function isAnimated(layer) {
+        var t = layer.property("Transform");
+        return t.property("Anchor Point").numKeys > 0 || t.property("Scale").numKeys > 0 ||
+            t.property("Position").numKeys > 0;
+    }
+
+    function setStance(layer, to) {
+        var t = layer.property("Transform");
+        t.property("Anchor Point").setValue(to.anchor);
+        t.property("Scale").setValue(to.scale);
+        t.property("Position").setValue(to.position);
+    }
+
+    /* Its place in time. Each on its own: After Effects refuses an out
+       point past the end of a shorter clip, and the rest still holds. */
+    function setTiming(layer, to) {
+        try { layer.startTime = to.start; } catch (e) { /* as it is */ }
+        try { layer.inPoint = to.begins; } catch (e2) { /* as it is */ }
+        try { layer.outPoint = to.ends; } catch (e3) { /* as it is */ }
+    }
+
+    /* Back to what the master shows, where and when it showed it. */
+    function putBack(layer, home, market, name, data, said) {
+        var key = keyOf(layer, home);
+        var known = PGGet(data.placed, key);
+        var now = stanceOf(layer);
+        var item = known ? itemById(known.was.source) : null;
+
+        if (!item) {
+            item = masterSourceOf(layer, home, market, name, data);
+        }
+        if (!item) {
+            return;
+        }
+        unremap(layer, known);
+        layer.replaceSource(item, false);
+        if (known) {
+            if (!isAnimated(layer)) {
+                setStance(layer, designNow(known, now));
+            }
+            setTiming(layer, known.was);
+        }
+        said.placed[key] = null;
+    }
+
+    /* Looping turned time remapping on, so it is what turns it off. */
+    function unremap(layer, known) {
+        if (known && !known.was.remap && layer.timeRemapEnabled) {
+            layer.timeRemapEnabled = false;
+        }
+    }
+
+    /* What the master's own copy of this very layer shows: a background
+       can be a different file in each format. */
+    function masterSourceOf(layer, home, market, name, data) {
+        var id = PGLocalised.masterOf(home, market, data);
+        var comp = id ? itemById(id) : null;
+        var twin = null;
+        if (comp && comp instanceof CompItem && layer.index <= comp.numLayers) {
+            twin = comp.layer(layer.index);
+        }
+        return (twin && twin.source && PGMarks.parse(twin.comment) === name) ? twin.source : masterSource(name);
+    }
+
+    function notePlaced(d, placed) {
+        var key;
+        for (key in placed) {
+            if (!PGHas(placed, key)) {
+                continue;
+            }
+            if (placed[key]) {
+                d.placed[key] = placed[key];
+            } else {
+                delete d.placed[key];
+            }
+        }
     }
 
     /* Rotate an offset the way After Effects does, so the frame can be
@@ -340,24 +497,26 @@
 
     /* Spike 5: anchor in the middle, then scale and position. The frame
        is the layer's own rendered size as the designer left it, not the
-       comp: D-05 says a logo "stays inside the layer's current size",
-       and a footage layer that fills only part of a comp should keep
-       doing that. Measured before the source is replaced, because
-       replaceSource changes layer.width. */
-    function placeFile(layer, item, variable, settings, comp) {
+       comp: a footage layer that fills only part of a comp should keep
+       doing that. */
+    function placeFile(layer, item, variable, settings, home, market, data, said) {
         var transform = layer.property("Transform");
-        var anchorProp = transform.property("Anchor Point");
-        var scaleProp = transform.property("Scale");
-        var positionProp = transform.property("Position");
-
-        var scaleBefore = scaleProp.value;
-        var anchorBefore = anchorProp.value;
-        var positionBefore = positionProp.value;
+        var key = keyOf(layer, home);
+        var known = PGGet(data.placed, key);
+        var now = stanceOf(layer);
+        var was = known ? designNow(known, now) : now;
         var rotation = rotationOf(transform);
+        var theirs, forAll, frame, corner, origin, animated, source, own, focus, seeThrough, fit, placed, moved, masterId;
 
-        var frame = {
-            w: layer.width * (scaleBefore[0] / 100),
-            h: layer.height * (scaleBefore[1] / 100)
+        if (!known && PGGet(PGGet(data.content, market) || {}, variable.name)) {
+            /* holding a file from before this was remembered */
+            theirs = masterSourceOf(layer, home, market, variable.name, data);
+            was.source = theirs ? theirs.id : null;
+        }
+
+        frame = {
+            w: was.w * (was.scale[0] / 100),
+            h: was.h * (was.scale[1] / 100)
         };
 
         /* Where that frame is, not only how big it is.
@@ -372,43 +531,60 @@
            Position, which placed every layer as though its frame began at
            the comp's origin: the right size in the wrong place, unless
            the layer happened to sit at the origin already. */
-        var corner = turn(-anchorBefore[0] * (scaleBefore[0] / 100),
-                          -anchorBefore[1] * (scaleBefore[1] / 100), rotation);
-        var origin = { x: positionBefore[0] + corner.x, y: positionBefore[1] + corner.y };
+        corner = turn(-was.anchor[0] * (was.scale[0] / 100),
+                      -was.anchor[1] * (was.scale[1] / 100), rotation);
+        origin = { x: was.position[0] + corner.x, y: was.position[1] + corner.y };
 
         /* An animated transform is the designer's work. Replacing the
            source is still right; fighting the keyframes is not, and
            setValue on a keyframed property throws. */
-        var animated = anchorProp.numKeys > 0 || scaleProp.numKeys > 0 || positionProp.numKeys > 0;
+        animated = isAnimated(layer);
 
+        unremap(layer, known);
         layer.replaceSource(item, false);
+        setTiming(layer, was);
 
-        var source = { w: item.width, h: item.height };
-        var ref = comp.id + ":" + layer.index;
-        var own = PGGet(settings.perLayer || {}, ref);
-        var forAll = settings.forAll || {};
-        var placed;
-
-        var focus = (own && own.focus) ? own.focus
+        /* The exceptions are kept against the master's layer, which is
+           the one Connect shows. */
+        masterId = PGLocalised.masterOf(home, market, data);
+        own = masterId ? PGGet(settings.perLayer || {}, masterId + ":" + layer.index) : null;
+        forAll = settings.forAll || {};
+        focus = (own && own.focus) ? own.focus
             : ((own && own.position) ? PGFit.gridFocus(own.position) : null);
 
         /* Nobody has said how it should fit, and it has a transparent
            background: a logo or a cut-out, where filling the frame
            would crop the thing itself. */
-        var seeThrough = !forAll.fit && hasAlpha(item);
-        placed = PGFit.footage(source, frame, forAll.fit || (seeThrough ? "Fit" : "Fill"), focus);
+        seeThrough = !forAll.fit && hasAlpha(item);
+        fit = forAll.fit || (seeThrough ? "Fit" : "Fill");
+        source = { w: item.width, h: item.height };
+        placed = PGFit.footage(source, frame, fit, focus);
 
         if (!animated) {
-            var moved = turn(placed.position.x, placed.position.y, rotation);
-            anchorProp.setValue(sameShape(anchorBefore, item.width / 2, item.height / 2));
-            scaleProp.setValue(sameShape(scaleBefore, placed.scalePercent, placed.scalePercent));
-            positionProp.setValue(sameShape(positionBefore, origin.x + moved.x, origin.y + moved.y));
+            if (source.w === was.w && source.h === was.h && fit !== "None") {
+                /* the same size goes exactly where the first one was,
+                   flipped or stretched as that was */
+                setStance(layer, was);
+            } else {
+                moved = turn(placed.position.x, placed.position.y, rotation);
+                setStance(layer, {
+                    anchor: sameShape(was.anchor, item.width / 2, item.height / 2),
+                    scale: sameShape(was.scale, placed.scalePercent, placed.scalePercent),
+                    position: sameShape(was.position, origin.x + moved.x, origin.y + moved.y)
+                });
+            }
         }
 
-        var length = applyLength(layer, forAll.length || "Trim", comp);
+        applyLength(layer, forAll.length || "Trim", home);
+
+        now = stanceOf(layer);
+        said.placed[key] = {
+            was: was,
+            left: { anchor: now.anchor, scale: now.scale, position: now.position }
+        };
 
         return {
-            placed: placed, length: length, animated: animated,
+            placed: placed, animated: animated,
             /* worth saying only where filling would have looked different */
             fitted: seeThrough && placed.letterboxed
         };
@@ -503,24 +679,24 @@
 
         return PGHost.undoGroup("Polyglot: set a file", function () {
             /* With no file at all this is a clear: the market's layers
-               go back to the master's own footage, so the comps are
-               left as localising made them rather than holding the
-               last thing somebody tried. */
+               go back to the master's own footage, sized and timed as
+               it was, so the comps are left as localising made them
+               rather than holding the last thing somebody tried. */
             var clearing = !path;
             var settings = PGGet(data.settings || {}, name) || {};
-            var back = clearing ? masterSource(name) : null;
-            var said = { touched: 0, enlarged: [], animated: [], fitted: 0 };
+            var said = { touched: 0, enlarged: [], animated: [], fitted: 0, placed: {} };
             var scales = [];
             var k;
 
             for (k = 0; k < markets.length; k++) {
                 scales.push(placeInto(comps[k],
-                    clearing ? back : (already || importOnce(path, String(markets[k]))),
-                    clearing, variable, settings, said));
+                    clearing ? null : (already || importOnce(path, String(markets[k]))),
+                    variable, settings, String(markets[k]), data, said));
             }
 
             PGStore.update(function (d) {
                 var i, market;
+                notePlaced(d, said.placed);
                 for (i = 0; i < markets.length; i++) {
                     market = String(markets[i]);
                     if (!PGHas(d.content, market)) {
@@ -554,26 +730,34 @@
         });
     });
 
-    /* One item into every layer carrying the mark in these comps.
-       Returns how far it was scaled in each; what a person should hear
+    /* One item into every layer carrying the mark in these comps, or
+       with none, the master's back into them. Returns how far it was scaled in each; what a person should hear
        about is added to `said`. */
-    function placeInto(comps, item, clearing, variable, settings, said) {
+    function placeInto(comps, item, variable, settings, market, data, said) {
         var scale = {};
-        var i, j, layers, layer, outcome;
+        var done = {};
+        var i, j, layers, layer, home, outcome;
 
         for (i = 0; i < comps.length; i++) {
             layers = markedLayers(comps[i], variable.name, 0, {}, []);
             for (j = 0; j < layers.length; j++) {
                 layer = layers[j];
-                if (layer instanceof TextLayer || !item) {
+                if (layer instanceof TextLayer) {
+                    continue;
+                }
+                home = homeOf(layer, comps[i]);
+                /* in a precomp two formats share, it is one layer */
+                if (PGHas(done, keyOf(layer, home))) {
+                    scale[comps[i].name] = done[keyOf(layer, home)];
                     continue;
                 }
                 said.touched++;
-                if (clearing) {
-                    layer.replaceSource(item, false);
+                if (!item) {
+                    putBack(layer, home, market, variable.name, data, said);
                     continue;
                 }
-                outcome = placeFile(layer, item, variable, settings, comps[i]);
+                outcome = placeFile(layer, item, variable, settings, home, market, data, said);
+                done[keyOf(layer, home)] = PGRound(outcome.placed.scalePercent);
                 scale[comps[i].name] = PGRound(outcome.placed.scalePercent);
                 if (outcome.fitted) {
                     said.fitted++;
@@ -1182,8 +1366,16 @@
                     continue;
                 }
                 touched++;
-                var key = comps[i].name + "\u0000" + layer.name;
-                var base = designed[key];
+                /* By the comp it is in, not the output it was reached
+                   through: two precomps can each have a "Title". What
+                   was learned before that was so is still good. */
+                var key = homeOf(layer, comps[i]).name + "\u0000" + layer.name;
+                var before = comps[i].name + "\u0000" + layer.name;
+                var base = PGGet(designed, key);
+                if (!base && PGHas(designed, before)) {
+                    base = designed[before];
+                    learned[key] = base;
+                }
                 if (!base) {
                     var asDesigned = layer.property("Source Text").value;
                     base = {

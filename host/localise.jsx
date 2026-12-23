@@ -258,6 +258,7 @@ var PGLocalised = {};
                 if (!contains(d.markets, market)) {
                     d.markets.push(market);
                 }
+                noteCopies(d, market, copiesOfPrecomp);
                 /* Settle the scheme here, with the first market. Without
                    this, "a project with markets was made by the older
                    build, so its comps are suffixed" - which is what an
@@ -277,6 +278,48 @@ var PGLocalised = {};
             });
         });
     });
+
+    function noteCopies(d, market, copies) {
+        var mine = PGGet(d.copies, market) || {};
+        var id;
+        for (id in copies) {
+            if (PGHas(copies, id)) {
+                mine[id] = copies[id].id;
+            }
+        }
+        d.copies[market] = mine;
+    }
+
+    /* The master's comp behind a market's: the output it was made from,
+       the precomp it is a copy of, or itself when it is shared. */
+    PGLocalised.masterOf = function (comp, market, data) {
+        var how = PGName.scheme(data);
+        var mine = PGGet(data.copies, market) || {};
+        var proj = app.project;
+        var i, id, item;
+        for (i = 0; i < data.outputs.length; i++) {
+            if (PGName.nameFor(data.outputs[i].name, market, how) === comp.name) {
+                return data.outputs[i].id;
+            }
+        }
+        for (id in mine) {
+            if (PGHas(mine, id) && mine[id] === comp.id) {
+                return Number(id);
+            }
+        }
+        if (ancestorNames(comp)[0] !== ROOT) {
+            return comp.id;
+        }
+        /* copied before copies were written down: by name */
+        for (i = 1; i <= proj.numItems; i++) {
+            item = proj.item(i);
+            if (item instanceof CompItem && item.id !== comp.id && ancestorNames(item)[0] !== ROOT &&
+                    PGName.nameFor(item.name, market, how) === comp.name) {
+                return item.id;
+            }
+        }
+        return null;
+    };
 
     /* Depth first: a precomp holding a connected layer is copied and the
        copy is pointed at, so no two markets share one. A precomp with
@@ -910,6 +953,9 @@ var PGLocalised = {};
                     }
                 }
                 d.markets = kept;
+                for (k = 0; k < markets.length; k++) {
+                    delete d.copies[markets[k]];
+                }
 
                 /* The designed sizes belonged to comps that no longer
                    exist. Leaving them would hand a stale size to the next

@@ -83,6 +83,13 @@ var PGStore = (function () {
                this the next write would fit against the shrunken size and
                the text could only ever get smaller. */
             designed: {},
+            /* the same for a layer that takes a file, keyed "<comp
+               id>:<layer id>": {was, left}, how it was designed and how
+               Polyglot last left it */
+            placed: {},
+            /* which comp each market's precomp copies were made from:
+               {market: {<the original's id>: <the copy's id>}} */
+            copies: {},
             /* what a person has looked at and accepted, keyed to the
                content it was accepted against */
             accepted: {},

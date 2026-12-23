@@ -69,7 +69,7 @@ ExternalObject.AdobeXMPScript = {};
 const app = { project: project(), beginUndoGroup() {}, endUndoGroup() {}, version: "24.0" };
 const ctx = vm.createContext({
   app, File, CompItem, FootageItem, TextLayer, XMPMeta, ExternalObject,
-  FolderItem: class {}, AVLayer: class {}, $: { global: {} }
+  FolderItem: class {}, $: { global: {} }
 });
 
 /* host.jsx with its includes put in place, minus json2 */
@@ -229,6 +229,91 @@ is("a file that fits is not an item", call("checkItems").data.items.length, 0);
     call("setVariableSettings", { variable: "bg", forAll: { length: "Loop" } }).data.forAll, { fit: "Fill", length: "Loop" });
   is("so none is stored", [store().settings.bg.forAll, call("variableSettings", { variable: "bg" }).data.fitChosen],
     [{ length: "Loop" }, false]);
+}
+
+/* ---- a layer with a transform and a place in time ----
+
+   As much of one as placing a file touches. Changing the source keeps
+   the transform, as After Effects does, which is why it has to be set. */
+class AVLayer {
+  constructor(name, source, over = {}) {
+    Object.assign(this, { id: nextId++, name, comment: "", source, index: 1, startTime: 0, inPoint: 0, outPoint: 10,
+      timeRemapEnabled: false }, over);
+    const prop = (value) => ({ value, numKeys: 0, setValue(v) { this.value = [...v]; }, expression: "" });
+    this.t = { "Anchor Point": prop([source.width / 2, source.height / 2]), Scale: prop(over.scale || [100, 100]),
+      Position: prop(over.at || [960, 540]), Rotation: prop(0) };
+    this.t.Rotation.value = 0;
+    delete this.scale; delete this.at;
+  }
+  get width() { return this.source.width; }
+  get height() { return this.source.height; }
+  property(n) { return n === "Transform" ? { property: (p) => this.t[p] } : (this.t[n] || { expression: "" }); }
+  replaceSource(item) { this.source = item; this.swaps = (this.swaps || 0) + 1; }
+  /* where its edges are in the comp, which is what a person sees */
+  get box() {
+    const [a, s, p] = ["Anchor Point", "Scale", "Position"].map((k) => this.t[k].value);
+    return [p[0] - a[0] * s[0] / 100, p[1] - a[1] * s[1] / 100, this.width * s[0] / 100, this.height * s[1] / 100]
+      .map((n) => Math.round(n));
+  }
+  twin() {
+    const l = new AVLayer(this.name, this.source, { comment: this.comment, index: this.index, startTime: this.startTime,
+      inPoint: this.inPoint, outPoint: this.outPoint });
+    for (const k of Object.keys(this.t)) l.t[k].value = Array.isArray(this.t[k].value) ? [...this.t[k].value] : this.t[k].value;
+    return l;
+  }
+}
+const put = (c, ...layers) => {
+  c.layers = layers;
+  layers.forEach((l, i) => { l.index = i + 1; l.containingComp = c; });
+  return c;
+};
+const sized = (item, width, height, over = {}) => Object.assign(item, { width, height }, over);
+
+/* ---- files go where the design put them, however many go in ---- */
+{
+  const mark = sized(footage("mark.png", 50), 400, 200, { duration: 0 });
+  const wide = sized(footage("wide.png", 51), 800, 100, { duration: 0 });
+  const tall = sized(footage("tall.png", 52), 100, 400, { duration: 0 });
+  const same = sized(footage("same.png", 53), 400, 200, { duration: 0 });
+  const layer = new AVLayer("Logo", mark, { comment: "◆ logo", at: [300, 200] });
+  const master = put(comp("Master_16x9", 7), layer);
+  const de = put(comp("DE_Master_16x9", 8), layer.twin());
+  const mine = de.layers[0];
+  const start = (settings = {}) => fresh({ variables: [{ name: "logo", type: "Footage" }], markets: ["DE"], content: {}, settings,
+    naming: { place: "prefix", strip: "" } }, [master, de, mark, wide, tall, same]);
+
+  start({ logo: { forAll: { fit: "Fit" } } });
+  call("setFile", { markets: ["DE"], variable: "logo", id: 51 });
+  is("a wide one inside the frame", mine.box, [100, 175, 400, 50]);
+  call("setFile", { markets: ["DE"], variable: "logo", id: 52 });
+  is("then a tall one, as tall as the frame and not the last one", mine.box, [275, 100, 50, 200]);
+  call("setFile", { markets: ["DE"], variable: "logo", path: null });
+  is("and the master's back as it was", [mine.source.id, mine.box, store().placed], [50, layer.box, {}]);
+
+  call("setFile", { markets: ["DE"], variable: "logo", id: 52 });
+  mine.t.Position.value = [500, 500];
+  call("setFile", { markets: ["DE"], variable: "logo", id: 51 });
+  is("moved by hand, it stays where it was moved to", mine.box, [300, 475, 400, 50]);
+  call("setFile", { markets: ["DE"], variable: "logo", path: null });
+  is("and so does the master's", [mine.source.id, mine.box], [50, [300, 400, 400, 200]]);
+
+  mine.t.Position.value = [300, 200];
+  start({ logo: { forAll: { fit: "Fit" }, perLayer: { "7:1": { position: "top left" } } } });
+  call("setFile", { markets: ["DE"], variable: "logo", id: 51 });
+  is("the master layer's own position is the market's too", mine.box, [100, 100, 400, 50]);
+
+  mine.t.Position.value = [300, 200]; mine.t.Scale.value = [-100, 100]; mine.source = mark; mine.t["Anchor Point"].value = [200, 100];
+  start();
+  call("setFile", { markets: ["DE"], variable: "logo", id: 53 });
+  is("the same size keeps a flip", mine.t.Scale.value, [-100, 100]);
+
+  mine.t.Scale.value = [100, 100]; mine.source = mark; mine.t["Anchor Point"].value = [200, 100];
+  start();
+  const filled = call("setFile", { markets: ["DE"], variable: "logo", id: 52 }).data;
+  is("with no fit chosen it fills", [mine.box[2], filled.fitted], [400, 0]);
+  tall.mainSource = { isStill: true, hasAlpha: true };
+  const fitted = call("setFile", { markets: ["DE"], variable: "logo", id: 52 }).data;
+  is("unless it can be seen through", [mine.box[3], fitted.fitted], [200, 1]);
 }
 
 /* ---- a market made in Organise takes its font when it goes ---- */
