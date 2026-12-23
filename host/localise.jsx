@@ -651,6 +651,27 @@ var PGLocalised = {};
         return out;
     };
 
+    /* The same comps as things to look at: each one's id and size, and
+       those of the master's it was made from. */
+    PGLocalised.framesOf = function (market, data) {
+        var how = PGName.scheme(data);
+        var index = compIndex();
+        var outputs = outputComps();
+        var out = [];
+        var i, name, comp;
+        for (i = 0; i < outputs.length; i++) {
+            name = PGName.nameFor(outputs[i].name, market, how);
+            if (PGHas(index, name)) {
+                comp = index[name];
+                out.push({
+                    comp: name, id: comp.id, width: comp.width, height: comp.height,
+                    master: { comp: outputs[i].name, id: outputs[i].id, width: outputs[i].width, height: outputs[i].height }
+                });
+            }
+        }
+        return out;
+    };
+
     PGHost.register("localisedState", function () {
         var data = PGStore.read();
         var outputs = outputComps();

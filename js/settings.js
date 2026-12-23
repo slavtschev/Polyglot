@@ -11,7 +11,7 @@
                of nine positions for any other fit.
       Pre-comp the same, without the length.
 
-    A layer that differs from the rest wears a lime label, so the
+    A layer that differs from the rest says so in white, so the
     exceptions are visible without opening anything.
 */
 
@@ -79,6 +79,7 @@ const Settings = (() => {
       ...footnotesFor(d),
       gap(2),
       label("Layers"),
+      gap(),
       d.layers.length ? el("div", {}, d.layers.map((l) => layerRow(d, l))) : note("Not connected to any layer yet."),
       gap(2),
       ...tailNotesFor(d)
@@ -167,7 +168,7 @@ const Settings = (() => {
     }, [
       el("span", { class: "mn", style: "font-weight:600;min-width:46px", text: l.format }),
       el("span", { class: "label", text: l.path ? `${l.path} › ${l.layer}` : l.layer }),
-      el("span", { class: `m${own.own ? " k" : ""}`, text: own.text }),
+      el("span", { class: `m w${own.own ? " k" : ""}`, text: own.text }),
       still ? null : el("span", { class: `turn${state.openLayer === l.ref ? " open" : ""}` }, [UI.chevron()])
     ]);
 
@@ -217,6 +218,7 @@ const Settings = (() => {
     const pic = el("button", {
       class: "focus",
       type: "button",
+      style: `aspect-ratio:${l.shows ? `${l.shows.width} / ${l.shows.height}` : "16 / 9"}`,
       "aria-label": "Set the focus point",
       onclick: (e) => {
         const box = e.currentTarget.getBoundingClientRect();
@@ -225,15 +227,21 @@ const Settings = (() => {
           y: round2((e.clientY - box.top) / box.height)
         } });
       }
-    }, [el("i", { style: `left:${focus.x * 100}%; top:${focus.y * 100}%` })]);
+    }, [
+      l.shows ? Pics.of(l.shows.path, `focus/${l.ref}`) : null,
+      el("i", { style: `left:${focus.x * 100}%; top:${focus.y * 100}%` })
+    ]);
+    /* the whole picture, whatever its shape, and never a tall one that
+       pushes the page away */
+    const wide = l.shows ? Math.min(220, Math.round(190 * l.shows.width / l.shows.height)) : 220;
 
     return el("div", { class: "layer-open" }, [
       el("div", { style: "display:flex;gap:14px;align-items:flex-start" }, [
-        pic,
-        el("div", {}, [
+        el("div", { style: `flex:0 1 ${wide}px;min-width:0` }, [pic]),
+        el("div", { style: "flex:1 1 90px;min-width:90px" }, [
           label("Focus point"),
           el("div", { class: "mn", style: "margin-top:6px", text: `${Math.round(focus.x * 100)} %, ${Math.round(focus.y * 100)} %` }),
-          el("p", { class: "nt", style: "margin-top:8px", text: "Click the picture to move it." })
+          el("p", { class: "nt", style: "margin-top:8px", text: "Click what must stay in view. This is the master's picture." })
         ])
       ]),
       l.exception

@@ -113,7 +113,7 @@ const Outputs = (() => {
     return {
       status: state.loaded && !state.error
         ? {
-            state: n ? "ok" : "todo",
+            state: n ? "ink" : "todo",
             text: n ? `${n} comp${n === 1 ? "" : "s"} selected` : "No comps selected yet"
           }
         : null,

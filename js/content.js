@@ -35,7 +35,7 @@ const Content = (() => {
     market: null,      /* the market being edited, or null for the list */
     filter: "all",     /* all | flagged */
     find: "",          /* the search over the grid */
-    gapsOnly: false,
+    flaggedOnly: false,
     show: "all",       /* all | words | files, over the same */
     busy: null,
     placing: null,     /* {variable, markets} while a file goes in */
@@ -95,6 +95,7 @@ const Content = (() => {
     if (state.table) {
       for (const cell of state.table.master.cells) pictured(cell);
       for (const row of state.table.rows) for (const cell of row.cells) pictured(cell);
+      Check.counted(state.table.flagged);
     }
     if (onProject()) await Assets.load();
   }
@@ -314,8 +315,8 @@ const Content = (() => {
     const shown = state.filter === "flagged" ? flagged : t.rows;
 
     /* The switch is only shown when it would divide the list. Early on
-       every market is flagged - a Footage variable with no file yet
-       counts as missing - so All and Flagged were the same list and the
+       every market is flagged - a Footage variable with no file yet is
+       one - so All and Flagged were the same list and the
        switch looked broken. It says what it would say instead. */
     const divides = flagged.length > 0 && flagged.length < t.rows.length;
 
@@ -335,7 +336,7 @@ const Content = (() => {
             ])
           ])
         : el("p", { class: "nt", text: flagged.length
-            ? `All ${t.rows.length} need something`
+            ? `All ${t.rows.length} markets have something flagged`
             : `${t.rows.length} market${t.rows.length === 1 ? "" : "s"}, nothing flagged` }),
       gap(),
       masterRow(),
@@ -350,7 +351,7 @@ const Content = (() => {
         el("span", { class: "mn", style: "font-weight:600;margin-right:10px", text: "EN" }),
         "Master"
       ]),
-      el("span", { class: "m", text: "Read-only" })
+      el("span", { class: "m w", text: "Read-only" })
     ]);
   }
 
@@ -361,8 +362,8 @@ const Content = (() => {
     const waiting = draftsFor(row.market).length;
     const note_ = waiting
       ? `${waiting} not applied`
-      : (row.missing
-          ? `${row.missing} missing`
+      : (row.flagged
+          ? `${row.flagged} flagged`
           : (inherited.length ? `Text = ${inherited[0].from}` : ""));
 
     return el("button", { class: "r", type: "button", onclick: () => openMarket(row.market) }, [
@@ -371,13 +372,13 @@ const Content = (() => {
         el("span", { class: "mn", style: "font-weight:600;margin-right:10px", text: row.market }),
         marketName(row.market)
       ]),
-      el("span", { class: `m${row.missing || waiting ? " c" : ""}`, text: note_ }),
+      el("span", { class: `m${row.flagged || waiting ? " c" : ""}`, text: note_ }),
       chevronRight()
     ]);
   }
 
   function isFlagged(row) {
-    return row.missing > 0;
+    return row.flagged > 0;
   }
 
   function chevronRight() {
@@ -400,8 +401,7 @@ const Content = (() => {
 
   function grid() {
     const t = state.table;
-    const gaps = t.rows.reduce((n, r) => n + r.missing, 0);
-    if (!gaps) state.gapsOnly = false;
+    if (!t.flagged) state.flaggedOnly = false;
     const both = t.variables.some((v) => v.type === "Text") && t.variables.some((v) => v.type !== "Text");
     if (!both) state.show = "all";
 
@@ -423,15 +423,17 @@ const Content = (() => {
                 "aria-pressed": state.show === id ? "true" : "false",
                 onclick: () => { state.show = id; at.x = 0; unpick(); App.repaint(); } })))
           : null,
-        gaps
-          ? el("button", { class: `flt${state.gapsOnly ? " on" : ""}`, type: "button",
-              "aria-pressed": state.gapsOnly ? "true" : "false", text: `Missing ${gaps}`,
-              onclick: () => { state.gapsOnly = !state.gapsOnly; unpick(); App.repaint(); } })
+        /* the number Check carries, and the same items */
+        t.flagged
+          ? el("button", { class: `flt${state.flaggedOnly ? " on" : ""}`, type: "button",
+              "aria-pressed": state.flaggedOnly ? "true" : "false", text: `Flagged ${t.flagged}`,
+              title: "Missing, scaled below 70% or enlarged past 120%",
+              onclick: () => { state.flaggedOnly = !state.flaggedOnly; unpick(); App.repaint(); } })
           : null
       ]),
       !t.variables.length ? note("No variables yet. They are made in Setup › Variables.")
         : (columns.length && rows.length ? sheet(rows, sections, columns)
-          : note(state.find.trim() ? `Nothing matches “${state.find.trim()}”.` : "Nothing is missing."))
+          : note(state.find.trim() ? `Nothing matches “${state.find.trim()}”.` : "Nothing is flagged here."))
     ]);
   }
 
@@ -443,7 +445,7 @@ const Content = (() => {
     const q = state.find.trim().toLowerCase();
     const wants = (row, v) => {
       const cell = cellOf(row.market, v.name);
-      if (state.gapsOnly && cell.set) return false;
+      if (state.flaggedOnly && !cell.flag) return false;
       return !q || `${v.name} ${v.group || ""} ${v.type} ${row.market} ${marketName(row.market)} ${cell.called || ""} ${cell.text || ""}`
         .toLowerCase().includes(q);
     };
@@ -486,7 +488,7 @@ const Content = (() => {
             el("th", { class: "mk", scope: "row" }, [
               el("button", { type: "button", title: `Open ${marketName(row.market)}`, onclick: () => openMarket(row.market) }, [
                 el("span", { class: "mn", text: row.market }),
-                row.missing ? el("span", { class: "gone", text: String(row.missing), title: `${row.missing} missing` }) : null
+                row.flagged ? el("span", { class: "gone", text: String(row.flagged), title: `${row.flagged} flagged` }) : null
               ])
             ]),
             ...columns.map((v) => {
@@ -539,7 +541,7 @@ const Content = (() => {
     const tag = el("span", { class: "tag" });
 
     const area = el("textarea", {
-      class: "sf", rows: "1", readonly: inherited || undefined,
+      rows: "1", readonly: inherited || undefined,
       "aria-label": `${cell.variable} for ${row.market}`,
       title: inherited ? `Reads ${cell.from}'s words. Open ${row.market} to give it its own.` : null,
       "data-keep-focus": `content:${row.market}:${cell.variable}`,
@@ -572,14 +574,15 @@ const Content = (() => {
       const empty = !area.value;
       const editing = cellNode.classList.contains("in-it");
       cellNode.classList.toggle("edited", edited);
-      cellNode.classList.toggle("no", empty && !edited);
+      cellNode.classList.toggle("no", empty && !edited && !!cell.flag);
       cellNode.classList.toggle("from", inherited);
-      area.placeholder = editing ? (masterOf(cell.variable).text || "") : "Missing";
+      area.placeholder = editing ? (masterOf(cell.variable).text || "") : (cell.flag ? "Missing" : "Master's");
       area.style.height = "";
       if (editing && area.scrollHeight > area.clientHeight) area.style.height = `${area.scrollHeight + 4}px`;
-      tag.textContent = inherited ? `= ${cell.from}` : (!edited && cell.scaledTo ? `${cell.scaledTo}%` : "");
-      tag.title = !inherited && cell.scaledTo ? `Scaled to ${cell.scaledTo}% to fit its box` : "";
-      tag.className = `tag${!inherited && cell.scaledTo ? " c" : ""}`;
+      /* on a line of its own under the words, never over them */
+      const says = edited ? "Not applied" : (inherited ? `= ${cell.from}` : (cell.scaledTo ? `Scaled to ${cell.scaledTo}%` : ""));
+      tag.textContent = says;
+      tag.className = `tag${edited || cell.flag === "scaled" ? " c" : ""}`;
     }
     cellNode.append(area, tag);
     dress();
@@ -634,7 +637,7 @@ const Content = (() => {
       else openLibrary(cell.variable, [row.market]);
     };
     const node = el("div", {
-      class: `tile${on ? " on" : ""}${cell.lacks ? " no" : ""}${stateOf(cell.variable, row.market)}`,
+      class: `tile${on ? " on" : ""}${cell.flag && cell.lacks ? " no" : ""}${stateOf(cell.variable, row.market)}`,
       role: "button", tabindex: "0",
       "data-keep-focus": `tile:${cell.variable}:${row.market}`,
       "aria-label": `${cell.variable} for ${row.market}: ${cell.file ? cell.called : `the master's ${cell.whole ? "pre-comp" : "file"}`}`,
@@ -657,7 +660,7 @@ const Content = (() => {
       ]),
       el("div", { class: "cap" }, [
         el("span", { text: cell.called || "Master's" }),
-        cell.enlargedTo > 120 ? el("em", { text: `${cell.enlargedTo}%`, title: "Enlarged past its own size" }) : null
+        cell.flag === "enlarged" ? el("em", { text: `${cell.enlargedTo}%`, title: `Enlarged to ${cell.enlargedTo}%` }) : null
       ])
     ]);
     if (cell.whole) return node;
@@ -745,7 +748,7 @@ const Content = (() => {
     return el("div", {}, [
       el("div", { class: "r", style: "padding-top:0" }, [
         el("span", { class: "label", text: "Words" }),
-        el("span", { class: "m", text: from ? `the same as ${from}` : "its own" }),
+        el("span", { class: "m w", text: from ? `the same as ${from}` : "its own" }),
         button(choosing ? "Close" : "Change", { small: true,
           onclick: () => { state.sharing = choosing ? null : row.market; App.repaint(); } })
       ]),
@@ -757,17 +760,17 @@ const Content = (() => {
               class: `r vr${from ? "" : " on"}`, type: "button",
               onclick: () => { state.sharing = null; setOwn(row); }
             }, [
-              UI.sq(from ? "todo" : "ok"),
+              UI.sq(from ? "todo" : "ink"),
               el("span", { class: "label", text: "Its own words" }),
-              el("span", { class: "m", text: "typed here" })
+              el("span", { class: "m w", text: "typed here" })
             ]),
             ...others.map((m) => el("button", {
               class: `r vr${from === m ? " on" : ""}`, type: "button",
               onclick: () => { state.sharing = null; setInherit(row, m); }
             }, [
-              UI.sq(from === m ? "ok" : "todo"),
+              UI.sq(from === m ? "ink" : "todo"),
               el("span", { class: "label", text: `The same as ${m}` }),
-              el("span", { class: "m", text: marketName(m) })
+              el("span", { class: "m w", text: marketName(m) })
             ]))
           ])
         : null
@@ -781,10 +784,7 @@ const Content = (() => {
     const status = el("span", { class: "state" });
 
     const area = el("textarea", {
-      /* serif, because this is the customer's own words rather than
-         data about them - the design system's rule, and the board sets
-         it on every one of these fields */
-      class: `in v sf${inherited ? " inherited" : ""}`,
+      class: `in v${inherited ? " inherited" : ""}`,
       rows: "1",
       readonly: inherited || undefined,
       /* what the comps say until something is typed */
@@ -815,7 +815,7 @@ const Content = (() => {
       area.style.height = "auto";
       area.style.height = `${area.scrollHeight + 2}px`;
 
-      const warn = edited ? "Not applied" : (!cell.text && !inherited ? "Missing" : null);
+      const warn = edited ? "Not applied" : (cell.flag === "missing" && !inherited ? "Missing" : null);
       clear(status);
       status.className = `state${warn ? " c" : ""}`;
       if (warn) status.append(el("span", { class: "sq warn" }), warn);
@@ -832,8 +832,8 @@ const Content = (() => {
            rather than appearing only just after an edit: a person coming
            back to this market needs to see it too. */
         cell.scaledTo
-          ? el("span", { class: "state c" },
-               [el("span", { class: "sq warn" }), `Scaled to ${cell.scaledTo}%`])
+          ? el("span", { class: `state${cell.flag === "scaled" ? " c" : ""}` },
+               [cell.flag === "scaled" ? el("span", { class: "sq warn" }) : null, `Scaled to ${cell.scaledTo}%`])
           : null
       ]),
       area,
@@ -950,7 +950,7 @@ const Content = (() => {
      whichever list was open underneath - for every file in the market. */
   function fileField(row, cell) {
     const node = el("div", {
-      class: `asset${cell.lacks ? " no" : ""}${stateOf(cell.variable, row.market)}${state.highlight === cell.variable ? " sent-to" : ""}`,
+      class: `asset${cell.flag && cell.lacks ? " no" : ""}${stateOf(cell.variable, row.market)}${state.highlight === cell.variable ? " sent-to" : ""}`,
       role: "button", tabindex: "0",
       "data-keep-focus": `asset:${cell.variable}`,
       "aria-label": `${verb(cell)} ${cell.variable} for ${row.market}`,
@@ -970,7 +970,8 @@ const Content = (() => {
         el("div", { class: "field-head", style: "margin:0" }, [
           el("span", { class: "nm", text: cell.variable }),
           el("span", { class: "tg", text: cell.type }),
-          cell.enlargedTo > 120
+          cell.flag && cell.lacks ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), "Missing"]) : null,
+          cell.flag === "enlarged"
             ? el("span", { class: "state c" }, [el("span", { class: "sq warn" }), `Enlarged to ${cell.enlargedTo}%`])
             : null
         ]),
@@ -1604,7 +1605,7 @@ const Content = (() => {
       if (l.item) {
         const n = l.comps.size;
         return {
-          status: n ? { state: l.dropped ? "warn" : "ok", text: `In ${n} comp${n === 1 ? "" : "s"}` } : { state: "warn", text: "No comp chosen" },
+          status: n ? { state: l.dropped ? "warn" : "ink", text: `In ${n} comp${n === 1 ? "" : "s"}` } : { state: "warn", text: "No comp chosen" },
           actions: [
             button("Cancel", { onclick: closeLibrary }),
             l.dropped ? button("Use it", { kind: "pri", title: `Use ${Pics.nameOf(l.dropped)}`, disabled: !n, onclick: () => queue({ path: l.dropped }) }) : null
@@ -1615,7 +1616,7 @@ const Content = (() => {
       const own = markets.filter((m) => cellOf(m, l.variable) && cellOf(m, l.variable).file);
       return {
         status: markets.length
-          ? { state: "ok", text: `For ${markets.length > 4 ? `${markets.length} markets` : markets.join(", ")}` }
+          ? { state: "ink", text: `For ${markets.length > 4 ? `${markets.length} markets` : markets.join(", ")}` }
           : { state: "warn", text: "No market chosen" },
         actions: [
           button("Cancel", { onclick: closeLibrary }),
@@ -1635,7 +1636,7 @@ const Content = (() => {
       if (p.markets.size) {
         const markets = state.table.rows.map((r) => r.market).filter((m) => p.markets.has(m));
         return {
-          status: { state: "ok", text: `${markets.length} chosen` },
+          status: { state: "ink", text: `${markets.length} chosen` },
           actions: [
             button("Clear", { onclick: () => { unpick(); App.repaint(); } }),
             button(cellOf(markets[0], p.variable).whole ? "Choose a pre-comp…" : "Choose a file…", { kind: "pri", onclick: () => openLibrary(p.variable, markets) })
@@ -1678,11 +1679,11 @@ const Content = (() => {
       };
     }
 
-    const flagged = state.table.marketsWithGaps;
+    const flagged = state.table.flagged;
     return {
       status: {
         state: flagged ? "warn" : "ok",
-        text: flagged ? `${flagged} market${flagged === 1 ? "" : "s"} flagged` : "Every market filled in"
+        text: flagged ? `${flagged} flagged` : "Nothing flagged"
       },
       actions: [button("Next: Check", { kind: "pri", arrow: true, onclick: () => App.goToTab("check") })]
     };

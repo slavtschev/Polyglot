@@ -3,7 +3,7 @@
 
     BUILD-BRIEF.md: "Tree with Master and Localised folders. A preset per
     folder, with a per-comp override. Save-to folder; 'match the
-    project's folders'. 'N items not reviewed' is a warning, not a block.
+    project's folders'. 'N flagged in Check' is a warning, not a block.
     Send adds each comp to the Render Queue with its preset, then to
     Media Encoder."
 
@@ -63,7 +63,9 @@
             compPresets: data.compPresets || {},
             saveTo: data.saveTo || "",
             matchFolders: data.matchFolders !== false,
-            notReviewed: notReviewed(data)
+            /* Check's own count, so the tabs agree. A warning, never a
+               block: the brief is explicit about that. */
+            flagged: PGCheck.open(PGCheck.items(data, PGLocalised.markets(), false))
         });
     });
 
@@ -114,23 +116,6 @@
             }
         }
         return out;
-    }
-
-    function notReviewed(data) {
-        /* Check's own count, so the two tabs agree. A warning, never a
-           block: the brief is explicit about that. */
-        var answer = JSON.parse(PGHost.call("checkItems", "{}"));
-        if (!answer.ok) {
-            return 0;
-        }
-        var n = 0;
-        var i;
-        for (i = 0; i < answer.data.items.length; i++) {
-            if (!answer.data.items[i].accepted) {
-                n++;
-            }
-        }
-        return n;
     }
 
     function itemById(id) {

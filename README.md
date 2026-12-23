@@ -41,9 +41,10 @@ per market, check the exceptions, and send the comps to Media Encoder.
 All ten spikes pass on After Effects 2026 (`SPIKES.md`). The panel shell
 is built, and the first two Setup steps work against a real project:
 
-- **Organise** — the two checks, the suggested structure, the names of
-  the localised comps, and the fonts,
-  with the default and per-market font saved into the project's XMP.
+- **Organise** — the two checks. The suggested structure, the names of
+  the localised comps, and the fonts are one line each underneath,
+  folded until they are wanted, because none is needed to start. The
+  fonts come with the default and per-market font saved into the project's XMP.
   A market font is added through a market step first, then the font.
   That step offers the whole market catalogue and the project's own
   custom markets, and a code it has never seen can be typed in and
@@ -86,12 +87,16 @@ is built, and the first two Setup steps work against a real project:
   and per layer a focus point on Fill or one of nine positions on any
   other fit. A logo is footage: a file with a transparent background
   starts on Fit, which never crops, until a person chooses otherwise.
-  A layer that differs from the rest wears a lime label. Nothing
+  The focus point is set on the master's own picture. A layer that
+  differs from the rest says so in white. Nothing
   is applied to the comps here — these are the rules Localise and Content
   follow and Check measures against, and the arithmetic is `host/fit.jsx`.
 
 - **Localise** — choose markets by search or by group, see the total
-  before anything is made, then watch the grid fill market by market.
+  before anything is made, held at the bottom edge while the list of
+  markets scrolls, then watch the grid fill market by market.
+  With markets in the project already, their comps are filled in that
+  grid and only the new ones are open, and the total counts only those.
   The catalogue holds 37 markets and a project can add its own, which
   are kept in the project rather than in the extension's config file so
   that they survive a reinstall and travel with the .aep.
@@ -314,9 +319,15 @@ third, and it never said what it meant; it is a line that reads "Words
 — its own" or "Words — the same as DK", and a list of every market
 behind Change, with the sentence above it.
 
+**One count.** Content, Check, Export and the number on the Check tab
+count the same items, from `PGCheck` in `host/check.jsx`: missing, text
+scaled below 70%, footage enlarged past 120%, and not accepted. A cell
+in Content is coral exactly when Check lists it, so what has been
+accepted there is quiet here.
+
 The All/Flagged switch is only drawn when it would divide the list.
 Early on every market is flagged — a Footage variable with no file yet
-counts as missing — so the two were the same list and the switch read
+is one — so the two were the same list and the switch read
 as broken; it says what it would have said instead.
 
 There are three views.
@@ -327,7 +338,8 @@ put while the rest scrolls, because in a 460px panel something always
 is. Words are typed in the cell: Tab goes right, Enter down the column,
 Shift+Enter breaks the line, Escape puts back what was there and
 Cmd+Enter applies. A cell being typed in opens to show all of its words.
-Files are pictures. Search, Missing and the words or files switch keep
+Files are pictures. What a cell has to say about itself — "= DE",
+"Scaled to 64%" — is a line under the words. Search, Flagged and the words or files switch keep
 whole rows and columns, so what is left is still a grid. The dots in a
 heading, shown on hover, do a thing to the whole column. The panel only
 draws it; what is stored and how it is written did not change.
@@ -473,8 +485,8 @@ maths is covered by `tools/test-wrap.mjs`; the round trip through After
 Effects is **not yet confirmed**.
 
 Two places the settings screen differs from board D-05, both deliberate:
-the board offers "Pick in comp" for a focus point, which needs a host
-interaction that does not exist yet, so the picture is clickable instead;
+the board offers "Pick in comp" for a focus point, which was dropped,
+because clicking the picture is simpler;
 and the board groups unchanged layers as "3 more", where this lists them,
 which reads better once a layer can differ.
 
@@ -501,21 +513,27 @@ Known gaps:
   one it was designed with. Fine for a single-font project, a real gap
   for a market needing its own face. Open decision: raise the floor to
   24.0, or give the picker a fallback. See SPIKES.md.
-- The wordmark asks for Manrope, which the design system does not ship.
-  It falls back to Archivo 800 rather than fetching over the network.
+- The wordmark is Manrope, bundled in `css/fonts` with its licence (SIL
+  Open Font License). Everything else is Archivo, and Martian Mono for
+  codes and data.
 
 ## Check
 
-Only exceptions, as the brief says: missing content, and text scaled
-below 70%. The quiet checks — fonts, files, comp names — sit underneath,
+Only exceptions, as the brief says: missing content, text scaled below
+70%, and footage enlarged past 120%. Text outside the frame is not
+checked yet, and the tab says so. The quiet checks — fonts, files, comp names — sit underneath,
 and are lifted above the list when one of them fails. The Check tab
 carries the number of items still needing a person.
 
-Picking an item opens it: the formats it appears in with what the text
-came out at in each, the one that failed outlined in coral, and the
-master text beside the market's. The actions depend on the issue, as
-board D-11 has them — scaled text offers Accept, Edit text, Change
-settings and Open comp; a missing file leads with Add file.
+Picking an item opens it: the market's comp beside the master's it was
+made from, as After Effects draws them, then every format small with
+what the text came out at in each, the one that failed outlined in
+coral. Picking a format shows it large. The frame is the comp's middle
+one. From 760px wide the list stays on the left and the frames are on
+the right.
+
+One button is lime. With a file missing it is Add file; for everything
+else it is Accept. Change settings opens that variable's settings.
 
 Every item carries the comps it is about, not only the ones that were
 scaled, so Open comp has one to open on all of them — it used to do
@@ -551,9 +569,6 @@ It reads as a list of complaints with no statement of what was looked
 at or what to do about it, and the answer to "how is this meant to
 work" belongs on the screen rather than in a handover document.
 
-One thing it does not do yet: the frames show each format's shape rather
-than a rendered still, which needs the preview work.
-
 ## Export
 
 **Outputs** is what Setup made. **Any comp** is every comp in the
@@ -565,13 +580,13 @@ second of a pair is saved with a 2 after it. "Match the project's
 folders" puts these in the project's own folders, with no Master above.
 
 The tree with Master beside Localised, each row carrying the preset it
-will use; a preset shown in lime is a choice made for that one comp
-rather than inherited from its folder. Presets are made once — a name
+will use; one marked **Changed**, in white, is a choice made for that
+one comp rather than inherited from its folder. Presets are made once — a name
 and two Render Queue templates — and assigned to folders. A save-to
 folder, and "match the project's folders", which mirrors the Output
 folder's shape under each market.
 
-"N items not reviewed" is a warning and never a block, as the brief
+"N flagged in Check" is a warning and never a block, as the brief
 says: Send stays enabled and the warning links to Check.
 
 Both send buttons need three things — comps ticked, a preset, and a
@@ -610,6 +625,16 @@ reporting a success that did not happen.
 One set of rules for the whole panel, at the end of `css/panel.css`: a
 thing that reacts can be pressed, and a thing that can be pressed reacts.
 
+Lime is for two things: what is done, and the one main button on a
+screen. What is chosen, ticked or open is white. Coral is what a person
+has to decide. The words are the same on every tab: **flagged** is
+anything Check lists, and it is **missing**, **scaled** or **enlarged**.
+
+A step in Setup is ticked when what it asks for is there, not when a
+person has gone past it: both checks pass, there is an output, there is
+a variable, every variable is connected somewhere, every localised
+market has all its comps.
+
 - a hand over what works, an arrow over the rest; lines that are only to
   be read never light up
 - hover lifts the surface, in light and never in lime, because lime says
@@ -618,7 +643,7 @@ thing that reacts can be pressed, and a thing that can be pressed reacts.
   line appears on it
 - in the two trees the whole line works, not only the box on it
 - what was just changed is lit once and fades
-- a lime ring for the keyboard, and only for the keyboard
+- a white ring for the keyboard, and only for the keyboard
 - no movement when the system asks for less of it
 
 **Nothing is repainted under a finger.** A paint replaces every button,
@@ -652,7 +677,7 @@ Polyglot's data lives in the project file (see **State**), which is
 what makes Save As and Collect Files carry a working panel — and what
 makes a copy of a project start with the original's markets, content
 and files. That is the right behaviour and it surprises people, so
-Organise ends with what is actually stored: the variables, the output
+the button beside Refresh opens a screen of what is actually stored: the variables, the output
 comps, the markets that have content, the markets that have comps, and
 how many files are set. A panel that looks like it is remembering
 another project is answered by reading what it holds.

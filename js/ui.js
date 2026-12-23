@@ -221,7 +221,8 @@ const UI = (() => {
     ]);
   }
 
-  /* The selection frame: After Effects' own, lime with four handles. */
+  /* The selection frame: After Effects' own, with four handles.
+     White, because chosen is not the same as done. */
   function selected(inner) {
     return el("div", { class: "sel" }, [
       inner,

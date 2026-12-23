@@ -1115,7 +1115,7 @@ var PGContent = {};
         var data = PGStore.read();
         var content = data.content || {};
         var rows = [];
-        var i, j, v, market, cells, resolved, flagged, whole;
+        var i, j, v, market, cells, resolved, flagged, whole, item;
 
         var variables = data.variables;
 
@@ -1135,6 +1135,14 @@ var PGContent = {};
            which markets have been given each one. Worked out once for
            the whole table rather than per cell. */
         var choices = optionStates(data, variables, live);
+
+        /* What Check has to say about each of them, so that a cell is
+           flagged here exactly when it is flagged there. */
+        var items = PGCheck.items(data, live, false);
+        var flags = {};
+        for (i = 0; i < items.length; i++) {
+            flags[items[i].key] = items[i];
+        }
 
         var master = { market: null, label: "Master", cells: [] };
         for (j = 0; j < variables.length; j++) {
@@ -1160,13 +1168,8 @@ var PGContent = {};
                 v = variables[j];
                 resolved = resolve(content, market, v.name, 0);
                 whole = v.type === "Pre-comp" ? PGPrecomps.cell(content, market, v.name) : null;
-                if (whole && whole.gone) {
-                    flagged++;
-                }
-                if (v.type === "Text" && !resolved.text) {
-                    flagged++;
-                } else if (v.type === "Footage" && !fileFor(content, market, v.name)) {
-                    /* D-11 draws "No file added" as something to review */
+                item = PGGet(flags, market + "/" + v.name);
+                if (item && !item.accepted) {
                     flagged++;
                 }
                 cells.push({
@@ -1176,6 +1179,7 @@ var PGContent = {};
                     text: resolved.text,
                     from: resolved.from,
                     loop: !!resolved.loop,
+                    flag: item && !item.accepted ? item.issue : null,
                     /* Pre-comp: nothing chosen is an answer, the
                        master's, and not something missing */
                     set: v.type === "Text" ? !!resolved.text
@@ -1201,14 +1205,14 @@ var PGContent = {};
                     fit: v.type === "Text" ? PGGet(fitting, v.name) : null
                 });
             }
-            rows.push({ market: market, cells: cells, missing: flagged, comps: marketComps(market).length });
+            rows.push({ market: market, cells: cells, flagged: flagged, comps: marketComps(market).length });
         }
 
         return PGHost.ok({
             variables: variables,
             master: master,
             rows: rows,
-            marketsWithGaps: countGaps(rows)
+            flagged: PGCheck.open(items)
         });
 
         /* setContent records the percentage per comp. The lowest of them
@@ -1255,17 +1259,6 @@ var PGContent = {};
                 }
             }
             return (most !== null && most > 100) ? most : null;
-        }
-
-        function countGaps(list) {
-            var n = 0;
-            var k;
-            for (k = 0; k < list.length; k++) {
-                if (list[k].missing > 0) {
-                    n++;
-                }
-            }
-            return n;
         }
     });
 

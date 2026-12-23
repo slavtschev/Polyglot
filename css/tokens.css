@@ -15,7 +15,7 @@
   /* --ink-4 (#4b4b47) is NOT for text (1.8:1). Disabled borders only. */
 
   /* accent: each means one thing */
-  --lime: #d2f25f;       /* done, primary action */
+  --lime: #d2f25f;       /* done, and the one main button */
   --coral: #ff6b4a;      /* a person must decide */
   --forest: #0e1a14;     /* text on lime and coral */
 

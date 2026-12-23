@@ -123,6 +123,7 @@
                     path: l.path,
                     inPrecomp: l.inPrecomp,
                     kind: kindOf(l, variable.type),
+                    shows: variable.type === "Text" ? null : pictureOf(l),
                     exception: perLayer[l.ref] || null
                 });
             }
@@ -145,6 +146,27 @@
                 positions: POSITIONS
             }
         });
+
+        /* What the layer shows in the master, for the panel to draw: a
+           focus point is set by looking at the picture. */
+        function pictureOf(layerInfo) {
+            var comp = compNamed(layerInfo.comp);
+            var source;
+            if (!comp || layerInfo.index < 1 || layerInfo.index > comp.numLayers) {
+                return null;
+            }
+            source = comp.layer(layerInfo.index).source;
+            if (!source || !source.width || !source.height) {
+                return null;
+            }
+            if (source instanceof CompItem) {
+                return { path: "comp:" + source.id, width: source.width, height: source.height };
+            }
+            if (!source.file) {
+                return null;
+            }
+            return { path: source.file.fsName, width: source.width, height: source.height };
+        }
 
         /* For Text, whether the layer can be scaled at all: only paragraph
            text has a box with a size to fit (Spike 4). */

@@ -280,7 +280,7 @@ const Assets = (() => {
     if (p) {
       const n = p.chosen.size;
       return {
-        status: { state: n ? "ok" : "todo", text: n ? `${n} comp${n === 1 ? "" : "s"} chosen` : "No comps chosen yet" },
+        status: { state: n ? "ink" : "todo", text: n ? `${n} comp${n === 1 ? "" : "s"} chosen` : "No comps chosen yet" },
         actions: [
           state.comps.length ? button("Cancel", { onclick: () => { state.picking = null; App.repaint(); } }) : null,
           button("See what they use", { kind: "pri", disabled: !n, onclick: chosen })

@@ -143,8 +143,6 @@ const Localise = (() => {
         button("+ Add a market", { small: true, kind: "gh", onclick: openAdd }),
         ...ownChips()
       ]),
-      state.plan ? hr() : null,
-      state.plan ? planBox() : null,
       /* Markets already made stay reachable from here. Rebuilding the
          comps from the master is its own screen in the design (D-07) and
          is not built yet; removing one market, or all of them, is here. */
@@ -152,7 +150,10 @@ const Localise = (() => {
          exist: a market whose comps are gone is exactly the one a person
          needs to see and act on. */
       knownMarkets() ? hr() : null,
-      knownMarkets() ? localisedSection() : null
+      knownMarkets() ? localisedSection() : null,
+      /* Last, and held at the bottom edge: what ticking a market adds up
+         to is read while ticking it, not at the end of the list. */
+      state.plan && state.plan.comps ? planBox() : null
     ]);
   }
 
@@ -382,8 +383,8 @@ const Localise = (() => {
       el("span", { class: `ck${on ? " on" : ""}`, role: "checkbox", "aria-checked": on ? "true" : "false" }),
       el("span", { class: "mn", style: "font-weight:600;min-width:28px", text: m.code }),
       el("span", { class: "label", text: m.name }),
-      m.own && !already ? el("span", { class: "m", text: "this project" }) : null,
-      already ? el("span", { class: "m k", text: "localised" }) : null
+      m.own && !already ? el("span", { class: "m w", text: "this project" }) : null,
+      already ? el("span", { class: "m w", text: "localised" }) : null
     ]);
   }
 
@@ -393,28 +394,35 @@ const Localise = (() => {
     App.repaint();
   }
 
-  /* The total, before anything is made. */
+  /* The total, before anything is made. A comp that is there already is
+     filled in the grid and only the new ones are open, so adding one
+     market to five shows one column to do and not six. */
   function planBox() {
     const p = state.plan;
-    return el("div", { class: "bx tally" }, [
-      el("div", {}, [
-        label("Will create"),
-        el("div", { class: "big", style: "margin-top:8px" }, [String(p.comps), el("span", { text: "comps" })]),
-        el("div", { class: "mn", style: "margin-top:6px;color:var(--ink-3)",
-          text: `${p.markets} market${p.markets === 1 ? "" : "s"} × ${p.outputs} output${p.outputs === 1 ? "" : "s"}` }),
-        p.precomps
-          ? el("div", { class: "mn", style: "margin-top:4px;color:var(--ink-3)",
-              text: `+ ${p.precomps} precomps copied` })
-          : null,
-        /* Localising again makes only what is missing, so the count has
-           to say what it is leaving alone. */
-        p.already
-          ? el("div", { class: "mn", style: "margin-top:4px;color:var(--ink-3)",
-              text: `${p.already} already in the project, left alone` })
-          : null
+    const markets = inOrder();
+    return el("div", { class: "tally" }, [
+      el("div", { class: "sum" }, [
+        el("div", { class: "big" }, [String(p.comps), el("span", { text: p.already ? "new comps" : "comps" })]),
+        el("div", { class: "nt" }, [
+          `${p.markets} market${p.markets === 1 ? "" : "s"} × ${p.outputs} output${p.outputs === 1 ? "" : "s"}`,
+          p.already ? `, ${p.already} already there` : "",
+          p.precomps ? el("br") : null,
+          p.precomps ? `and ${p.precomps} precomp${p.precomps === 1 ? "" : "s"} copied` : ""
+        ])
       ]),
-      grid([...state.chosen].map(() => new Array(p.outputs).fill("todo")))
+      gridWithLabels(markets.map((m) => cellsNow(m, p.outputs)), markets)
     ]);
+  }
+
+  /* The markets that exist first, then the new ones. */
+  function inOrder() {
+    const there = state.existing ? state.existing.rows.map((r) => r.market) : [];
+    return there.filter((m) => state.chosen.has(m)).concat([...state.chosen].filter((m) => !there.includes(m)));
+  }
+
+  function cellsNow(market, outputs) {
+    const row = state.existing && state.existing.rows.find((r) => r.market === market);
+    return row ? row.cells.map((c) => (c ? "was" : "todo")) : new Array(outputs).fill("todo");
   }
 
   /* ---------- while it runs ---------- */
@@ -424,8 +432,7 @@ const Localise = (() => {
     return el("div", {}, [
       heading("Creating comps", "After Effects is busy until this finishes."),
       gap(2),
-      el("div", { class: "big", style: "font:600 28px/1 var(--font-sans);letter-spacing:-.03em" },
-        [String(p.done), el("span", { style: "font:500 13px/1 var(--font-sans);color:var(--ink-2);margin-left:6px", text: `of ${p.total}` })]),
+      el("div", { class: "big" }, [String(p.done), el("span", { text: `of ${p.total}` })]),
       gap(2),
       gridWithLabels(p.cells, p.markets),
       gap(2),
@@ -447,8 +454,8 @@ const Localise = (() => {
               failed.length ? "Some comps were not created." : "Next: enter the content for each market."),
       gap(2),
       el("div", { class: "figures" }, [
-        el("div", {}, [el("div", { class: "big", text: String(e ? e.markets.length : 0) }), gap(), label("Markets localised")]),
-        el("div", {}, [el("div", { class: "big", text: String(comps) }), gap(), label("Comps created")])
+        el("div", {}, [el("div", { class: "big", text: String(e ? e.markets.length : 0) }), label(e && e.markets.length === 1 ? "Market" : "Markets")]),
+        el("div", {}, [el("div", { class: "big", text: String(comps) }), label("Localised comps")])
       ]),
       gap(3),
       e ? gridWithLabels(e.rows.map((r) => r.cells.map((c) => c ? "ok" : "bad")), e.rows.map((r) => r.market)) : null,
@@ -457,12 +464,7 @@ const Localise = (() => {
         ? el("div", { class: "msg bad" }, [el("b", { text: `${failed.length} failed. ` }), failed.join("; ")])
         : null,
       hr(),
-      el("div", { class: "chips" }, [
-        button("Add a market", { small: true, kind: "pri",
-          onclick: () => { state.phase = "choose"; App.repaint(); } })
-      ]),
-      gap(2),
-      note("Adding one leaves the markets already made alone: only the comps that are not there yet are created."),
+      note("Adding a market leaves the markets already made alone: only the comps that are not there yet are created."),
       gap(2),
       /* Spike 3a: Edit > Undo reverts one market, not all of them. Saying
          so, and offering the action that does revert all of them. */
@@ -482,15 +484,17 @@ const Localise = (() => {
     const cells = [];
     for (const market of rowsPerMarket) for (const c of market) cells.push(c);
     const rows = rowsPerMarket.length ? rowsPerMarket[0].length : 0;
-    return el("div", { class: "mx-wrap" }, [
-      el("div", { class: "mx", style: `--rows:${rows || 1}` },
-        cells.map((c) => el("i", { class: c === "todo" ? "" : c })))
-    ]);
+    return el("div", { class: "mx", style: `--rows:${rows || 1}` },
+      cells.map((c) => el("i", { class: c === "todo" ? "" : c })));
   }
 
+  /* A column is as wide as the longest code under it, and the squares
+     get flatter when there are many outputs. */
   function gridWithLabels(rowsPerMarket, markets) {
-    return el("div", { class: "mx-wrap" }, [
-      grid(rowsPerMarket).firstChild,
+    const longest = Math.max(2, ...markets.map((m) => m.length));
+    const rows = rowsPerMarket.length ? rowsPerMarket[0].length : 0;
+    return el("div", { class: "mx-wrap", style: `--cell-w:${longest * 8 + 2}px;--cell:${rows > 6 ? 7 : 12}px;--cell-gap:${rows > 6 ? 3 : 4}px` }, [
+      grid(rowsPerMarket),
       el("div", { class: "mxc" }, markets.map((m) => el("span", { text: m })))
     ]);
   }
@@ -498,16 +502,17 @@ const Localise = (() => {
   /* ---------- doing it ---------- */
 
   async function create() {
-    const markets = [...state.chosen];
+    const markets = inOrder();
     const outputs = state.plan ? state.plan.outputs : 0;
+    const cells = markets.map((m) => cellsNow(m, outputs));
 
     state.phase = "running";
     state.cancel = false;
     state.progress = {
       done: 0,
-      total: markets.length * outputs,
+      total: cells.flat().filter((c) => c === "todo").length,
       markets,
-      cells: markets.map(() => new Array(outputs).fill("todo")),
+      cells,
       where: "",
       failed: []
     };
@@ -515,8 +520,13 @@ const Localise = (() => {
 
     for (let i = 0; i < markets.length; i++) {
       if (state.cancel) break;
+      /* what is there stays there, and a market with all of it needs
+         nothing */
+      const fresh = cells[i].filter((c) => c === "todo").length;
+      if (!fresh) continue;
+      const mark = (as) => { cells[i] = cells[i].map((c) => (c === "was" ? c : as)); };
 
-      state.progress.cells[i] = new Array(outputs).fill("now");
+      mark("now");
       state.progress.where = `${markets[i]} · creating`;
       App.repaint();
       await paint();
@@ -524,11 +534,11 @@ const Localise = (() => {
       const answer = await Bridge.call("localiseMarket", { market: markets[i] });
 
       if (answer.ok) {
-        state.progress.cells[i] = new Array(outputs).fill("ok");
-        state.progress.done += outputs;
+        mark("ok");
+        state.progress.done += fresh;
         state.progress.where = `${markets[i]} · ${answer.data.created} items`;
       } else {
-        state.progress.cells[i] = new Array(outputs).fill("bad");
+        mark("bad");
         state.progress.failed.push(`${markets[i]}: ${answer.error}`);
       }
       App.repaint();
@@ -579,7 +589,7 @@ const Localise = (() => {
       const e = state.existing;
       const comps = e ? e.rows.reduce((n, r) => n + r.present, 0) : 0;
       return {
-        status: { state: "ok", text: `All ${comps} created` },
+        status: { state: "ok", text: `${comps} comp${comps === 1 ? "" : "s"}` },
         actions: [
           button("Add a market", { onclick: () => { state.phase = "choose"; App.repaint(); } }),
           button("Next: Content", { kind: "pri", arrow: true, onclick: () => App.goToTab("content") })
@@ -588,9 +598,17 @@ const Localise = (() => {
     }
 
     const n = state.chosen.size;
+    /* everything ticked is there already: there is nothing to create, and
+       what comes next is the content */
+    if (n && state.plan && !state.plan.comps) {
+      return {
+        status: { state: "ok", text: "All of these are in the project" },
+        actions: [button("Next: Content", { kind: "pri", arrow: true, onclick: () => App.goToTab("content") })]
+      };
+    }
     return {
-      status: { state: n ? "ok" : "todo", text: n ? `${n} market${n === 1 ? "" : "s"}` : "No markets chosen" },
-      actions: [button(state.plan ? `Create ${state.plan.comps} comps` : "Create", {
+      status: { state: n ? "ink" : "todo", text: n ? `${n} market${n === 1 ? "" : "s"}` : "No markets chosen" },
+      actions: [button(state.plan ? `Create ${state.plan.comps} comp${state.plan.comps === 1 ? "" : "s"}` : "Create", {
         kind: "pri", disabled: !n || !state.plan, onclick: create
       })]
     };

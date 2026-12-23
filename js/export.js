@@ -5,7 +5,7 @@
     choose what to export, the presets, a new preset, and what was sent.
 
     The tree shows Master beside Localised and carries each row's preset
-    on the right. A preset shown in lime is a choice made for that one
+    on the right. A preset marked Changed is a choice made for that one
     comp rather than inherited from its folder.
 
     Two lists of what can go. Outputs is what Setup made: the chosen
@@ -13,7 +13,7 @@
     rendering something without setting anything up; ticking there is
     for this export only and changes no output.
 
-    "N items not reviewed" is a warning and never a block: the brief is
+    "N flagged in Check" is a warning and never a block: the brief is
     explicit, so Send stays enabled and the warning links to Check.
 */
 
@@ -45,6 +45,7 @@ const Export = (() => {
     state.error = answer.ok ? null : answer.error;
     state.data = answer.ok ? answer.data : null;
     if (!state.data) return;
+    Check.counted(state.data.flagged);
 
     /* Everything is ticked to begin with, the master included. */
     if (!state.ticked.size) {
@@ -191,10 +192,10 @@ const Export = (() => {
         }),
         el("span", { class: "label", text: "Match the project's folders" })
       ]),
-      d.notReviewed && !anyMode()
+      d.flagged && !anyMode()
         ? el("div", { class: "r last" }, [
             el("span", { class: "sq warn" }),
-            el("span", { class: "label", text: `${d.notReviewed} item${d.notReviewed === 1 ? "" : "s"} not reviewed` }),
+            el("span", { class: "label", text: `${d.flagged} flagged in Check` }),
             el("button", {
               class: "ask",
               type: "button", text: "Review",
@@ -405,10 +406,10 @@ const Export = (() => {
     const own = state.data.compPresets[r.comp];
     const preset = own || state.data.folderPresets[r.folder] || defaultPreset();
     return el("button", {
-        class: `m${own ? " k" : ""}`, type: "button",
-        style: "border:0;background:transparent;display:flex;align-items:center;gap:6px",
+        class: `m preset${own ? " own" : ""}`, type: "button",
+        title: own ? `${own}, changed for this comp` : (preset || null),
         onclick: (e) => { e.stopPropagation(); openPresetMenu(r, e.currentTarget); }
-      }, [preset || "No preset", svg(10, 10, '<path d="M2 3.5l3 3 3-3"/>', { stroke: true })]);
+      }, [own ? el("em", { text: "Changed" }) : null, el("span", { class: "nm", text: preset || "No preset" }), svg(10, 10, '<path d="M2 3.5l3 3 3-3"/>', { stroke: true })]);
   }
 
   function compRow(r, depth) {
@@ -508,7 +509,7 @@ const Export = (() => {
       gap(),
       d.presets.length
         ? el("div", {}, d.presets.map((p) =>
-            el("button", { class: "r", type: "button", onclick: () => editPreset(p) }, [
+            el("button", { class: "r named", type: "button", title: `${p.name}: ${p.render} · ${p.output}`, onclick: () => editPreset(p) }, [
               el("span", { class: "label", text: p.name, style: "font-weight:600" }),
               el("span", { class: "m", text: `${p.render} · ${p.output}` })
             ])))
@@ -636,8 +637,7 @@ const Export = (() => {
     const s = state.sent;
     const ame = s.where === "ame";
     return el("div", {}, [
-      heading(ame ? "Sent" : "In the Render Queue",
-        `${s.queued} comp${s.queued === 1 ? "" : "s"} ${ame ? "added to the Media Encoder queue" : "ready to render in After Effects"}.`),
+      el("div", { class: "big" }, [String(s.queued), el("span", { text: `comp${s.queued === 1 ? "" : "s"} ${ame ? "sent to Media Encoder" : "in the Render Queue"}` })]),
       gap(3),
       el("div", { class: "r" }, [
         el("span", { class: "sq ok" }),
@@ -688,7 +688,7 @@ const Export = (() => {
       };
     }
     if (state.screen === "presets") {
-      return { status: null, actions: [button("Done", { kind: "pri", onclick: () => { state.screen = "choose"; App.repaint(); } })] };
+      return { status: null, actions: [button("Done", { onclick: () => { state.screen = "choose"; App.repaint(); } })] };
     }
     if (state.screen === "preset") {
       return {
@@ -709,7 +709,7 @@ const Export = (() => {
           ? "No preset yet"
           : (!state.data.saveTo ? "No folder chosen" : null));
     return {
-      status: { state: ready ? "ok" : "todo", text: why || `${n} comp${n === 1 ? "" : "s"}` },
+      status: { state: ready ? "ink" : "todo", text: why || `${n} comp${n === 1 ? "" : "s"}` },
       actions: [
         /* two places the same comps can go: one size, one line, and
            lime on the one that holds still */

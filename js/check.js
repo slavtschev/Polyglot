@@ -5,13 +5,15 @@
     and nothing else, with the quiet checks - fonts, files, comp names -
     underneath, lifted above only when one of them has failed.
 
-    Board D-10 draws list and review side by side in a 1472px panel;
-    D-11 draws them as two screens in 460px, which is what a docked panel
-    is. These are the two screens.
+    Docked, the list and one item are two screens. From 760px they are
+    side by side, the list on the left and the frames on the right.
 
-    The actions depend on the issue, as the board says: scaled text offers
-    Accept, Edit text, Change settings and Open comp; a missing file
-    leads with Add file.
+    An item is looked at in the comps themselves: the market's beside the
+    master's it was made from, each a frame After Effects draws. The other
+    formats are underneath, and picking one shows it large.
+
+    One lime button. For a missing file it is Add file, because nothing
+    is decided until there is one; for everything else it is Accept.
 */
 
 const Check = (() => {
@@ -22,6 +24,7 @@ const Check = (() => {
     data: null,
     error: null,
     item: null,      /* the key of the item being reviewed */
+    comp: null,      /* the format shown large, or null for the worst */
     explaining: false,/* the what-is-checked box is open */
     group: "issue",  /* issue | market */
     busy: false,
@@ -32,6 +35,7 @@ const Check = (() => {
     const answer = await Bridge.call("checkItems");
     state.error = answer.ok ? null : answer.error;
     state.data = answer.ok ? answer.data : null;
+    if (state.data) counted(state.data.items.filter((i) => !i.accepted).length);
   }
 
   async function reload() {
@@ -40,14 +44,48 @@ const Check = (() => {
   }
 
   function onEnter() {
-    state.item = null;
-    state.opened = null;
+    pick(null);
+    /* the words and files may have changed since it was last open */
+    Pics.forgetComps();
   }
 
-  /* what the shell puts on the tab */
+  function pick(key) {
+    state.item = key;
+    state.comp = null;
+    state.opened = null;
+    state.error = null;
+  }
+
+  /* Wide enough for both at once. Dragging the panel over the line
+     draws it again, and nothing else about resizing does. */
+  const WIDE = window.matchMedia("(min-width: 760px)");
+  WIDE.addEventListener("change", () => App.repaint());
+
+  function screen() {
+    return WIDE.matches ? "both" : (state.item || "");
+  }
+
+  /* The list scrolls by itself when it is beside an item. */
+  let listAt = 0;
+
+  function both() {
+    if (!current()) pick((state.data.items.find((i) => !i.accepted) || state.data.items[0]).key);
+    const left = el("div", { class: "side", onscroll: () => { listAt = left.scrollTop; } }, [list()]);
+    queueMicrotask(() => { left.scrollTop = listAt; });
+    return el("div", { class: "beside" }, [left, el("div", { class: "main" }, [review()])]);
+  }
+
+  /* What the shell puts on the tab. Every tab that reads the project
+     counts the same items and says so here, so the number is right
+     before this tab is ever opened and after words change in Content. */
+  let flagged = 0;
+
+  function counted(n) {
+    flagged = n;
+  }
+
   function flagCount() {
-    if (!state.data) return 0;
-    return state.data.items.filter((i) => !i.accepted).length;
+    return flagged;
   }
 
   function render(body) {
@@ -57,7 +95,7 @@ const Check = (() => {
         state.error ? problem(state.error) : note("Reading the project…"));
       return;
     }
-    body.appendChild(state.item ? review() : list());
+    body.appendChild(WIDE.matches && state.data.items.length ? both() : (state.item ? review() : list()));
   }
 
   /* ---------- the list ---------- */
@@ -68,14 +106,15 @@ const Check = (() => {
     const ordered = state.group === "market" ? byMarket(state.data.items) : state.data.items;
 
     return el("div", {}, [
-      heading(
-        open.length ? `${open.length} item${open.length === 1 ? "" : "s"} to review`
-          : (!state.data.markets && state.data.passed.some((p) => !p.passed) ? "The project needs a look" : "Nothing to review"),
-        open.length
-          ? "Missing content, text scaled too small or outside the frame, footage enlarged too much."
-          : (state.data.markets
-              ? "Every market is filled in and nothing was scaled too far."
-              : "No market is localised, so only the project itself is checked. Words and files join once there is one.")),
+      open.length
+        ? el("div", {}, [
+            el("div", { class: "big" }, [String(open.length), el("span", { text: "flagged" })]),
+            el("p", { class: "s", style: "margin-top:12px", text: `Missing content, text scaled below ${state.data.thresholds.text}%, footage enlarged past ${state.data.thresholds.footage}%.` })
+          ])
+        : heading(!state.data.markets && failed.length ? "The project needs a look" : "Nothing flagged",
+            state.data.markets
+              ? (state.data.items.length ? "Everything flagged has been accepted." : "Every market is filled in and nothing was scaled too far.")
+              : "No market is localised, so only the project itself is checked. Words and files join once there is one."),
       gap(2),
 
       /* What this tab is. It reads as a list of complaints with no
@@ -123,11 +162,11 @@ const Check = (() => {
       ]);
     }
     return el("div", { class: "bx", style: "padding:12px 14px;margin-bottom:12px" }, [
-      note("Polyglot goes through every localised comp after the content is written and lists only what a person has to decide. Nothing here is a failure of the panel: these are the places where a market's own words or files did not fit what the master was designed for."),
+      note("Polyglot goes through every localised comp after the content is written and flags only what a person has to decide. Nothing here is a failure of the panel: these are the places where a market's own words or files did not fit what the master was designed for."),
       gap(),
-      note("Missing content — a market with no text or no file of its own, which renders with the master's. Scaled text — words that had to shrink below 70% of the designed size to fit their box. Footage enlarged — a file blown up past 120%, where it starts to soften."),
+      note("Missing — a market with no text or no file of its own, which renders with the master's. Scaled — words that had to shrink below 70% of the designed size to fit their box. Enlarged — a file blown up past 120%, where it starts to soften."),
       gap(),
-      note("Opening an item shows every format it appears in and what it came out at in each. Accept keeps what is there and hides the item until the content changes; the other actions take you to where it is fixed. The quiet checks underneath — fonts, files, comp names — are about the project rather than one market, and are lifted above the list when one fails."),
+      note("Opening an item shows the market's comp beside the master's, in every format it is in. Text outside the frame is not checked yet, so look for it in the frames. Accept keeps what is there and hides the item until the content changes; the other actions take you to where it is fixed. The quiet checks underneath — fonts, files, comp names — are about the project rather than one market, and are lifted above the list when one fails."),
       gap(2),
       el("div", { class: "chips" }, [
         button("Close", { small: true, onclick: () => { state.explaining = false; App.repaint(); } })
@@ -142,9 +181,10 @@ const Check = (() => {
 
   function itemRow(item) {
     return el("button", {
-      class: `item${item.accepted ? " done" : ""}`,
+      class: `item${item.accepted ? " done" : ""}${WIDE.matches && item.key === state.item ? " at" : ""}`,
       type: "button",
-      onclick: () => { state.item = item.key; App.repaint(); }
+      "aria-current": WIDE.matches && item.key === state.item ? "true" : null,
+      onclick: () => { pick(item.key); App.repaint(); }
     }, [
       el("span", { class: `sq ${item.accepted ? "ink" : "warn"}` }),
       el("div", { class: "what" }, [
@@ -167,12 +207,12 @@ const Check = (() => {
 
   function review() {
     const item = current();
-    if (!item) { state.item = null; return list(); }
+    if (!item) { pick(null); return list(); }
 
     return el("div", {}, [
-      el("button", { class: "back", type: "button",
-        onclick: () => { state.item = null; state.opened = null; App.repaint(); } },
-        ["‹ Items"]),
+      WIDE.matches ? null : el("button", { class: "back", type: "button",
+        onclick: () => { pick(null); App.repaint(); } },
+        ["‹ All items"]),
       state.error ? problem(state.error) : null,
       state.error ? gap(2) : null,
       state.opened
@@ -183,12 +223,14 @@ const Check = (() => {
               : "is open in After Effects, but the layer was not found in it."
           ])
         : null,
-      label(`${item.market} · ${item.variable}`),
-      el("h2", { class: "t", style: "margin-top:10px;font-size:26px", text: headlineFor(item) }),
+      el("div", { class: "nt" }, [el("span", { class: "mn", text: item.market }), ` · ${item.variable}`]),
+      el("h2", { class: "t", style: "margin-top:6px;font-size:26px", text: headlineFor(item) }),
       el("p", { class: "s", text: explainFor(item) }),
-      gap(3),
-      ...bodyFor(item),
-      gap(3),
+      gap(2),
+      ...framesFor(item),
+      item.type === "Text" ? gap(2) : null,
+      item.type === "Text" ? compare(item) : null,
+      gap(2),
       el("div", { class: "actions-2" }, actionsFor(item)),
       gap(2),
       note(footnoteFor(item))
@@ -197,10 +239,10 @@ const Check = (() => {
 
   function headlineFor(item) {
     if (item.issue === "scaled") return `Text scaled to ${Math.round(item.percent)}%`;
-    if (item.issue === "missing-file") return "No file added";
-    if (item.issue === "missing-comp") return "Pre-comp is gone";
+    if (item.issue === "missing-file") return "File is missing";
+    if (item.issue === "missing-comp") return "Pre-comp is missing";
     if (item.issue === "enlarged") return `Enlarged to ${Math.round(item.percent)}%`;
-    return "No text entered";
+    return "Text is missing";
   }
 
   function explainFor(item) {
@@ -208,7 +250,7 @@ const Check = (() => {
       return `Text scaled below ${state.data.thresholds.text}% is flagged.`;
     }
     if (item.issue === "missing-file") {
-      return `The master file is used in ${item.market}.`;
+      return `The master's file is used in ${item.market} until one is added.`;
     }
     if (item.issue === "missing-comp") {
       return `${item.file} was deleted from the project, so ${item.market} has nothing there.`;
@@ -216,71 +258,64 @@ const Check = (() => {
     if (item.issue === "enlarged") {
       return `${Pics.nameOf(item.file)} is smaller than its layer. Past ${state.data.thresholds.footage}% it starts to soften.`;
     }
-    return `The master text is used in ${item.market}.`;
+    return `The master's words are used in ${item.market} until its own are entered.`;
   }
 
-  function bodyFor(item) {
-    if (item.issue === "scaled") {
-      return [formatsFor(item), gap(2), compare(item)];
-    }
-    if (item.issue === "enlarged") {
-      return [formatsFor(item)];
-    }
-    if (item.issue === "missing-comp") return [];
-    if (item.issue === "missing-file") {
-      return [el("div", { style: "display:flex;gap:16px" }, [
-        el("div", { style: "flex:1" }, [
-          label("Master"), gap(),
-          el("div", { class: "th", style: "width:100%;height:96px;border-radius:4px" })
-        ]),
-        el("div", { style: "flex:1" }, [
-          el("div", { class: "l", style: "color:var(--coral)", text: item.market }), gap(),
-          el("div", { class: "th no", style: "width:100%;height:96px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:var(--coral);font:500 22px/1 var(--font-mono);background:var(--coral-a)", text: "+" })
-        ])
-      ])];
-    }
-    return [compare(item)];
+  /* ---------- the comps it is in ---------- */
+
+  function framesOf(item) {
+    const all = (state.data.frames && state.data.frames[item.market]) || [];
+    const mine = all.filter((f) => (item.comps || []).includes(f.comp));
+    return mine.length ? mine : all;
   }
 
-  /* Each format with what the text came out at there. The one that
-     failed is outlined in coral. */
-  function formatsFor(item) {
-    const fit = item.fit || {};
-    const names = Object.keys(fit).sort();
-    if (!names.length) return note("No per-format figures recorded yet.");
+  /* The market's comp and the master's, side by side, and the formats to
+     choose between underneath. */
+  function framesFor(item) {
+    const frames = framesOf(item);
+    if (!frames.length) return [note("None of this market's comps use it.")];
+    const shown = frames.find((f) => f.comp === state.comp)
+      || frames.find((f) => f.comp === item.worstComp) || frames[0];
 
-    return el("div", { class: "formats" }, names.map((comp) => {
-      const percent = fit[comp];
-      const bad = item.issue === "enlarged"
-        ? percent > state.data.thresholds.footage
-        : percent < state.data.thresholds.text;
-      const shape = shapeOf(comp);
-      return el("div", { class: `format${bad ? " bad" : ""}` }, [
-        el("div", { class: "frame", style: `width:${shape.w}px;height:${shape.h}px` }),
-        el("div", { class: "cap" }, [
-          el("b", { text: formatName(comp) }),
-          el("span", { class: "mn", text: `${Math.round(percent)}%` })
-        ])
-      ]);
-    }));
+    return [
+      el("div", { class: "versus" }, [
+        side("Master", shown.master, `master/${shown.master.id}`),
+        side(item.market, shown, `market/${shown.id}`)
+      ]),
+      frames.length > 1 ? el("div", { class: "formats" }, frames.map((f) => format(item, f, f === shown))) : null
+    ].filter(Boolean);
   }
 
-  /* The format suffix tells us the shape, so the frames are drawn in
-     proportion without rendering anything. */
-  function shapeOf(comp) {
-    const name = formatName(comp);
-    const m = name.match(/^([\d.]+)[x:]([\d.]+)$/);
-    const h = 64;
-    if (!m) return { w: 64, h };
-    const ratio = parseFloat(m[1]) / parseFloat(m[2]);
-    return { w: Math.max(18, Math.round(h * ratio)), h };
+  function side(name, f, slot) {
+    return el("figure", {}, [
+      el("figcaption", { class: "l", text: name }),
+      el("div", { class: "frame", title: f.comp, style: `aspect-ratio:${f.width} / ${f.height};--shape:${f.width / f.height}` },
+        [Pics.of(`comp:${f.id}`, `check/${slot}`)])
+    ]);
   }
 
-  /* A localised comp is <comp>_<FORMAT>_<MARKET>, so the format sits in
-     the middle; taking the last segment gives the market instead. */
-  function formatName(comp) {
-    const m = String(comp).match(/_([\d.]+x[\d.]+)(?:_|$)/);
-    return m ? m[1] : String(comp);
+  /* One format: the comp small, and what this came out at in it. Coral
+     where that is over the line. */
+  function format(item, f, on) {
+    const percent = (item.fit || {})[f.comp];
+    const known = typeof percent === "number";
+    const bad = known && (item.issue === "enlarged"
+      ? percent > state.data.thresholds.footage
+      : percent < state.data.thresholds.text);
+    return el("button", { class: `format${bad ? " bad" : ""}${on ? " on" : ""}`, type: "button", title: f.comp,
+      "aria-pressed": on ? "true" : "false",
+      onclick: () => { state.comp = f.comp; App.repaint(); } }, [
+      el("span", { class: "frame", style: `aspect-ratio:${f.width} / ${f.height};--shape:${f.width / f.height}` },
+        [Pics.of(`comp:${f.id}`, `check/small/${f.id}`)]),
+      el("b", { text: formatName(f) }),
+      known ? el("span", { class: "mn", text: `${Math.round(percent)}%` }) : null
+    ]);
+  }
+
+  /* "9x16" where the name says so, and the size where it does not. */
+  function formatName(f) {
+    const m = String(f.master.comp).match(/(?:^|_)([\d.]+x[\d.]+)(?:_|$)/);
+    return m ? m[1] : `${f.width}×${f.height}`;
   }
 
   function compare(item) {
@@ -288,61 +323,35 @@ const Check = (() => {
     return el("div", { class: "bx compare" }, [
       label("Master"),
       el("div", { class: "l", text: item.market }),
-      el("span", { class: "sf was", text: master || "—" }),
-      el("span", { class: "sf", text: item.text || "—" })
+      el("span", { class: "words was", text: master || "—" }),
+      el("span", { class: "words", text: item.text || "—" })
     ]);
   }
 
-  /* The board: the buttons depend on the issue. */
+  /* What can be done, the main one first and the only one in lime. With
+     a file missing that is getting one; otherwise it is Accept. */
   function actionsFor(item) {
+    const none = item.issue === "missing-file" || item.issue === "missing-comp";
     const accept = button(item.accepted ? "Accepted" : "Accept", {
-      kind: item.accepted ? "" : "pri",
+      kind: none || item.accepted ? "" : "pri",
+      title: item.accepted ? "Press to flag it again" : null,
       onclick: () => toggleAccept(item)
     });
-    /* The worst comp where one is known - that is the one worth
-       looking at - and otherwise the market's first. A market whose
-       comps are gone has none, and then the button says so by being
-       off rather than by doing nothing when pressed. */
-    const comp = item.worstComp || firstComp(item);
-    const openComp = button("Open comp", {
-      disabled: !comp,
-      onclick: () => openComp_(comp, item.variable)
-    });
+    /* The comp being looked at. A market whose comps are gone has none,
+       and then the button says so by being off rather than by doing
+       nothing when pressed. */
+    const frames = framesOf(item);
+    const comp = state.comp || item.worstComp || (frames[0] && frames[0].comp);
+    const open = button("Open comp", { disabled: !comp, onclick: () => openComp_(comp, item.variable) });
+    const edit = (text) => button(text, { kind: none ? "pri" : "", onclick: () => goEdit(item) });
 
-    if (item.issue === "missing-comp") {
-      return [
-        button("Choose another", { kind: "pri", onclick: () => goEdit(item) }),
-        accept,
-        openComp
-      ];
-    }
-    if (item.issue === "missing-file") {
-      return [
-        button("Add file", { kind: "pri", onclick: () => goEdit(item) }),
-        accept,
-        openComp
-      ];
-    }
-    if (item.issue === "enlarged") {
-      return [
-        button(item.type === "Pre-comp" ? "Swap pre-comp" : "Replace file", { kind: "pri", onclick: () => goEdit(item) }),
-        accept,
-        openComp
-      ];
-    }
+    if (item.issue === "missing-comp") return [edit("Choose another"), accept, open];
+    if (item.issue === "missing-file") return [edit("Add file"), accept, open];
+    if (item.issue === "enlarged") return [accept, edit(item.type === "Pre-comp" ? "Swap pre-comp" : "Replace file"), open];
     if (item.issue === "scaled") {
-      return [
-        accept,
-        button("Edit text", { onclick: () => goEdit(item) }),
-        button("Change settings", { onclick: () => goSettings(item) }),
-        openComp
-      ];
+      return [accept, edit("Edit text"), button("Change settings", { onclick: () => goSettings(item) }), open];
     }
-    return [
-      button("Edit text", { kind: "pri", onclick: () => goEdit(item) }),
-      accept,
-      openComp
-    ];
+    return [accept, edit("Edit text"), open];
   }
 
   function footnoteFor(item) {
@@ -353,19 +362,12 @@ const Check = (() => {
       return "Replace file opens the files for this variable. Accept keeps this one, and the item comes back if the file changes.";
     }
     if (item.issue === "missing-file") {
-      return `Add file opens the files for this variable: in the project, on disk or from a link. Accept keeps the master file instead, and the item comes back if the content changes.`;
+      return `Add file opens the files for this variable: in the project, on disk or from a link. Accept keeps the master's file instead, and the item comes back if the content changes.`;
     }
     if (item.issue === "scaled") {
-      return "Accept hides the item until the text changes. Edit text opens the cell in Content. Change settings opens this variable in Connect. The percentage is worked out, not measured — see Spike 4a.";
+      return "Accept hides the item until the text changes. Edit text opens it in Content, and Change settings opens this variable's settings in Connect.";
     }
-    return `Accept keeps the master text for ${item.market}. It comes back if the content changes.`;
-  }
-
-  function firstComp(item) {
-    const fit = item.fit || {};
-    const names = Object.keys(fit);
-    if (names.length) return names[0];
-    return (item.comps && item.comps.length) ? item.comps[0] : null;
+    return `Accept keeps the master's words for ${item.market}. The item comes back if the content changes.`;
   }
 
   async function toggleAccept(item) {
@@ -393,14 +395,14 @@ const Check = (() => {
      find their way back to the thing they just pressed a button
      about. */
   function goEdit(item) {
-    state.item = null;
+    pick(null);
     Content.openAt(item.market, item.variable);
     App.goToTab("content");
   }
 
   function goSettings(item) {
-    state.item = null;
-    App.goToTab("setup");
+    pick(null);
+    Connect.settingsNext(item.variable);
     App.goToStep("connect");
   }
 
@@ -409,29 +411,33 @@ const Check = (() => {
   function footer() {
     if (!state.data) return { status: null, actions: [] };
 
-    if (state.item) {
+    if (state.item && current()) {
       const items = state.data.items;
       const at = items.findIndex((i) => i.key === state.item);
+      const left = items.filter((i) => !i.accepted).length;
       return {
         status: { state: "ink", text: `${at + 1} of ${items.length}` },
         actions: [
           button("Previous", { disabled: at <= 0,
-            onclick: () => { state.item = items[at - 1].key; App.repaint(); } }),
+            onclick: () => { pick(items[at - 1].key); App.repaint(); } }),
           button("Next item", { disabled: at >= items.length - 1,
-            onclick: () => { state.item = items[at + 1].key; App.repaint(); } })
-        ]
+            onclick: () => { pick(items[at + 1].key); App.repaint(); } }),
+          /* the list is on screen too, so the way on is as well; lime
+             once nothing else is */
+          WIDE.matches ? button("Next: Export", { kind: left ? "" : "pri", arrow: true, onclick: () => App.goToTab("export") }) : null
+        ].filter(Boolean)
       };
     }
 
     const total = state.data.items.length;
-    const accepted = state.data.counts.accepted;
+    const accepted = state.data.items.filter((i) => i.accepted).length;
     return {
       status: total
         ? { state: accepted === total ? "ok" : "warn", text: `${accepted} of ${total} accepted` }
-        : { state: "ok", text: "Nothing to review" },
+        : { state: "ok", text: "Nothing flagged" },
       actions: [button("Next: Export", { kind: "pri", arrow: true, onclick: () => App.goToTab("export") })]
     };
   }
 
-  return { load, render, footer, onEnter, flagCount, title: "Check" };
+  return { load, render, footer, onEnter, screen, flagCount, counted, title: "Check" };
 })();

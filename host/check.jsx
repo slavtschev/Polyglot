@@ -1,10 +1,14 @@
 /*
     check.jsx  -  the Check tab.
 
-    BUILD-BRIEF.md: "Only exceptions: missing content, text scaled below
-    70% or outside the frame, footage enlarged above 120%. Group by issue
-    or by market. Passed checks (fonts, files, comp names) listed below,
-    shown above if there is a problem."
+    Only exceptions: missing content, text scaled below 70%, footage
+    enlarged above 120%. Group by issue or by market. Passed checks
+    (fonts, files, comp names) listed below, shown above if there is a
+    problem. BUILD-BRIEF.md also asks for text outside the frame. That is
+    not checked yet, so nothing in the panel says it is.
+
+    Content, Export and the number on the Check tab count the same
+    items, from here (PGCheck), so no two places disagree.
 
     Only exceptions is the rule, and it decides the whole shape: this
     returns what needs a person, in the order the board lists it -
@@ -22,13 +26,17 @@
     ES3 only.
 */
 
+var PGCheck = {};
+
 (function () {
 
     var TEXT_FLOOR = 70;        /* below this, a person should look */
     var FOOTAGE_CEILING = 120;  /* above this, enlargement shows */
 
-    PGHost.register("checkItems", function () {
-        var data = PGStore.read();
+    /* Everything that needs a person, in these markets. With `full` each
+       item also gets the comps it is in, which means looking through
+       every layer and is only worth it where they are shown. */
+    PGCheck.items = function (data, live, full) {
         var content = data.content || {};
         var accepted = data.accepted || {};
 
@@ -38,10 +46,6 @@
 
         var i, j, market, v, cell, resolved, key, marketComps;
 
-        /* The markets with comps, not the markets asked for: there is
-           nothing to check in a market whose comps are gone. */
-        var live = PGLocalised.markets();
-
         for (i = 0; i < live.length; i++) {
             market = live[i];
             /* Every item gets the comps it is about, so Open comp has
@@ -50,7 +54,7 @@
                market's comps, though - the ones this variable is
                actually in, or the button opens a comp the person was
                not asking about. */
-            marketComps = compsByVariable(PGLocalised.compsOf(market));
+            marketComps = full ? compsByVariable(PGLocalised.compsOf(market)) : {};
 
             for (j = 0; j < data.variables.length; j++) {
                 v = data.variables[j];
@@ -64,7 +68,7 @@
                         push(missing, {
                             market: market, variable: v.name, type: v.type,
                             issue: "missing",
-                            says: "No text entered. The master text is used.",
+                            says: "Text is missing. The master's is used.",
                             comps: PGGet(marketComps, v.name) || [],
                             against: ""
                         }, accepted, key, "");
@@ -96,9 +100,9 @@
                         push(missing, {
                             market: market, variable: v.name, type: v.type,
                             issue: "missing-comp",
-                            says: cell.name + " was deleted.",
+                            says: "Pre-comp is missing. " + cell.name + " was deleted.",
                             file: cell.name,
-                            comps: PGLocalised.compsOf(market),
+                            comps: full ? PGLocalised.compsOf(market) : [],
                             against: cell.name
                         }, accepted, key, cell.name);
                         continue;
@@ -107,7 +111,7 @@
                         push(missing, {
                             market: market, variable: v.name, type: v.type,
                             issue: "missing-file",
-                            says: "No file added. The master file is used.",
+                            says: "File is missing. The master's is used.",
                             comps: PGGet(marketComps, v.name) || [],
                             against: ""
                         }, accepted, key, "");
@@ -135,21 +139,7 @@
             }
         }
 
-        var items = missing.concat(scaled).concat(enlarged);
-
-        return PGHost.ok({
-            items: items,
-            markets: live.length,
-            masterText: masterTexts(data),
-            counts: {
-                missing: missing.length,
-                scaled: scaled.length,
-                enlarged: enlarged.length,
-                accepted: countAccepted(items)
-            },
-            passed: passedChecks(data),
-            thresholds: { text: TEXT_FLOOR, footage: FOOTAGE_CEILING }
-        });
+        return missing.concat(scaled).concat(enlarged);
 
         function push(list, item, accepted, key, against) {
             /* An item accepted against this exact content stays accepted;
@@ -158,16 +148,45 @@
             item.key = key;
             list.push(item);
         }
+    };
 
-        function countAccepted(list) {
-            var n = 0, k;
-            for (k = 0; k < list.length; k++) {
-                if (list[k].accepted) {
-                    n++;
-                }
+    /* How many of them nobody has accepted: the number on the tab. */
+    PGCheck.open = function (items) {
+        var n = 0, k;
+        for (k = 0; k < items.length; k++) {
+            if (!items[k].accepted) {
+                n++;
             }
-            return n;
         }
+        return n;
+    };
+
+    PGHost.register("checkItems", function () {
+        var data = PGStore.read();
+        /* The markets with comps, not the markets asked for: there is
+           nothing to check in a market whose comps are gone. */
+        var live = PGLocalised.markets();
+        var items = PGCheck.items(data, live, true);
+        var frames = {};
+        var i;
+        for (i = 0; i < live.length; i++) {
+            frames[live[i]] = PGLocalised.framesOf(live[i], data);
+        }
+
+        return PGHost.ok({
+            items: items,
+            markets: live.length,
+            masterText: masterTexts(data),
+            /* the comps themselves, each beside its master, for the
+               panel to ask pictures of */
+            frames: frames,
+            passed: passedChecks(data),
+            thresholds: { text: TEXT_FLOOR, footage: FOOTAGE_CEILING }
+        });
+    });
+
+    PGHost.register("flagged", function () {
+        return PGHost.ok({ flagged: PGCheck.open(PGCheck.items(PGStore.read(), PGLocalised.markets(), false)) });
     });
 
     function highestScale(cell) {

@@ -171,6 +171,21 @@ fresh({ content: { DE: { title: { text: "Hallo" }, bg: { file: "/f/a.mp4", scale
   [comp("Master_16x9", 7, ["title", "bg"]), comp("DE_Master_16x9", 8, ["title", "bg"])]);
 is("a file that fits is not an item", call("checkItems").data.items.length, 0);
 
+/* ---- every tab counts the same items, and Check can show them ---- */
+fresh({ content: { DE: { title: { text: "Hallo", fit: { "DE_Master_16x9": 64 } } } },
+  markets: ["DE"], accepted: {}, naming: { place: "prefix", strip: "" } },
+  [comp("Master_16x9", 7, ["title", "bg"]), comp("DE_Master_16x9", 8, ["title", "bg"])]);
+{
+  const flags = () => { const t = call("contentTable").data; return [t.flagged, t.rows[0].flagged, t.rows[0].cells.map((c) => c.flag)]; };
+  is("Content flags what Check lists", flags(), [2, 2, ["scaled", "missing-file"]]);
+  is("the tab says the same", [call("flagged").data.flagged, call("checkItems").data.items.length], [2, 2]);
+  is("and so does Export", call("exportTree").data.flagged, 2);
+  call("acceptCheckItem", { key: "DE/title", against: "Hallo" });
+  is("what is accepted is quiet everywhere", [flags(), call("exportTree").data.flagged], [[1, 1, [null, "missing-file"]], 1]);
+  is("each market comp beside its master", call("checkItems").data.frames, { DE: [{ comp: "DE_Master_16x9", id: 8, width: 1920, height: 1080,
+    master: { comp: "Master_16x9", id: 7, width: 1920, height: 1080 } }] });
+}
+
 /* ---- a missing file, found again ---- */
 {
   const root = {};

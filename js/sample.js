@@ -160,6 +160,7 @@ const Sample = (() => {
       layers: FORMATS.map((f, i) => ({
         ref: `2${i}:6`, output: `BlackFriday_${f}`, format: f,
         layer: "background.png", path: "", inPrecomp: false, kind: "",
+        shows: { path: "/Users/you/BlackFriday/Assets/background.jpg", width: 1920, height: 1080 },
         exception: i === 1 ? { focus: { x: 0.38, y: 0.42 } } : null
       }))
     },
@@ -170,6 +171,7 @@ const Sample = (() => {
       layers: FORMATS.map((f, i) => ({
         ref: `3${i}:4`, output: `BlackFriday_${f}`, format: f,
         layer: "LogoMark", path: "", inPrecomp: false, kind: "",
+        shows: { path: "/Users/you/BlackFriday/Assets/logo.png", width: 1200, height: 600 },
         exception: i === 0 ? { position: "middle left" } : null
       }))
     },
@@ -310,6 +312,15 @@ const Sample = (() => {
       on: !known || known.forAll.autoScale !== false,
       paragraph, point, can: paragraph > 0
     };
+  }
+
+  /* a market's comps beside the master's, as host/localise.jsx */
+  function framesOf(row) {
+    const size = Object.fromEntries(SCREENS.map((c) => [c.name, c]));
+    const at = answers.localised.rows.indexOf(row);
+    return OUTPUTS.map((c, i) => ({ comp: nameFor(c, row.market, schemeNow()), id: 5000 + at * 100 + i,
+      width: size[c].width, height: size[c].height,
+      master: { comp: c, id: 10 + i, width: size[c].width, height: size[c].height } })).filter((f, i) => row.cells[i]);
   }
 
   function schemeNow() {
@@ -868,11 +879,10 @@ const Sample = (() => {
         if (cell.from) { const n = resolve(cell.from, name2, depth + 1); return { text: n.text, from: cell.from }; }
         return { text: cell.text || "", from: null };
       };
+      const items = answer("checkItems", {}).data.items;
       const rows = answers.localised.markets.map((m) => {
-        let missing = 0;
         const cells = vars.map((v) => {
           const r = resolve(m, v.name);
-          if (v.type === "Text" && !r.text) missing++;
           /* the host carries the worst fit per cell; the sample has to
              as well, or the panel cannot be seen in the state the
              design board draws */
@@ -882,22 +892,22 @@ const Sample = (() => {
           const scale = (cellNow && cellNow.scale) || null;
           const most = scale ? Math.max(...Object.values(scale)) : null;
           const file = (cellNow && cellNow.file) || null;
-          if (v.type === "Footage" && !file) missing++;
           return {
             variable: v.name, type: v.type, group: v.group || "", text: r.text, from: r.from,
             set: v.type === "Text" ? !!r.text : (v.type === "Pre-comp" || !!file),
             comp: v.type !== "Pre-comp" ? null
               : { id: (cellNow && cellNow.comp) || null, name: (cellNow && cellNow.name) || null, shows: (cellNow && cellNow.comp) || 71, gone: false },
             file,
+            flag: (items.find((i) => i.key === `${m}/${v.name}` && !i.accepted) || {}).issue || null,
             scaledTo: worst !== null && worst < 100 ? worst : null,
             enlargedTo: most !== null && most > 100 ? most : null,
             fit: v.type === "Text" ? fitStateOf(v.name) : null,
             options: v.type === "Footage" ? optionsOf(v.name) : null
           };
         });
-        return { market: m, cells, missing, comps: 5 };
+        return { market: m, cells, flagged: cells.filter((c) => c.flag).length, comps: 5 };
       });
-      return { ok: true, data: { variables: vars, master, rows, marketsWithGaps: rows.filter((r) => r.missing).length } };
+      return { ok: true, data: { variables: vars, master, rows, flagged: items.filter((i) => !i.accepted).length } };
     }
     if (name === "setContent") {
       const v = answers.getVariables.variables.find((x) => x.name === args.variable);
@@ -944,12 +954,7 @@ const Sample = (() => {
         folders: ["Digital", "TVC"],
         presets: answers.presets, folderPresets: answers.folderPresets, compPresets: answers.compPresets,
         saveTo: answers.saveTo, matchFolders: answers.matchFolders,
-        /* the host asks Check for this, so the two tabs agree; the
-           sample does the same rather than inventing a number */
-        notReviewed: (() => {
-          const c = answer("checkItems", {});
-          return c.ok ? c.data.items.filter((i) => !i.accepted).length : 0;
-        })()
+        flagged: answer("flagged", {}).data.flagged
       } };
     }
     if (name === "renderTemplates") {
@@ -1006,6 +1011,9 @@ const Sample = (() => {
     if (name === "downloadFolder") {
       return { ok: true, data: { path: "/Users/you/BlackFriday/Polyglot downloads" } };
     }
+    if (name === "flagged") {
+      return { ok: true, data: { flagged: answer("checkItems", {}).data.items.filter((i) => !i.accepted).length } };
+    }
     if (name === "checkItems") {
       const vars = answers.getVariables.variables;
       const content = answers.content;
@@ -1040,14 +1048,14 @@ const Sample = (() => {
           if (v.type === "Pre-comp") continue;
           if (v.type !== "Text") {
             items.push({ key, market, variable: v.name, type: v.type, issue: "missing-file",
-              says: "No file added. The master file is used.", against: "", comps: compsFor(v.name),
+              says: "File is missing. The master's is used.", against: "", comps: compsFor(v.name),
               accepted: accepted[key] === "" });
             continue;
           }
           const r = resolve(market, v.name);
           if (!r.text) {
             items.push({ key, market, variable: v.name, type: v.type, issue: "missing",
-              says: "No text entered. The master text is used.", against: "", comps: compsFor(v.name),
+              says: "Text is missing. The master's is used.", against: "", comps: compsFor(v.name),
               accepted: accepted[key] === "" });
             continue;
           }
@@ -1069,12 +1077,7 @@ const Sample = (() => {
         items,
         markets: answers.localised.markets.length,
         masterText: { title: "Black Friday Deals", tagline: "Up to 50% off. Today only.", cta: "Shop now" },
-        counts: {
-          missing: items.filter((i) => i.issue.startsWith("missing")).length,
-          scaled: items.filter((i) => i.issue === "scaled").length,
-          enlarged: items.filter((i) => i.issue === "enlarged").length,
-          accepted: items.filter((i) => i.accepted).length
-        },
+        frames: Object.fromEntries(answers.localised.rows.map((row) => [row.market, framesOf(row)])),
         passed: [
           { name: "Fonts", passed: true, says: "All installed" },
           { name: "Comp names", passed: true, says: "No duplicates" },

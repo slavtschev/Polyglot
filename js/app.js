@@ -30,8 +30,18 @@ const App = (() => {
     { id: "localise",  label: "Localise",  view: Localise }
   ];
 
+  /* What Polyglot keeps in the project. Opened from the header and not a
+     tab, because nothing in the work leads there. */
+  const SETTINGS = { id: "settings", label: "Settings", view: Stored };
+
+  function tabOf(id) {
+    return id === SETTINGS.id ? SETTINGS : TABS.find((t) => t.id === id);
+  }
+
   let state = {
     tab: "setup",
+    cameFrom: "setup",         /* the tab Settings goes back to */
+    complete: {},              /* step -> whether it is done, not passed */
     step: "organise",
     project: null,
     projectError: null,
@@ -52,6 +62,8 @@ const App = (() => {
     dom.foreign = document.getElementById("foreign");
 
     dom.refresh.addEventListener("click", () => refresh(true));
+    document.getElementById("settings").addEventListener("click", () =>
+      (state.tab === SETTINGS.id ? leaveSettings() : goToTab(SETTINGS.id)));
     watchPresses();
     /* A file let go anywhere but on a field that takes one would open
        in place of the panel. */
@@ -79,11 +91,13 @@ const App = (() => {
 
     const before = census();
 
-    const [info, localised, stored] = await Promise.all([
+    const [info, localised, stored, flagged] = await Promise.all([
       Bridge.call("projectInfo"),
       Bridge.call("localisedState"),
-      Bridge.call("storedData")
+      Bridge.call("storedData"),
+      Bridge.call("flagged")
     ]);
+    if (flagged.ok) Check.counted(flagged.data.flagged);
     /* Data read out of this project that names comps the project does
        not have. It is held back rather than used, and the person
        decides - see host/store.jsx. */
@@ -98,6 +112,7 @@ const App = (() => {
     if (view && view.load) {
       await view.load();
     }
+    await readSteps();
     state.loading = false;
     if (said) report(before, census());
     paint();
@@ -146,8 +161,36 @@ const App = (() => {
 
   function shownView() {
     if (state.tab === "setup") return currentStep().view;
-    const tab = TABS.find((t) => t.id === state.tab);
+    const tab = tabOf(state.tab);
     return tab ? tab.view : null;
+  }
+
+  /* ---------- which steps are done ----------
+
+     A step is ticked when what it asks for is there, and not because a
+     person has walked past it: opening Localise used to tick the four
+     before it, in a project with nothing in it. Read from the project,
+     so it also holds for one that is opened half way. */
+  async function readSteps() {
+    if (state.tab !== "setup") return;
+    const [checks, connect] = await Promise.all([Bridge.call("organiseChecks"), Bridge.call("connectState")]);
+    const c = state.census;
+    const vars = connect.ok ? connect.data.variables : [];
+    state.complete = {
+      organise: checks.ok && checks.data.inFolders.passed && checks.data.clearNames.passed,
+      outputs: !!(c && c.outputs.length) || (connect.ok && connect.data.outputs > 0),
+      variables: vars.length > 0,
+      /* in at least one output each: a variable that is left out of one
+         format is a choice, and Connect shows which */
+      connect: vars.length > 0 && vars.every((v) => v.connected > 0),
+      localise: !!(c && c.rows.length && c.complete)
+    };
+  }
+
+  /* A step changed what the rail says about it. */
+  async function recountSteps() {
+    await readSteps();
+    paintSteps();
   }
 
   /* ---------- never repaint under a finger ----------
@@ -210,7 +253,7 @@ const App = (() => {
       el("b", { text: "Data from another project. " }),
       el("span", { text: `This project file carries ${f.variables} variable${f.variables === 1 ? "" : "s"} and ${f.outputs} output comp${f.outputs === 1 ? "" : "s"} (${comps}), none of which are here. It is being ignored, and kept until you choose.` }),
       el("div", { class: "chips", style: "margin-top:10px" }, [
-        UI.button("Forget it", { small: true, kind: "pri", onclick: () => forgetForeign() }),
+        UI.button("Forget it", { small: true, onclick: () => forgetForeign() }),
         UI.button("It is this project's", { small: true, onclick: () => claimForeign() })
       ])
     ]));
@@ -246,6 +289,7 @@ const App = (() => {
   }
 
   function paintTabs() {
+    document.getElementById("settings").classList.toggle("on", state.tab === SETTINGS.id);
     clear(dom.tabs);
     for (const tab of TABS) {
       dom.tabs.appendChild(el("button", {
@@ -265,7 +309,7 @@ const App = (() => {
   function flagFor(tab) {
     if (!tab.view || !tab.view.flagCount) return null;
     const n = tab.view.flagCount();
-    return n ? el("span", { class: "fl", text: String(n) }) : null;
+    return n ? el("span", { class: "fl", text: String(n), title: `${n} flagged` }) : null;
   }
 
   function paintSteps() {
@@ -278,10 +322,12 @@ const App = (() => {
 
     const atIndex = STEPS.findIndex((s) => s.id === state.step);
     STEPS.forEach((step, i) => {
-      const done = i < atIndex;
+      const done = !!state.complete[step.id];
       const node = el("button", {
         class: `stp${done ? " done" : ""}${i === atIndex ? " on" : ""}`,
         type: "button",
+        "aria-current": i === atIndex ? "step" : null,
+        title: done ? `${step.label}, done` : step.label,
         onclick: () => goToStep(step.id)
       }, [el("i")]);
 
@@ -350,7 +396,7 @@ const App = (() => {
 
   function drawBody() {
     if (state.tab !== "setup") {
-      const tab = TABS.find((t) => t.id === state.tab);
+      const tab = tabOf(state.tab);
       if (tab.view) { safely(tab.label, () => tab.view.render(dom.body)); return; }
       clear(dom.body).appendChild(notBuiltYet(tab.label));
       return;
@@ -386,7 +432,7 @@ const App = (() => {
 
   function paintFooter() {
     clear(dom.foot);
-    const owner = (state.tab === "setup") ? currentStep() : TABS.find((t) => t.id === state.tab);
+    const owner = (state.tab === "setup") ? currentStep() : tabOf(state.tab);
     let f = { status: null, actions: [] };
     try {
       if (owner && owner.view) f = owner.view.footer();
@@ -412,16 +458,19 @@ const App = (() => {
   /* Recheck whether there is anything to work on yet, without reloading
      the whole step. Localise calls this when it finishes or is undone. */
   async function recount() {
-    const answer = await Bridge.call("localisedState");
+    const [answer, flagged] = await Promise.all([Bridge.call("localisedState"), Bridge.call("flagged")]);
+    if (flagged.ok) Check.counted(flagged.data.flagged);
     /* Kept in step, or the next Refresh reports comps appearing that the
        panel itself had just made. */
     state.census = answer.ok ? answer.data : null;
     paintTabs();
+    await recountSteps();
   }
 
   async function goToTab(id) {
-    const tab = TABS.find((t) => t.id === id);
+    const tab = tabOf(id);
     if (!tab) return;
+    if (id === SETTINGS.id && state.tab !== id) state.cameFrom = state.tab;
     state.tab = id;
     forgetScroll();
     if (tab.view && tab.view.onEnter) tab.view.onEnter();
@@ -430,6 +479,10 @@ const App = (() => {
       await tab.view.load();
       paint();
     }
+  }
+
+  function leaveSettings() {
+    if (state.cameFrom === "setup") goToStep(state.step); else goToTab(state.cameFrom);
   }
 
   async function goToStep(id) {
@@ -452,6 +505,8 @@ const App = (() => {
       state.loading = false;
     }
     paint();
+    /* after the step is on screen: the ticks may follow, the step not */
+    recountSteps();
   }
 
   /* Which step is showing, so a step can tell whether an event is for it.
@@ -478,7 +533,7 @@ const App = (() => {
     paintFooter();
   }
 
-  return { start, refresh, goToStep, goToTab, repaint, repaintFooter, recount, currentStepId };
+  return { start, refresh, goToStep, goToTab, repaint, repaintFooter, recount, recountSteps, leaveSettings, currentStepId };
 })();
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -486,7 +541,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!Bridge.inHost) {
     document.body.insertAdjacentHTML("afterbegin",
       '<div style="padding:7px 20px;background:var(--coral-a);border-bottom:1px solid var(--coral-b);' +
-      'font:500 11px/1 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--coral)">' +
+      'font:500 12px/1.2 var(--font-sans);color:var(--coral)">' +
       'Sample data · not connected to After Effects</div>');
   }
 });

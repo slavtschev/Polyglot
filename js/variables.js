@@ -65,6 +65,7 @@ const Variables = (() => {
   async function reload() {
     await load();
     App.repaint();
+    App.recountSteps();
   }
 
   function render(body) {
@@ -603,7 +604,7 @@ const Variables = (() => {
     if (state.picked.size > 1) {
       const names = chosenWith([...state.picked][0]);
       return {
-        status: { state: "ok", text: `${names.length} chosen` },
+        status: { state: "ink", text: `${names.length} chosen` },
         actions: [
           tool("copy", `Duplicate ${names.length} variables`, () => duplicate(names)),
           tool("bin", `Delete ${names.length} variables`, () => remove(names), { danger: true }),

@@ -34,6 +34,15 @@ const Connect = (() => {
     state.settingsFor = null;
     state.byName = null;
     say(null);
+    if (next) { point(next); next = null; }
+  }
+
+  /* Check sends a person here for one variable's settings, so the step
+     opens on them rather than on the list they are behind. */
+  let next = null;
+
+  function settingsNext(name) {
+    next = name;
   }
 
   async function load() {
@@ -66,6 +75,7 @@ const Connect = (() => {
   async function reload() {
     await load();
     App.repaint();
+    App.recountSteps();
   }
 
   /* After Effects does not tell the panel when the layer selection
@@ -181,7 +191,7 @@ const Connect = (() => {
     return el("div", { class: "opened" }, [selected(row), expanded(v)]);
   }
 
-  /* lime when every output has it, coral when only some do - a person
+  /* done when every output has it, coral when only some do - a person
      should look - and hollow when none do yet */
   function squareFor(v) {
     if (v.connected === 0) return "todo";
@@ -310,7 +320,7 @@ const Connect = (() => {
       /* pressed with nothing selected it still asks After Effects,
          which knows better than the panel's last look */
       button(more ? `Connect ${more + 1}` : "Connect", {
-        kind: "pri", small: true, title: "Connect the layer selected in After Effects",
+        kind: v.connected < v.total ? "pri" : "", small: true, title: "Connect the layer selected in After Effects",
         onclick: () => connectSelected(v)
       })
     ]);
@@ -409,12 +419,16 @@ const Connect = (() => {
     await reload();
   }
 
-  async function openSettings(name) {
+  function point(name) {
     state.settingsFor = name;
     Settings.open(name, () => {
       state.settingsFor = null;
       reload();
     });
+  }
+
+  async function openSettings(name) {
+    point(name);
     await Settings.load();
     App.repaint();
   }
@@ -425,6 +439,11 @@ const Connect = (() => {
   }
 
   /* ---------- footer ---------- */
+
+  function connecting() {
+    const v = state.variables.find((x) => x.name === state.picked);
+    return !!(v && v.connected < v.total) || !!state.byName;
+  }
 
   function footer() {
     if (state.settingsFor) return Settings.footer();
@@ -441,7 +460,9 @@ const Connect = (() => {
       },
       actions: [
         button("Next: Localise", {
-          kind: "pri", arrow: true,
+          /* one lime button at a time: Connect, while the variable that
+             is open still has somewhere to go */
+          kind: connecting() ? "" : "pri", arrow: true,
           disabled: done === 0,
           onclick: () => App.goToStep("localise")
         })
@@ -449,5 +470,5 @@ const Connect = (() => {
     };
   }
 
-  return { load, render, footer, onEnter, title: "Connect" };
+  return { load, render, footer, onEnter, settingsNext, title: "Connect" };
 })();
