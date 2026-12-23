@@ -678,12 +678,12 @@ const Export = (() => {
     if (state.screen === "sent") {
       const ame = state.sent.where === "ame";
       return {
-        status: { state: "ok", text: `${state.sent.queued} comps queued` },
+        status: { state: "ok", text: `${state.sent.queued} queued` },
         actions: [
           ame
-            ? button("Open Media Encoder", { onclick: () => Bridge.call("openMediaEncoder") })
-            : button("Show the Render Queue", { onclick: () => Bridge.call("showRenderQueue") }),
-          button("Export again", { kind: "pri", onclick: () => { state.screen = "choose"; App.repaint(); } })
+            ? button("Media Encoder", { kind: "twin", title: "Open Media Encoder", onclick: () => Bridge.call("openMediaEncoder") })
+            : button("Render Queue", { kind: "twin", title: "Show the Render Queue", onclick: () => Bridge.call("showRenderQueue") }),
+          button("Export again", { kind: "pri twin", onclick: () => { state.screen = "choose"; App.repaint(); } })
         ]
       };
     }
