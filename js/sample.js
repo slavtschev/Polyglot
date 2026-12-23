@@ -493,8 +493,9 @@ const Sample = (() => {
       for (const c of comps) for (const [id, from] of USES[c.id] || []) {
         const x = thing(id);
         if (!all.has(id)) all.set(id, { id, name: x.name, whole: !x.path, path: x.path || null, folder: x.folder, width: x.width, height: x.height,
-          missing: !!x.missing, comps: [], markets: x.words ? [] : live.slice(0, 2), was: [] });
+          missing: !!x.missing, comps: [], markets: x.words ? [] : live.slice(0, 2), was: [], swapped: [] });
         all.get(id).comps.push(c.id);
+        if (from) all.get(id).swapped.push(c.id);
         if (from && !all.get(id).was.includes(thing(from).name)) all.get(id).was.push(thing(from).name);
       }
       return { ok: true, data: { project: "/BlackFriday.aep", localised: live, assets: [...all.values()],
@@ -503,7 +504,8 @@ const Sample = (() => {
     if (name === "swapPlan") {
       /* confetti sits in a pre-comp every output uses */
       const rest = SCREENS.filter((c) => (USES[c.id] || []).some((u) => u[0] === 902) && !args.comps.includes(c.id));
-      return { ok: true, data: { copies: args.id === 902 && rest.length ? [{ id: 40, name: "bg_loop", others: rest.map((c) => c.name) }] : [] } };
+      return { ok: true, data: { copies: args.id === 902 && args.comps.length && rest.length ? [{ id: 40, name: "bg_loop", others: rest.map((c) => c.name) }] : [],
+        usedIn: SCREENS.filter((c) => (USES[c.id] || []).some((u) => u[0] === args.id)).map((c) => ({ id: c.id, name: c.name })) } };
     }
     if (name === "swapAssets") {
       const done = args.swaps.map((s) => {
@@ -512,7 +514,7 @@ const Sample = (() => {
         if (s.path) {
           to = FOOTAGE.find((f) => f.path === s.path);
           if (!to) {
-            to = { ...old, id: 2000 + FOOTAGE.length, path: s.path, name: s.path.split("/").pop(), missing: false };
+            to = { ...old, id: 2000 + FOOTAGE.length, path: s.path, name: old.name.replace(/(_swap\d*)?(\.\w+)?$/, `_swap${s.path.match(/\.\w+$/) || ""}`), missing: false };
             FOOTAGE.push(to);
           }
         }
@@ -523,10 +525,11 @@ const Sample = (() => {
           if (s.back) { to = thing(u[1]); u[0] = u[1]; u.length = 1; } else { u[1] = u[1] || u[0]; u[0] = to.id; if (u[0] === u[1]) u.length = 1; }
         }
         return { id: s.id, name: old.name, back: !!s.back, to: to && { id: to.id, name: to.name }, layers, comps: s.comps.map((c) => SCREENS.find((x) => x.id === c).name), markets: [],
+          originals: s.back && to ? [to.name] : [],
           resized: null, shortBy: to && to.seconds < 5 ? 5 - to.seconds : 0, enlarged: [], animated: [], fitted: 0,
           lost: old.words && to && !to.words ? ["title"] : [] };
       });
-      const copies = args.swaps.flatMap((s) => answer("swapPlan", s).data.copies.map((c) => ({ name: c.name, copy: `${c.name} 2` })));
+      const copies = args.swaps.flatMap((s) => answer("swapPlan", s).data.copies.map((c) => ({ name: c.name, copy: `${c.name}_swap` })));
       return { ok: true, data: { done, copies } };
     }
     if (name === "setPrecomp") {

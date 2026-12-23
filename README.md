@@ -369,8 +369,15 @@ in as a new item beside it. The same asset can become one file in one
 format and another in the next. Swaps wait, old beside new, until Apply
 makes them all in one undo step. The layer's record (`placed` in the
 store) says what it was designed with, so a second swap is measured
-against the design, and Back to original puts size, place and timing
-back.
+against the design, and Restore puts size, place and timing back. It is
+one click on the picture, or for some comps on the swap screen, and it
+does not wait for Apply. A market that was swapped along goes back too.
+
+An upload is named after what it stands in for, `logo.png` to
+`logo_swap.png`, then `logo_swap2.png`, with its own extension. So is a
+copied pre-comp. A file picked from the project keeps its name. The swap
+screen shows every comp the asset is used in as chips; ticking one that
+was not being worked on adds it to those that are.
 
 A pre-comp that comps outside the choice use too is copied first, and
 the copy is changed. The screen names it before the swap. Going back

@@ -112,14 +112,16 @@
         }
     }
 
-    /* What a layer showed before it was swapped. In a market's comp a
-       record without a base is a file given in Content, not a swap. */
-    function swappedFrom(layer, home, market, data) {
-        var known = PGGet(data.placed, PGContent.keyOf(layer, home));
-        if (!known || (market && !known.base) || known.was.source === layer.source.id) {
+    /* The record of a layer that was swapped, while what it had is still
+       there to go back to. In a market's comp a record without a base is
+       a file given in Content, not a swap. */
+    function swapOf(layer, home, market, data) {
+        var known = PGContent.knownOf(layer, home, market, market ? PGMarks.parse(layer.comment) : null, data);
+        if (!known || (market && !known.base) || known.was.source === layer.source.id ||
+                !PGContent.itemById(known.was.source)) {
             return null;
         }
-        return PGContent.itemById(known.was.source);
+        return known;
     }
 
     /* ---------- what the chosen comps use ---------- */
@@ -155,7 +157,7 @@
             return function (layer, home) {
                 var item = layer.source;
                 var id = String(item.id);
-                var from = swappedFrom(layer, home, null, data);
+                var from = swapOf(layer, home, null, data);
                 var a;
                 if (!PGHas(known, id)) {
                     a = {
@@ -169,7 +171,8 @@
                         missing: !isComp(item) && item.footageMissing === true,
                         comps: [],
                         markets: [],
-                        was: []
+                        was: [],
+                        swapped: []
                     };
                     known[id] = a;
                     list.push(a);
@@ -177,7 +180,8 @@
                 a = known[id];
                 add(a.comps, root.id);
                 if (from) {
-                    add(a.was, from.name);
+                    add(a.was, PGContent.itemById(from.was.source).name);
+                    add(a.swapped, root.id);
                 }
             };
         }
@@ -292,8 +296,37 @@
         }
     }
 
-    /* {id, comps, markets} -> the pre-comps that would be copied, and
-       which comps go on using the one that is there. */
+    /* The comps an item ends up in, chosen or not: the outputs, and
+       whatever nothing else uses. A market's follow their master. */
+    function endsUpIn(item, data) {
+        var outputs = {};
+        var seen = {};
+        var out = [];
+        var i;
+        for (i = 0; i < data.outputs.length; i++) {
+            outputs[String(data.outputs[i].id)] = true;
+        }
+        climb(item);
+        return out;
+
+        function climb(what) {
+            var users = usersOf(what);
+            var k;
+            if (isComp(what) && what.id !== item.id && (!users.length || PGHas(outputs, String(what.id)))) {
+                out.push({ id: what.id, name: what.name });
+            }
+            for (k = 0; k < users.length; k++) {
+                if (!PGHas(seen, String(users[k].id)) && !inMarket(users[k])) {
+                    seen[String(users[k].id)] = true;
+                    climb(users[k]);
+                }
+            }
+        }
+    }
+
+    /* {id, comps, markets} -> the pre-comps that would be copied, with
+       which comps go on using the one that is there, and every comp the
+       item is used in. */
     PGHost.register("swapPlan", function (args) {
         var item = PGContent.itemById(Number(args.id));
         var data = PGStore.read();
@@ -310,7 +343,7 @@
         for (i = 0; i < reach.length; i++) {
             walk(reach[i].comp, look, {}, 0);
         }
-        return PGHost.ok({ copies: copies });
+        return PGHost.ok({ copies: copies, usedIn: endsUpIn(item, data) });
 
         function look(layer) {
             var comp = layer.source;
@@ -443,7 +476,8 @@
         var back = !!job.asked.back;
         var item = job.item;
         var next = back ? null : (job.next || bringIn(String(job.asked.path), item));
-        var markets = job.asked.markets ? marketsShowing(item, job.roots, data) : [];
+        /* a market swapped along with the master goes back with it */
+        var markets = (back || job.asked.markets) ? marketsShowing(item, job.roots, data) : [];
         var reach = reachOf(job.roots, markets, data);
         var chosen = idsOf(justComps(reach));
         var copies = {};
@@ -453,13 +487,19 @@
         var out = {
             id: item.id, name: item.name, whole: isComp(item), back: back,
             to: next ? { id: next.id, name: next.name } : null,
-            layers: 0, comps: [], markets: markets,
+            layers: 0, comps: [], markets: back ? [] : markets,
             resized: null, shortBy: 0, enlarged: [], animated: [], fitted: 0,
+            originals: [],
             lost: (next && isComp(next)) ? marksOnlyIn(item, next, data) : []
         };
         var fills = [];
         var i;
 
+        /* Markets first when going back: one made after the swap is known
+           by its master's layer, while that still shows the same. */
+        if (back) {
+            reach.reverse();
+        }
         for (i = 0; i < reach.length; i++) {
             into(reach[i].comp, reach[i].market, 0);
             if (!reach[i].market) {
@@ -495,7 +535,7 @@
                     continue;
                 }
                 inner = layer.source;
-                if (!isComp(inner) || !shows(inner, item)) {
+                if (!isComp(inner) || !(back ? hasSwap(inner, market) : shows(inner, item))) {
                     continue;
                 }
                 if (PGHas(copies, String(inner.id))) {
@@ -507,10 +547,21 @@
             }
         }
 
+        /* Something in here to put back. The same item can also be there
+           by design, and that is no reason to copy a pre-comp. */
+        function hasSwap(comp, market) {
+            var found = false;
+            walk(comp, function (layer, home) {
+                found = found || (layer.source.id === item.id && !!swapOf(layer, home, market, data));
+            }, {}, 0);
+            return found;
+        }
+
         /* Its own version of a pre-comp others use. What is known about
            each layer goes with it. */
         function copyOf(comp) {
             var copy = comp.duplicate();
+            copy.name = swapName(comp.name, null);
             copy.parentFolder = comp.parentFolder;
             copies[String(comp.id)] = copy;
             chosen[String(copy.id)] = true;
@@ -545,10 +596,15 @@
             var use, outcome, variable, settings, mark;
 
             if (back) {
-                if (!swappedFrom(layer, home, market, data)) {
+                known = swapOf(layer, home, market, data);
+                if (!known) {
                     return;
                 }
-                PGContent.toDesign(layer, home, data, said);
+                PGContent.toDesign(layer, home, known, said);
+                add(out.originals, layer.source.name);
+                if (market) {
+                    add(out.markets, market);
+                }
                 out.to = { id: layer.source.id, name: layer.source.name };
                 settled[key] = true;
                 out.layers++;
@@ -559,7 +615,7 @@
             out.layers++;
             if (known && known.was.source === next.id && (!market || known.base)) {
                 /* the one it had first: size, place and timing too */
-                PGContent.toDesign(layer, home, data, said);
+                PGContent.toDesign(layer, home, known, said);
                 return;
             }
 
@@ -599,19 +655,60 @@
         }
     }
 
-    /* A new file is a new item beside the one it stands in for. One the
-       project has already, outside the markets, is used again. */
+    /* ---------- what a replacement is called ---------- */
+
+    var SUFFIX = "_swap";
+    var EXTENSION = /\.[a-z0-9]{2,4}$/i;
+
+    /* A name without its extension or an earlier suffix: a swap of a
+       swap is still named after the original. */
+    function stemOf(name) {
+        return name.replace(EXTENSION, "").replace(/_swap\d*$/, "");
+    }
+
+    function isSwapName(name) {
+        return /_swap\d*$/.test(name.replace(EXTENSION, ""));
+    }
+
+    /* The original's name with the suffix, counted on until it is free:
+       logo.png -> logo_swap.jpg, logo_swap2.jpg. `file` is the new file,
+       whose own extension is kept; a comp has none. */
+    function swapName(name, file) {
+        var proj = app.project;
+        var stem = file ? stemOf(name) : name.replace(/_swap\d*$/, "");
+        var end = (file && EXTENSION.test(name)) ? (EXTENSION.exec(file.name) || [""])[0] : "";
+        var taken = {};
+        var n = 1;
+        var i, next;
+        for (i = 1; i <= proj.numItems; i++) {
+            /* whatever the extension: two called logo_swap look the same */
+            taken[proj.item(i).name.replace(EXTENSION, "")] = true;
+        }
+        do {
+            next = stem + SUFFIX + (n > 1 ? n : "");
+            n++;
+        } while (PGHas(taken, next));
+        return next + end;
+    }
+
+    /* A new file is a new item beside the one it stands in for, and
+       named after it. One the project has already, outside the markets,
+       is used again, unless it is named as the swap of something else. */
     function bringIn(path, beside) {
         var proj = app.project;
-        var i, item;
+        var i, item, file, name;
         for (i = 1; i <= proj.numItems; i++) {
             item = proj.item(i);
             if (item instanceof FootageItem && item.file && item.file.fsName === path &&
-                    item.id !== beside.id && item.footageMissing !== true && !inMarket(item)) {
+                    item.id !== beside.id && item.footageMissing !== true && !inMarket(item) &&
+                    (!isSwapName(item.name) || stemOf(item.name) === stemOf(beside.name))) {
                 return item;
             }
         }
-        item = proj.importFile(new ImportOptions(new File(path)));
+        file = new File(path);
+        name = swapName(beside.name, file);
+        item = proj.importFile(new ImportOptions(file));
+        item.name = name;
         item.parentFolder = beside.parentFolder;
         return item;
     }

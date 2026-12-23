@@ -186,12 +186,12 @@ const Content = (() => {
 
   function assets() {
     const alone = !state.table.rows.length;
-    const top = Assets.picking() ? null : heading("Assets", "What your comps use. Click a picture to swap it; the original stays in the project.");
+    const top = Assets.picking() ? null : heading("Assets", "What your comps use. Click a picture to swap it. The original stays in the project, and one click restores it.");
     return el("div", {}, [
       alone ? top : topBar(),
       alone && top ? gap(2) : null,
       said(),
-      Assets.view(openSwap, takesFiles),
+      Assets.view(openSwap, takesFiles, say),
       alone && !Assets.picking() ? note("Words and files per market appear here once a market is localised, in Setup.") : null
     ]);
   }
@@ -203,29 +203,39 @@ const Content = (() => {
     const spoken = new Set(Assets.waitingFor(item.id).flatMap((w) => w.comps));
     const left = item.comps.filter((c) => !spoken.has(c));
     openLibrary(null, [], false, { item, dropped: dropped || null, whole: item.whole,
-      comps: new Set(left.length ? left : item.comps), follow: false, plan: [] });
+      comps: new Set(left.length ? left : item.comps), follow: false, plan: [], usedIn: [] });
     askPlan();
   }
 
-  /* Which pre-comps would have to be copied, for the comps ticked. */
+  /* Which pre-comps would have to be copied, for the comps ticked, and
+     every comp this is used in. */
   async function askPlan() {
     const l = state.library;
     const ticked = [...l.comps];
-    const answer = ticked.length
-      ? await Bridge.call("swapPlan", { id: l.item.id, comps: ticked, markets: l.follow }) : { ok: false };
+    const answer = await Bridge.call("swapPlan", { id: l.item.id, comps: ticked, markets: l.follow });
     if (state.library !== l || ticked.join() !== [...l.comps].join()) return;
     l.plan = answer.ok ? answer.data.copies : [];
+    if (answer.ok) l.usedIn = answer.data.usedIn;
     App.repaint();
   }
 
   /* A swap chosen. It waits with the others until Apply. */
-  function queue(to) {
+  async function queue(to) {
     const l = state.library;
     if (!l.comps.size) { say("Choose at least one comp for it first."); App.repaint(); return; }
     Assets.wait({ id: l.item.id, to: { ...to, name: to.name || (to.path ? Pics.nameOf(to.path) : "") },
       comps: [...l.comps], markets: l.follow });
     state.message = null;
     closeLibrary();
+    await Assets.include([...l.comps]);
+  }
+
+  /* Back to the original in the comps ticked, straight away. */
+  async function restore() {
+    const l = state.library;
+    const comps = l.item.swapped.filter((c) => l.comps.has(c));
+    closeLibrary();
+    await Assets.restore(l.item, comps, say);
   }
 
   /* A missing file is pointed at again. There is no original to keep,
@@ -1121,37 +1131,29 @@ const Content = (() => {
   /* Where a swap goes, chosen and said before it happens. */
   function changes(l) {
     const a = l.item;
-    const every = a.comps.every((c) => l.comps.has(c));
+    const back = a.swapped.filter((c) => l.comps.has(c)).length;
+    const elsewhere = l.usedIn.filter((c) => !Assets.works(c.id));
     const others = Assets.localised().filter((m) => !a.markets.includes(m));
     return el("div", {}, [
       el("div", { class: "swap" }, [
         el("div", { class: "frame" }, [Pics.of(a.path, `swap/${a.id}`, a.missing ? "ghost" : "")]),
         el("div", {}, [
           a.missing ? el("p", { class: "c", text: "After Effects cannot find this file." })
-            : el("p", { text: `Used in ${a.comps.length} of the comps you chose.` }),
+            : (a.was.length ? el("p", { text: `Swapped in for ${Assets.list(a.was)}.` })
+            : el("p", { text: "Only the comps ticked below change. The original stays in the project." })),
           a.missing ? button("Find it…", { small: true, title: "Point After Effects at the file, wherever it is used", onclick: findMissing })
-            : el("p", { class: "nt", text: "Only the layers in the comps ticked below change. The original stays in the project." }),
-          a.was.length ? el("p", { class: "nt", text: `It was swapped in for ${a.was.join(", ")}.` }) : null,
+            : (a.was.length ? button(back && back < a.swapped.length ? `Restore original in ${back}` : "Restore original", { small: true, disabled: !back,
+                title: back ? `Back to ${Assets.list(a.was)} in the comps ticked, with its size, place and timing` : "Tick a comp it was swapped in", onclick: restore })
+            : (a.whole ? null : el("p", { class: "nt", text: "An upload takes this name with _swap added." }))),
           l.dropped ? el("p", { class: "ready" }, [el("b", { text: Pics.nameOf(l.dropped) }), " is ready. Press Use it, or choose another below."]) : null
         ])
       ]),
       ...Assets.waitingFor(a.id).map((w) => el("div", { class: "waits-for" }, [
-        el("span", {}, [el("b", { text: w.to.back ? "Back to the original" : w.to.name }), ` waits for ${Assets.list(w.comps.map(Assets.compName))}`]),
+        el("span", {}, [el("b", { text: w.to.name }), ` waits for ${Assets.list(w.comps.map(Assets.compName))}`]),
         tool("close", "Do not swap this", () => { Assets.forget(w); App.repaint(); })
       ])),
-      a.comps.length > 1 ? el("div", { class: "for" }, [
-        el("span", { class: "l", text: "In" }),
-        ...a.comps.map((c) => chip(Assets.compName(c), l.comps.has(c), () => {
-          if (l.comps.has(c)) l.comps.delete(c); else l.comps.add(c);
-          App.repaint();
-          askPlan();
-        })),
-        button(every ? "None" : "All", { small: true, kind: "gh", onclick: () => {
-          l.comps = new Set(every ? [] : a.comps);
-          App.repaint();
-          askPlan();
-        } })
-      ]) : null,
+      usedIn(l, "Used in", a.comps.map((id) => ({ id, name: Assets.compName(id) }))),
+      elsewhere.length ? usedIn(l, "Also used in", elsewhere) : null,
       a.markets.length ? el("div", { class: "for" }, [
         el("span", { class: "l", text: "Markets" }),
         chip(`Also in ${Assets.list(a.markets)}`, l.follow, () => { l.follow = !l.follow; App.repaint(); askPlan(); }),
@@ -1162,8 +1164,29 @@ const Content = (() => {
     ]);
   }
 
+  /* Every comp with it, as chips to tick, all in view. The second lot
+     are comps not being worked on: ticking one is how it joins. */
+  function usedIn(l, title, comps) {
+    const on = comps.filter((c) => l.comps.has(c.id)).length;
+    const changed = () => { App.repaint(); askPlan(); };
+    return el("div", { class: "used-in" }, [
+      el("div", { class: "head" }, [
+        label(title),
+        el("span", { class: "nt", text: `${on} of ${comps.length} ticked` }),
+        comps.length > 1 ? button(on === comps.length ? "None" : "All", { small: true, kind: "gh", title: `${on === comps.length ? "Untick" : "Tick"} all of these`, onclick: () => {
+          for (const c of comps) { if (on === comps.length) l.comps.delete(c.id); else l.comps.add(c.id); }
+          changed();
+        } }) : null
+      ]),
+      el("div", { class: "picks" }, comps.map((c) => chip(c.name, l.comps.has(c.id), () => {
+        if (l.comps.has(c.id)) l.comps.delete(c.id); else l.comps.add(c.id);
+        changed();
+      })))
+    ]);
+  }
+
   function chip(text, on, onclick) {
-    return el("button", { class: `flt${on ? " on" : ""}`, type: "button", text, "aria-pressed": on ? "true" : "false", onclick });
+    return el("button", { title: text, class: `flt${on ? " on" : ""}`, type: "button", text, "aria-pressed": on ? "true" : "false", onclick });
   }
 
   /* The markets the next click is for. From one market it starts as
@@ -1584,7 +1607,6 @@ const Content = (() => {
           status: n ? { state: l.dropped ? "warn" : "ok", text: `In ${n} comp${n === 1 ? "" : "s"}` } : { state: "warn", text: "No comp chosen" },
           actions: [
             button("Cancel", { onclick: closeLibrary }),
-            l.item.was.length ? button("Back to original", { title: `Back to ${l.item.was.join(", ")}`, disabled: !n, onclick: () => queue({ back: true }) }) : null,
             l.dropped ? button("Use it", { kind: "pri", title: `Use ${Pics.nameOf(l.dropped)}`, disabled: !n, onclick: () => queue({ path: l.dropped }) }) : null
           ].filter(Boolean)
         };

@@ -476,7 +476,7 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
   is("and is not copied when all of it is chosen", call("swapPlan", { id: 50, comps: [7, 9], markets: true }).data.copies, []);
 
   let done = swap({ id: 50, to: 51, comps: [7] });
-  is("swapped in the chosen comp", [done.error, shown(p.a)], [undefined, ["wide.png", "Shared 2", "plate.mp4"]]);
+  is("swapped in the chosen comp", [done.error, shown(p.a)], [undefined, ["wide.png", "Shared_swap", "plate.mp4"]]);
   is("inside its own copy of what is shared", [shown(p.a.layers[1].source), shown(p.shared)], [["wide.png"], ["art.png"]]);
   is("the original is where it was", [p.art.name, p.art.parentFolder.name, app.project.items.includes(p.art)], ["art.png", "Stock", true]);
   is("other comps and markets untouched", [shown(p.b), shown(p.m)], [["Shared", "art.png"], ["art.png", "Shared", "plate.mp4"]]);
@@ -486,10 +486,28 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
 
   swap({ id: 51, to: 52, comps: [7] });
   is("a second is measured against the design", p.a.layers[0].box, [275, 100, 50, 200]);
-  is("with no second copy", p.a.layers[1].source.name, "Shared 2");
+  is("with no second copy", p.a.layers[1].source.name, "Shared_swap");
   done = swap({ id: 52, back: true, comps: [7] });
   is("back to the original", [done.data.done[0].to.name, p.a.layers[0].box, shown(p.a.layers[1].source)], ["art.png", [100, 100, 400, 200], ["art.png"]]);
   is("with nothing left to go back from", [listed([7], 50).was, store().placed], [[], {}]);
+
+  /* where it is used, and going back only where it was swapped */
+  p = set();
+  is("every comp it ends up in, but no market's", call("swapPlan", { id: 50, comps: [] }).data.usedIn.map((c) => c.name), ["Master_16x9", "Other"]);
+  p.shared.layers.push(new AVLayer("own", p.wide, { index: 2 }));
+  p.a.layers[1].source = p.shared;
+  p.a.layers[0].source = p.tall;
+  swap({ id: 52, to: 51, comps: [7] });
+  is("which comps it was swapped in", listed([7, 9], 51).swapped, [7]);
+  done = swap({ id: 51, back: true, comps: [7] });
+  is("what is there by design is not copied", [shown(p.a), done.data.copies, done.data.done[0].originals], [["tall.png", "Shared", "plate.mp4"], [], ["tall.png"]]);
+
+  /* a market made after the swap goes back too */
+  p = set();
+  swap({ id: 50, to: 51, comps: [7] });
+  p.m.layers[0] = p.a.layers[0].twin();
+  done = swap({ id: 51, back: true, comps: [7] });
+  is("a market made since goes back as well", [p.m.layers[0].source.name, done.data.done[0].markets], ["art.png", ["DE"]]);
 
   /* two at once that cross over */
   p = set();
@@ -524,7 +542,14 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
   is("a clip stays where it was in time", [p.a.layers[2].startTime, p.a.layers[2].inPoint], [2, 3]);
   is("and a short one is said", done.data.done[0].shortBy, 3);
   swap({ id: 50, path: "/f/new.png", comps: [7] });
-  is("an upload is a new item beside the original", [p.a.layers[0].source.name, p.a.layers[0].source.parentFolder.name, p.art.file.name], ["new.png", "Stock", "art.png"]);
+  is("an upload is a new item beside the original", [p.a.layers[0].source.name, p.a.layers[0].source.parentFolder.name, p.art.file.name], ["art_swap.png", "Stock", "art.png"]);
+  const first = p.a.layers[0].source.id;
+  swap({ id: first, path: "/f/other.jpg", comps: [7] });
+  is("a swap of a swap is named after the original", p.a.layers[0].source.name, "art_swap2.jpg");
+  swap({ id: 50, path: "/f/new.png", comps: [9] });
+  is("the same file again is the same item", p.b.layers[1].source.id, first);
+  swap({ id: 53, path: "/f/new.png", comps: [7] });
+  is("but not as the swap of something else", p.a.layers[2].source.name, "clip_swap.png");
   const before = shown(p.a);
   is("one bad swap stops them all", [swap({ id: 53, to: 54, comps: [7] }, { id: 50, path: "/f/gone.png", comps: [7] }).ok, shown(p.a)], [false, before]);
   p = set();

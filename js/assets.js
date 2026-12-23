@@ -13,7 +13,8 @@
       Apply        every waiting swap at once, as one undo step.
 
     A swap changes layers. What was there stays in the project, and a
-    swapped layer knows what it had, so it can go back.
+    swapped layer knows what it had: Restore puts it back in one click,
+    straight away, from the picture or from the swap screen.
 */
 
 const Assets = (() => {
@@ -117,7 +118,7 @@ const Assets = (() => {
 
   /* ---------- what they use ---------- */
 
-  function view(open, takesFiles) {
+  function view(open, takesFiles, say) {
     if (state.error) return UI.problem(state.error);
     if (state.picking) return pickView();
     if (!state.assets) return note("Reading the comps…");
@@ -150,13 +151,13 @@ const Assets = (() => {
           })
         ]),
         shown.length ? null : note(`Nothing matches “${state.find.trim()}”.`),
-        el("div", { class: "tiles" }, shown.map((a) => tile(a, open, takesFiles)))
+        el("div", { class: "tiles" }, shown.map((a) => tile(a, open, takesFiles, say)))
       ]),
       gap()
     ]);
   }
 
-  function tile(a, open, takesFiles) {
+  function tile(a, open, takesFiles, say) {
     const ws = waitingFor(a.id);
     const w = ws[ws.length - 1];
     const all = state.found.length;
@@ -171,15 +172,16 @@ const Assets = (() => {
     }, [
       el("div", { class: `frame${w ? " pair" : ""}` }, [
         Pics.of(a.path, `asset/${a.id}`, a.missing ? "ghost" : ""),
-        w ? (w.to.back ? el("span", { class: "undo", text: "↺" }) : Pics.of(w.to.path, `next/${a.id}`)) : null,
-        el("span", { class: "act", text: act })
+        w ? Pics.of(w.to.path, `next/${a.id}`) : null,
+        el("span", { class: "act", text: act }),
+        a.swapped.length && !w ? UI.tool("back", `Restore ${list(a.was)}`, () => restore(a, a.swapped, say), { cls: "corner restore", disabled: state.busy }) : null
       ]),
       el("div", { class: "cap" }, [
         el("b", { text: a.name }),
         a.missing ? el("em", { text: "missing" }) : el("span", { text: `${a.comps.length} of ${all}` })
       ]),
       el("div", { class: `in-folder${w ? " next" : ""}`, text:
-        w ? (w.to.back ? `↺ ${a.was.join(", ") || "original"}` : `→ ${w.to.name}${ws.length > 1 ? ` +${ws.length - 1}` : ""}`)
+        w ? `→ ${w.to.name}${ws.length > 1 ? ` +${ws.length - 1}` : ""}`
           : (a.was.length ? `was ${a.was.join(", ")}` : (a.folder ? `${a.folder} /` : "Not in a folder")) })
     ]);
     if (a.whole) return node;
@@ -196,18 +198,38 @@ const Assets = (() => {
     state.waiting = state.waiting.filter((w) => w.comps.length).concat(swap);
   }
 
+  /* Comps ticked for a swap that were not being worked on are from now,
+     or the swap would not be seen to wait. */
+  async function include(ids) {
+    const more = ids.filter((id) => !state.comps.includes(id));
+    if (!more.length) return;
+    state.comps = state.comps.concat(more);
+    await load();
+    App.repaint();
+  }
+
   function forget(swap) { state.waiting = state.waiting.filter((w) => w !== swap); }
 
   /* `say` is Content's: the message sits above whatever is showing. */
   async function apply(say) {
     const swaps = state.waiting.map((w) => ({ id: w.id, comps: w.comps, markets: w.markets,
-      ...(w.to.back ? { back: true } : (w.to.id ? { to: w.to.id } : { path: w.to.path })) }));
+      ...(w.to.id ? { to: w.to.id } : { path: w.to.path }) }));
+    await send(swaps, say, () => { state.waiting = []; });
+  }
+
+  /* Back to the original, now. Other swaps go on waiting; what waits
+     for this one goes, because it is no longer there to swap. */
+  async function restore(a, comps, say) {
+    if (!state.busy) await send([{ id: a.id, comps, back: true }], say);
+  }
+
+  async function send(swaps, say, done) {
     state.busy = true;
     App.repaint();
     const answer = await Bridge.call("swapAssets", { swaps });
     state.busy = false;
     if (!answer.ok) { say(answer.error); App.repaint(); return; }
-    state.waiting = [];
+    if (done) done();
     Pics.forgetComps();
     const s = says(answer.data);
     say(s.text, s.good);
@@ -229,7 +251,7 @@ const Assets = (() => {
     for (const d of done) {
       if (!d.layers) { look.push(`Nothing in those comps shows ${d.name} any more.`); continue; }
       const split = done.filter((x) => x.id === d.id).length > 1;
-      out.push(`${d.name} is ${d.back ? "back to" : "now"} ${d.to.name}${split ? ` in ${list(d.comps)}` : ""}.`);
+      out.push(`${d.name} is ${d.back ? `back to ${list(d.originals)}` : `now ${d.to.name}`}${split || (d.back && d.comps.length < state.found.length) ? ` in ${list(d.comps)}` : ""}${d.back && d.markets.length ? `, and in ${list(d.markets)}` : ""}.`);
       if (d.shortBy) look.push(`${d.to.name} ends ${d.shortBy}s before its layer should.`);
       if (d.enlarged.length) {
         const worst = d.enlarged.reduce((a, b) => (b.percent > a.percent ? b : a));
@@ -278,6 +300,6 @@ const Assets = (() => {
     return { status: null, actions: alone ? [] : [button("Next: Check", { kind: "pri", arrow: true, onclick: () => App.goToTab("check") })] };
   }
 
-  return { load, view, footer, wait, waitingFor, forget, compName, list, foundSays,
-    localised: () => state.localised, picking: () => !!state.picking };
+  return { load, view, footer, restore, include, wait, waitingFor, forget, compName, list, foundSays,
+    works: (id) => state.comps.includes(id), localised: () => state.localised, picking: () => !!state.picking };
 })();

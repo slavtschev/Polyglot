@@ -453,9 +453,8 @@ var PGContent = {};
     }
 
     /* A layer swapped in Assets, back to what it was designed with. */
-    PGContent.toDesign = function (layer, home, data, said) {
+    PGContent.toDesign = function (layer, home, known, said) {
         var key = keyOf(layer, home);
-        var known = PGGet(data.placed, key);
         restore(layer, itemById(known.was.source), known, stanceOf(layer));
         said.placed[key] = null;
     };
@@ -1775,6 +1774,7 @@ var PGContent = {};
     PGContent.placeInto = placeInto;
     PGContent.notePlaced = notePlaced;
     PGContent.keyOf = keyOf;
+    PGContent.knownOf = knownOf;
     PGContent.stanceOf = stanceOf;
     PGContent.itemById = itemById;
     PGContent.folderPathOf = folderPathOf;
