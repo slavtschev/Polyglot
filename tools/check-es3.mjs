@@ -109,6 +109,17 @@ const RESERVED = [
 const RESERVED_RE = new RegExp(
   "(^|[^.\\w$])(?:var\\s+|function\\s+)?(" + RESERVED.join("|") + ")\\s*(?=[=;,)(]|$)", "gm");
 
+/* The same words, and the ordinary keywords, are refused as property
+   names too: `{ short: 1 }` and `x.short` both stop the file. The parser
+   here is a modern one and allows them. */
+const KEYWORDS = RESERVED.concat([
+  "break", "case", "catch", "continue", "default", "delete", "do", "else",
+  "false", "finally", "for", "function", "if", "in", "instanceof", "new",
+  "null", "return", "switch", "this", "throw", "true", "try", "typeof",
+  "var", "void", "while", "with"
+]).join("|");
+const PROPERTY_RE = new RegExp(`\\.\\s*(${KEYWORDS})(?![\\w$])|[{,]\\s*(${KEYWORDS})\\s*:`, "g");
+
 let problems = 0;
 let checked = 0;
 
@@ -141,6 +152,16 @@ for (const file of targets) {
     const lead = r[0].match(/^\s*/)[0].length;
     const line = code.slice(0, r.index + lead).split("\n").length;
     console.log(`${rel}:${line}: reserved word "${r[2]}" used as a name - ` +
+      `ExtendScript refuses the whole file, and the script then never runs`);
+    problems++;
+  }
+
+  // 2b. Or as a property.
+  PROPERTY_RE.lastIndex = 0;
+  while ((r = PROPERTY_RE.exec(code))) {
+    const word = r[1] || r[2];
+    const line = code.slice(0, r.index + r[0].indexOf(word)).split("\n").length;
+    console.log(`${rel}:${line}: reserved word "${word}" used as a property - ` +
       `ExtendScript refuses the whole file, and the script then never runs`);
     problems++;
   }

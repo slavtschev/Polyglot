@@ -1425,7 +1425,7 @@ const Content = (() => {
       const { from, to } = d.resized;
       out.push(`It is ${to.w}×${to.h} and the one before was ${from.w}×${from.h}, so it was sized to the same space.`);
     }
-    if (d.short) out.push(`It ends ${d.short}s before its layer should.`);
+    if (d.shortBy) out.push(`It ends ${d.shortBy}s before its layer should.`);
     if (d.scaled && d.scaled.length) out.push(`${scaledSays(d.scaled)}.`);
     return out;
   }

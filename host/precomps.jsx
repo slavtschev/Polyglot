@@ -364,7 +364,7 @@ var PGPrecomps = {};
                 enlarged: said.enlarged,
                 animated: said.animated,
                 resized: said.resized || null,
-                short: said.short || 0,
+                shortBy: said.shortBy || 0,
                 copied: said.copied,
                 scaled: said.scaled
             });

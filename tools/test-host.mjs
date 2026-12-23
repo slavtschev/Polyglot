@@ -380,7 +380,7 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
   is("the original untouched", promo.layers[0].doc.text, "Promo");
   is("fitted, not cropped", de.box, [420, 0, 1080, 1080]);
   is("where it was in time", [de.startTime, de.inPoint], [4, 4]);
-  is("the size and the gap are told", [done.data.resized.to, done.data.short, done.data.copied.length], [{ w: 1080, h: 1080 }, 2, 2]);
+  is("the size and the gap are told", [done.data.resized.to, done.data.shortBy, done.data.copied.length], [{ w: 1080, h: 1080 }, 2, 2]);
   is("stored as what was chosen", store().content.DE.card, { comp: 61, name: "EndCard_promo", scale: { DE_Master_16x9: 100 } });
 
   const count = app.project.items.length;

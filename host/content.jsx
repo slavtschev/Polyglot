@@ -596,7 +596,7 @@ var PGContent = {};
             resized: source.w !== was.w || source.h !== was.h,
             from: { w: was.w, h: was.h },
             /* seconds of the layer the new one is too short to fill */
-            short: (whole && !layer.timeRemapEnabled)
+            shortBy: (whole && !layer.timeRemapEnabled)
                 ? Math.max(0, was.ends - (was.start + item.duration)) : 0,
             /* worth saying only where filling would have looked different */
             fitted: seeThrough && placed.letterboxed
@@ -771,8 +771,8 @@ var PGContent = {};
                 }
                 outcome = placeFile(layer, item, variable, settings, home, market, data, said);
                 if (variable.type === "Pre-comp") {
-                    if (outcome.short > 0.04) {
-                        said.short = Math.max(said.short || 0, PGRound(outcome.short));
+                    if (outcome.shortBy > 0.04) {
+                        said.shortBy = Math.max(said.shortBy || 0, PGRound(outcome.shortBy));
                     }
                     if (!outcome.resized) {
                         /* the scale it has is the designer's own */

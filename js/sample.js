@@ -506,7 +506,7 @@ const Sample = (() => {
       return { ok: true, data: { markets: args.markets, variable: args.variable, name: c ? c.name : null, cleared: !c,
         layers: OUTPUTS.length * args.markets.length, enlarged: [], animated: [], scaled: [],
         resized: c && c.width !== 1920 ? { from: { w: 1920, h: 1080 }, to: { w: c.width, h: c.height } } : null,
-        short: c && c.seconds < 5 ? 5 - c.seconds : 0,
+        shortBy: c && c.seconds < 5 ? 5 - c.seconds : 0,
         copied: c && c.words ? args.markets.map((m) => nameFor(c.name, m, schemeNow())) : [] } };
     }
     if (name === "setFile") {
