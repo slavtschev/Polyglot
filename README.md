@@ -28,6 +28,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `host/marks.jsx` | the `◆ name` a layer carries, as Spike 9 settled it |
 | `host/naming.jsx` | what a localised comp is called. Pure, and tested |
 | `js/markets.js` | the markets, config file and the project's own |
+| `host/footage.jsx`, `js/footage.js` | the project's own files, swapped where they stand |
 | `js/groups.js` | the variable list, gathered under headings. Tested |
 | `js/pics.js` | the picture of a file, wherever one is shown |
 | `tools/serve.py` | static server for the browser preview, no-store |
@@ -92,8 +93,7 @@ is built, and the first two Setup steps work against a real project:
   What is ticked is listed as chips with an × on each, because a group
   adds a dozen at once and finding one row again is not an answer.
   Only precomps that hold a connected layer are copied, so a market gets
-  its own copies of what changes and shares the rest. Content, Check and
-  Export unlock once there are comps, and lock again if they are removed.
+  its own copies of what changes and shares the rest.
 
   Each market gets the shape the project itself is asked for in
   Organise: `Localised/<MARKET>/Output/…` for the comps you deliver,
@@ -130,6 +130,19 @@ is built, and the first two Setup steps work against a real project:
 Board D-07, rebuilding the comps from the master, is not built. Removing
 is: a market at a time from the "Already localised" list, or all of them
 at once.
+
+## The way through, and the way in
+
+Setup's rail, the numbers on the tabs and the Next buttons are the
+guided way through, and nothing about them depends on being followed.
+The brief locked Content, Check and Export until something was
+localised; that kept out a person who only wanted to render two comps or
+swap a file, so every tab is open from the start and does what it can
+with the project as it is:
+
+- **Content** shows the project's own files, to swap wherever used.
+- **Check** runs the project's own checks: fonts, comp names, files.
+- **Export** lists every comp in the project.
 
 ## Names
 
@@ -292,12 +305,32 @@ Early on every market is flagged — a Footage variable with no file yet
 counts as missing — so the two were the same list and the switch read
 as broken; it says what it would have said instead.
 
-There are two ways in. **By market** is a list of markets, then one
-market as a form: its words, and a line per file. **By variable** is the
-other way round, every market side by side under each variable, words as
-fields and files as pictures, with search, a Missing filter, and a
-switch for words or files alone. Board D-08 draws that as a table in a
-1472px panel; tiles say the same in the 460px a docked panel has.
+There are three views.
+
+**Grid** is the first: markets down the side, variables across, as board
+D-08 draws it. The market names, the headings and the master's row stay
+put while the rest scrolls, because in a 460px panel something always
+is. Words are typed in the cell: Tab goes right, Enter down the column,
+Shift+Enter breaks the line, Escape puts back what was there and
+Cmd+Enter applies. A cell being typed in opens to show all of its words.
+Files are pictures. Search, Missing and the words or files switch keep
+whole rows and columns, so what is left is still a grid. The dots in a
+heading, shown on hover, do a thing to the whole column. The panel only
+draws it; what is stored and how it is written did not change.
+
+**By market** is a list of markets, then one market as a form: its
+words, and a line per file. Clicking a market's name in the grid opens
+the same form.
+
+**Project files** needs no variable and no market, so it is the whole
+tab until there are some. It is After Effects' Replace Footage with its
+reach said first: which comps show the file, and which markets those
+belong to, found by climbing from comp to comp. A precomp that Localise
+did not copy is shared, so a file in one reaches every market. Layers
+keep their scale and nothing is fitted again; when the new file has
+another size or is shorter, the message says so. If a market was given
+that very file in Content, its record follows. A missing file is found
+again the same way.
 
 **Changing a file is a picture, then a file.** Clicking a picture opens
 the files for that variable, and clicking one of those places it and
@@ -397,8 +430,7 @@ Output comps share their precomps until Localise copies them per market.
 So a layer inside a shared precomp connects every output that uses it: one
 layer can read as "5 of 5", and disconnecting it from one output removes it
 from all of them. The panel says both — a note under the outputs, and the
-list of outputs a disconnect also took it from. Content, Check
-and Export stay locked until Localise has run, as the brief requires.
+list of outputs a disconnect also took it from.
 
 Known gaps:
 
@@ -469,6 +501,14 @@ One thing it does not do yet: the frames show each format's shape rather
 than a rendered still, which needs the preview work.
 
 ## Export
+
+**Outputs** is what Setup made. **Any comp** is every comp in the
+project, for rendering without setting anything up, and is all there is
+when no outputs were chosen. Comps selected in After Effects arrive
+ticked there; a tick is for this export only and changes no output. Any
+comp is sent by its id, since two in a project can share a name, and the
+second of a pair is saved with a 2 after it. "Match the project's
+folders" puts these in the project's own folders, with no Master above.
 
 The tree with Master beside Localised, each row carrying the preset it
 will use; a preset shown in lime is a choice made for that one comp
