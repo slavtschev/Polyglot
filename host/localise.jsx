@@ -364,43 +364,6 @@ var PGLocalised = {};
         return { comp: copy, own: true, made: true };
     };
 
-    /* Give a market its own copy of every comp it shares that has come
-       to hold a connected layer. Returns the copies put in. */
-    PGLocalised.separate = function (market) {
-        var names = PGLocalised.compsOf(market);
-        var put = [];
-        var seen = {};
-        var i;
-        for (i = 0; i < names.length; i++) {
-            part(findComp(names[i]), 0);
-        }
-        return put;
-
-        function part(comp, depth) {
-            var k, layer, where, use;
-            if (!comp || depth > MAX_DEPTH || PGHas(seen, String(comp.id))) {
-                return;
-            }
-            seen[String(comp.id)] = true;
-            for (k = 1; k <= comp.numLayers; k++) {
-                layer = comp.layer(k);
-                if (!layer.source || !(layer.source instanceof CompItem)) {
-                    continue;
-                }
-                where = ancestorNames(layer.source);
-                if (where[0] === ROOT && where[1] === market) {
-                    part(layer.source, depth + 1);
-                } else {
-                    use = PGLocalised.copyFor(market, layer.source);
-                    if (use.own) {
-                        layer.replaceSource(use.comp, false);
-                        put.push(use);
-                    }
-                }
-            }
-        }
-    };
-
     /* The master's comp behind a market's: the output it was made from,
        the precomp it is a copy of, or itself when it is shared. */
     PGLocalised.masterOf = function (comp, market, data) {

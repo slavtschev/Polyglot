@@ -1,70 +1,30 @@
 /*
-    footage.jsx  -  the project's own footage, changed where it stands.
+    footage.jsx  -  a file After Effects cannot find, found again.
 
-    Content puts a file into one variable in one market. This is the
-    other thing people do with footage, and it needs none of the setup:
-    a file in the project is swapped for another, and every layer that
-    shows it shows the new one. It is After Effects' own Replace Footage.
-
-    That reach is the point and the risk, so projectFiles says for every
-    file which comps show it and which markets those belong to, and the
-    panel says it before anything is chosen.
+    The item itself is pointed at the file, so every layer that showed
+    it shows it again. That is right only for a file that is missing:
+    there is no original to lose. Swapping one that is there is a change
+    to layers, in the comps somebody chose, and lives in assets.jsx.
 
     ES3 only.
 */
-
-/* What a comp being swapped needs to know as well. */
-var PGFootage = {};
 
 (function () {
 
     var STILLS = /\.(png|jpe?g|tiff?|tga|exr|dpx|psd|bmp|gif|cin|hdr|sgi|iff)$/i;
 
-    PGHost.register("projectFiles", function () {
-        var proj = app.project;
-        var out = [];
-        var i, item, use;
-        for (i = 1; i <= proj.numItems; i++) {
-            item = proj.item(i);
-            /* a solid and a placeholder have no file to swap */
-            if (item instanceof FootageItem && item.file) {
-                use = usesOf(item);
-                out.push({
-                    id: item.id,
-                    name: item.name,
-                    path: item.file.fsName,
-                    folder: folderPath(item),
-                    width: item.width || 0,
-                    height: item.height || 0,
-                    missing: item.footageMissing === true,
-                    comps: use.comps,
-                    markets: use.markets
-                });
-            }
-        }
-        out.sort(function (a, b) {
-            return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
-        });
-        return PGHost.ok({ files: out });
-    });
-
-    /* Swap one file for another, everywhere it is used, in one undo
-       step. What it was and what it is now are both returned: layers
-       keep their scale, so a file of another size or length is the
-       thing a person has to be told. */
+    /* In one undo step. What it was and what it is now are both
+       returned: layers keep their scale, so a file of another size or
+       length is the thing a person has to be told. */
     PGHost.register("replaceFootage", function (args) {
         var item = args ? itemById(Number(args.id)) : null;
-        var from = (args && args.from) ? itemById(Number(args.from)) : null;
         var path = (args && args.path) ? String(args.path) : null;
 
         if (!item || !(item instanceof FootageItem) || !item.file) {
             return PGHost.fail("That footage is not in this project any more.");
         }
-        if (args.from) {
-            if (!from || !(from instanceof FootageItem) || !from.file) {
-                return PGHost.fail("The file to use is not in this project any more.");
-            }
-            path = from.file.fsName;
+        if (item.footageMissing !== true) {
+            return PGHost.fail("'" + item.name + "' is not missing. Swap it instead, and the original is kept.");
         }
         if (!path) {
             return PGHost.fail("No file was chosen.");
@@ -74,9 +34,6 @@ var PGFootage = {};
             return PGHost.fail("There is no file at " + path + ".");
         }
         var old = item.file.fsName;
-        if (old === path && item.footageMissing !== true) {
-            return PGHost.fail("'" + item.name + "' is already that file.");
-        }
 
         var before = shapeOf(item);
         var name = item.name;
@@ -84,8 +41,8 @@ var PGFootage = {};
         /* read before the swap: afterwards the old path is gone */
         var held = heldBy(item, old);
 
-        return PGHost.undoGroup("Polyglot: replace footage", function () {
-            if (from && isSequence(from)) {
+        return PGHost.undoGroup("Polyglot: find missing footage", function () {
+            if (isSequence(item)) {
                 item.replaceWithSequence(file, false);
             } else {
                 item.replace(file);
@@ -276,7 +233,4 @@ var PGFootage = {};
         return parts.join("/");
     }
 
-    PGFootage.usesOf = usesOf;
-    PGFootage.marketOf = marketOf;
-    PGFootage.shapeOf = shapeOf;
 })();

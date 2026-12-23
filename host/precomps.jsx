@@ -107,8 +107,6 @@ var PGPrecomps = {};
     /* Every comp but the markets' own, which are copies of these. */
     PGHost.register("projectComps", function (args) {
         var name = (args && args.variable) ? String(args.variable) : null;
-        /* the comps that show the one being replaced */
-        var users = (args && args.instead) ? usersOf(PGContent.itemById(Number(args.instead))) : [];
         var proj = app.project;
         var out = [];
         var i, item;
@@ -124,7 +122,8 @@ var PGPrecomps = {};
                 width: item.width,
                 height: item.height,
                 seconds: round(item.duration),
-                blocked: (!!name && holdsMark(item, name)) || !!holdsAny(item, users)
+                blocked: (!!name && holdsMark(item, name)) ||
+                    (!!(args && args.instead) && PGContent.blockedFor(item, args.instead, args.comps || []))
             });
         }
         out.sort(function (a, b) {
@@ -132,181 +131,6 @@ var PGPrecomps = {};
         });
         return PGHost.ok({ comps: out });
     });
-
-    function usersOf(item) {
-        try {
-            return (item && item.usedIn) || [];
-        } catch (e) {
-            return [];
-        }
-    }
-
-    /* The first of these comps that is this one, or inside it. */
-    function holdsAny(comp, others) {
-        var i;
-        for (i = 0; i < others.length; i++) {
-            if (PGPrecomps.holds(comp, others[i].id)) {
-                return others[i];
-            }
-        }
-        return null;
-    }
-
-    /* ---------- everywhere at once, with nothing localised ----------
-
-       As replacing a file in the project is, and with the same reach.
-       Every layer keeps its scale. A market that shows the old one
-       itself is given the new one; a market with a copy of its own is
-       left alone, because its words are in there. */
-
-    PGHost.register("projectPrecomps", function () {
-        var proj = app.project;
-        var data = PGStore.read();
-        var live = PGLocalised.markets();
-        var out = [];
-        var i, j, item, use, own;
-        for (i = 1; i <= proj.numItems; i++) {
-            item = proj.item(i);
-            if (!isComp(item) || inMarket(item) || !usersOf(item).length) {
-                continue;
-            }
-            use = PGFootage.usesOf(item);
-            own = [];
-            for (j = 0; j < live.length; j++) {
-                if (PGLocalised.copyOf(live[j], item, data)) {
-                    own.push(live[j]);
-                }
-            }
-            out.push({
-                id: item.id,
-                name: item.name,
-                folder: PGContent.folderPathOf(item),
-                comps: use.comps,
-                markets: use.markets,
-                own: own
-            });
-        }
-        return PGHost.ok({ comps: out });
-    });
-
-    PGHost.register("replaceComp", function (args) {
-        var old = args ? PGContent.itemById(Number(args.id)) : null;
-        var next = args ? PGContent.itemById(Number(args.from)) : null;
-        var users, inside, use, lost;
-
-        if (!isComp(old) || !isComp(next)) {
-            return PGHost.fail("That comp is not in this project any more.");
-        }
-        if (old.id === next.id) {
-            return PGHost.fail("'" + old.name + "' is already that comp.");
-        }
-        if (inMarket(old) || inMarket(next)) {
-            return PGHost.fail("A comp made for one market is swapped in the grid, not here.");
-        }
-        users = usersOf(old);
-        if (!users.length) {
-            return PGHost.fail("No comp uses '" + old.name + "'.");
-        }
-        inside = holdsAny(next, users);
-        if (inside) {
-            return PGHost.fail(inside.id === next.id
-                ? "'" + next.name + "' has '" + old.name + "' inside it, so it cannot take its place."
-                : "'" + next.name + "' has '" + inside.name + "' inside it, which is where it would go.");
-        }
-        use = PGFootage.usesOf(old);
-        lost = marksOnlyIn(old, next);
-
-        return PGHost.undoGroup("Polyglot: replace a pre-comp", function () {
-            var said = { touched: 0, enlarged: [], animated: [], fitted: 0, placed: {}, words: 0, scaled: [], copied: [] };
-            var data = PGStore.read();
-            var follows = {};
-            var home = {};
-            var i, j, layer, market, key, cell, own;
-
-            /* the markets that show the old one itself, not a copy */
-            for (market in data.content) {
-                if (PGHas(data.content, market)) {
-                    follows[market] = !PGLocalised.copyOf(market, old, data);
-                }
-            }
-
-            for (i = 0; i < users.length; i++) {
-                for (j = 1; j <= users[i].numLayers; j++) {
-                    layer = users[i].layer(j);
-                    if (layer.source && layer.source.id === old.id) {
-                        layer.replaceSource(next, false);
-                    }
-                }
-            }
-
-            /* Words now sit in something these markets share. Each gets
-               its own of whatever holds them, or one market's words
-               would show in all. */
-            if (PGLocalised.holdsConnected(next)) {
-                for (i = 0; i < use.markets.length; i++) {
-                    own = PGLocalised.separate(use.markets[i]);
-                    for (j = 0; j < own.length; j++) {
-                        PGPrecomps.fill(use.markets[i], own[j].comp, own[j].made, said, 0);
-                    }
-                }
-            }
-
-            /* what a layer goes back to follows, or it would go back to
-               the comp that was just replaced */
-            data = PGStore.read();
-            for (key in data.placed) {
-                if (PGHas(data.placed, key) && data.placed[key].was.source === old.id) {
-                    cell = PGContent.itemById(Number(key.split(":")[0]));
-                    market = cell ? PGFootage.marketOf(cell) : null;
-                    home[key] = (market ? PGLocalised.copyFor(market, next).comp : next).id;
-                }
-            }
-            PGStore.update(function (d) {
-                var k, m, v;
-                for (k in home) {
-                    if (PGHas(home, k)) {
-                        d.placed[k].was.source = home[k];
-                    }
-                }
-                /* a market given the old one in Content shows the new */
-                for (m in d.content) {
-                    if (!PGHas(d.content, m) || !follows[m]) {
-                        continue;
-                    }
-                    for (v in d.content[m]) {
-                        if (PGHas(d.content[m], v) && d.content[m][v] && d.content[m][v].comp === old.id) {
-                            d.content[m][v].comp = next.id;
-                            d.content[m][v].name = next.name;
-                        }
-                    }
-                }
-            });
-
-            return PGHost.ok({
-                id: next.id,
-                was: old.name,
-                name: next.name,
-                comps: use.comps,
-                markets: use.markets,
-                lost: lost,
-                before: PGFootage.shapeOf(old),
-                after: PGFootage.shapeOf(next)
-            });
-        });
-    });
-
-    /* Variables with a layer in the first and none in the second. */
-    function marksOnlyIn(comp, other) {
-        var data = PGStore.read();
-        var out = [];
-        var i;
-        for (i = 0; i < data.variables.length; i++) {
-            if (holdsMark(comp, data.variables[i].name) && !holdsMark(other, data.variables[i].name)) {
-                out.push(data.variables[i].name);
-            }
-        }
-        return out;
-    }
 
     /* ---------- one market or several ---------- */
 

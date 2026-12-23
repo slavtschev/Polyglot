@@ -29,7 +29,9 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `host/naming.jsx` | what a localised comp is called. Pure, and tested |
 | `js/markets.js` | the markets, config file and the project's own |
 | `host/precomps.jsx` | whole pre-comps, one per market, and a frame of a comp |
-| `host/footage.jsx`, `js/footage.js` | the project's own files, swapped where they stand |
+| `host/assets.jsx`, `js/assets.js` | files and pre-comps swapped in the comps somebody chose |
+| `host/footage.jsx` | a missing file, found again |
+| `js/comptree.js` | the comps in their folders, to tick; Outputs and Assets share it |
 | `js/groups.js` | the variable list, gathered under headings. Tested |
 | `js/pics.js` | the picture of a file or a comp, wherever one is shown |
 | `tools/serve.py` | static server for the browser preview, no-store |
@@ -356,22 +358,26 @@ in its own time (Spike 7), so the panel asks for one, waits until the
 file stops growing, and only then asks for the next. Where After Effects
 may not write files there are names and no pictures.
 
-**Project files** needs no variable and no market, so it is the whole
-tab until there are some. It is After Effects' Replace Footage with its
-reach said first: which comps show the file, and which markets those
-belong to, found by climbing from comp to comp. A precomp that Localise
-did not copy is shared, so a file in one reaches every market. Layers
-keep their scale and nothing is fitted again; when the new file has
-another size or is shorter, the message says so. If a market was given
-that very file in Content, its record follows. A missing file is found
-again the same way.
+**Assets** needs no variable and no market, so it is the whole tab until
+there are some. It starts with the comps being worked on: Setup's
+outputs, or others chosen there without changing those. It shows the
+files and pre-comps they use, however deep, and in how many of them.
 
-Pre-comps are on the other side of its switch, swapped by the same
-rules. Two things differ. A market with its own copy of the old one
-keeps it, since its words are in there, and is named before the swap.
-A market that shows the old one directly gets the new one, as a copy of
-its own if that has connected layers. A comp that has any of those comps
-inside it is refused before anything is touched.
+A swap is a change to layers in those comps, never to the item, so the
+original stays in the project and in every other comp. An upload comes
+in as a new item beside it. The same asset can become one file in one
+format and another in the next. Swaps wait, old beside new, until Apply
+makes them all in one undo step. The layer's record (`placed` in the
+store) says what it was designed with, so a second swap is measured
+against the design, and Back to original puts size, place and timing
+back.
+
+A pre-comp that comps outside the choice use too is copied first, and
+the copy is changed. The screen names it before the swap. Going back
+leaves the copy in place. Markets keep what they show unless "Also in"
+is pressed, and one given its own file in Content keeps that either way.
+A missing file is the exception to all this: it has no original to
+lose, so Find points the item itself at the file.
 
 **Changing a file is a picture, then a file.** Clicking a picture opens
 the files for that variable, and clicking one of those places it and

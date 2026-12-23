@@ -317,6 +317,11 @@ var PGContent = {};
 
     function stanceOf(layer) {
         var t = layer.property("Transform");
+        if (!layer.width) {
+            /* sound has no size or place, only a time */
+            return { sound: true, start: layer.startTime, begins: layer.inPoint, ends: layer.outPoint,
+                source: layer.source ? layer.source.id : null };
+        }
         return {
             w: layer.width,
             h: layer.height,
@@ -416,7 +421,10 @@ var PGContent = {};
         var key = keyOf(layer, home);
         var known = PGGet(data.placed, key);
         var now = stanceOf(layer);
-        var item = known ? itemById(known.was.source) : null;
+        /* swapped along with the master, so the master's is what it was
+           swapped to and not what it showed before that */
+        var to = (known && known.base) ? { was: known.base, left: known.left } : known;
+        var item = to ? itemById(to.was.source) : null;
 
         if (!item) {
             item = masterSourceOf(layer, home, market, name, data);
@@ -424,15 +432,52 @@ var PGContent = {};
         if (!item) {
             return;
         }
+        restore(layer, item, to, now);
+        said.placed[key] = null;
+        if (known && known.base) {
+            now = stanceOf(layer);
+            said.placed[key] = { was: known.was, base: known.base,
+                left: { anchor: now.anchor, scale: now.scale, position: now.position } };
+        }
+    }
+
+    function restore(layer, item, known, now) {
         unremap(layer, known);
         layer.replaceSource(item, false);
         if (known) {
-            if (!isAnimated(layer)) {
+            if (!known.was.sound && !isAnimated(layer)) {
                 setStance(layer, designNow(known, now));
             }
             setTiming(layer, known.was);
         }
+    }
+
+    /* A layer swapped in Assets, back to what it was designed with. */
+    PGContent.toDesign = function (layer, home, data, said) {
+        var key = keyOf(layer, home);
+        var known = PGGet(data.placed, key);
+        restore(layer, itemById(known.was.source), known, stanceOf(layer));
         said.placed[key] = null;
+    };
+
+    /* What is known of a layer. A market made after its master's layer
+       was swapped has the swap but no record of it, so the master's
+       stands in: a file given to that market is measured against the
+       design too, and not against the last file. */
+    function knownOf(layer, home, market, name, data) {
+        var known = PGGet(data.placed, keyOf(layer, home));
+        var id, comp, twin, theirs;
+        if (known || !market || PGGet(PGGet(data.content, market) || {}, name)) {
+            return known;
+        }
+        id = PGLocalised.masterOf(home, market, data);
+        comp = (id && id !== home.id) ? itemById(id) : null;
+        twin = (comp && comp instanceof CompItem && layer.index <= comp.numLayers) ? comp.layer(layer.index) : null;
+        if (!twin || !twin.source || !layer.source || twin.source.id !== layer.source.id) {
+            return known;
+        }
+        theirs = PGGet(data.placed, keyOf(twin, comp));
+        return theirs ? { was: theirs.was, left: theirs.left, base: stanceOf(layer) } : known;
     }
 
     /* Looping turned time remapping on, so it is what turns it off. */
@@ -505,7 +550,7 @@ var PGContent = {};
     function placeFile(layer, item, variable, settings, home, market, data, said) {
         var transform = layer.property("Transform");
         var key = keyOf(layer, home);
-        var known = PGGet(data.placed, key);
+        var known = knownOf(layer, home, market, variable.name, data);
         var now = stanceOf(layer);
         var was = known ? designNow(known, now) : now;
         var rotation = rotationOf(transform);
@@ -550,7 +595,7 @@ var PGContent = {};
 
         /* The exceptions are kept against the master's layer, which is
            the one Connect shows. */
-        masterId = PGLocalised.masterOf(home, market, data);
+        masterId = market ? PGLocalised.masterOf(home, market, data) : home.id;
         own = masterId ? PGGet(settings.perLayer || {}, masterId + ":" + layer.index) : null;
         forAll = settings.forAll || {};
         focus = (own && own.focus) ? own.focus
@@ -590,18 +635,40 @@ var PGContent = {};
             was: was,
             left: { anchor: now.anchor, scale: now.scale, position: now.position }
         };
+        if (known && known.base) {
+            said.placed[key].base = known.base;
+        }
 
         return {
             placed: placed, animated: animated,
             resized: source.w !== was.w || source.h !== was.h,
             from: { w: was.w, h: was.h },
             /* seconds of the layer the new one is too short to fill */
-            shortBy: (whole && !layer.timeRemapEnabled)
+            shortBy: ((whole || forAll.length === "Keep") && item.duration && !layer.timeRemapEnabled)
                 ? Math.max(0, was.ends - (was.start + item.duration)) : 0,
             /* worth saying only where filling would have looked different */
             fitted: seeThrough && placed.letterboxed
         };
     }
+
+    /* One layer, for a swap in Assets. Sound has nothing to fit. */
+    PGContent.placeOn = function (layer, item, variable, settings, home, market, data, said) {
+        var key = keyOf(layer, home);
+        var known, was;
+        if (layer.width && item.width) {
+            return placeFile(layer, item, variable, settings, home, market, data, said);
+        }
+        if (layer.width || item.width) {
+            throw new Error("'" + item.name + "' and '" + layer.source.name +
+                "' cannot stand in for each other: one is sound and the other is a picture.");
+        }
+        known = PGGet(data.placed, key);
+        was = known ? known.was : stanceOf(layer);
+        layer.replaceSource(item, false);
+        setTiming(layer, was);
+        said.placed[key] = { was: was, left: {} };
+        return null;
+    };
 
     function hasAlpha(item) {
         try {
@@ -1707,6 +1774,8 @@ var PGContent = {};
     PGContent.masterSource = masterSource;
     PGContent.placeInto = placeInto;
     PGContent.notePlaced = notePlaced;
+    PGContent.keyOf = keyOf;
+    PGContent.stanceOf = stanceOf;
     PGContent.itemById = itemById;
     PGContent.folderPathOf = folderPathOf;
     PGContent.variableNamed = variableNamed;

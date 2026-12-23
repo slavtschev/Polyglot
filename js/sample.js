@@ -226,6 +226,12 @@ const Sample = (() => {
     { id: 10, name: "BlackFriday_16x9", folder: "Output/Digital", width: 1920, height: 1080, seconds: 15, words: true }
   ];
 
+  /* What each output shows: [asset id, what it was swapped from]. */
+  const SCREENS = answers.projectTree.tree[0].children.flatMap((f) => f.children);
+  const USES = Object.fromEntries(SCREENS.map((c, i) => [c.id, [[901], [902], [40]]
+    .concat(i < 5 ? [[71], [908]] : []).concat(i < 2 ? [[907]] : []).concat(i === 0 ? [[903], [905]] : [])]));
+  const thing = (id) => FOOTAGE.find((f) => f.id === id) || COMPS.find((c) => c.id === id);
+
   /* A project nothing was set up in: no variables, no outputs. */
   let bare = false;
   function pretendBare() {
@@ -480,20 +486,48 @@ const Sample = (() => {
     if (name === "projectComps") {
       return { ok: true, data: { comps: COMPS.map((c) => ({ ...c, blocked: c.name.startsWith("BlackFriday") })) } };
     }
-    if (name === "projectPrecomps") {
+    if (name === "assetsIn") {
       const live = answers.localised.markets;
-      return { ok: true, data: { comps: COMPS.filter((c) => [71, 40].includes(c.id)).map((c) => ({
-        id: c.id, name: c.name, folder: c.folder,
-        comps: c.words ? OUTPUTS : OUTPUTS.concat(live.flatMap((m) => OUTPUTS.map((o) => nameFor(o, m, schemeNow())))),
-        markets: c.words ? [] : live.slice(), own: c.words ? live.slice() : [] })) } };
+      const comps = args.comps.map((id) => SCREENS.find((c) => c.id === id)).filter(Boolean);
+      const all = new Map();
+      for (const c of comps) for (const [id, from] of USES[c.id] || []) {
+        const x = thing(id);
+        if (!all.has(id)) all.set(id, { id, name: x.name, whole: !x.path, path: x.path || null, folder: x.folder, width: x.width, height: x.height,
+          missing: !!x.missing, comps: [], markets: x.words ? [] : live.slice(0, 2), was: [] });
+        all.get(id).comps.push(c.id);
+        if (from && !all.get(id).was.includes(thing(from).name)) all.get(id).was.push(thing(from).name);
+      }
+      return { ok: true, data: { project: "/BlackFriday.aep", localised: live, assets: [...all.values()],
+        comps: comps.map((c) => ({ id: c.id, name: c.name, width: c.width, height: c.height })) } };
     }
-    if (name === "replaceComp") {
-      const [a, b] = [args.id, args.from].map((id) => COMPS.find((c) => c.id === id));
-      if (a === b) return { ok: false, error: `'${a.name}' is already that comp.` };
-      const uses = answer("projectPrecomps", {}).data.comps.find((c) => c.id === a.id);
-      const shape = (c) => ({ width: c.width, height: c.height, seconds: c.seconds });
-      return { ok: true, data: { id: b.id, was: a.name, name: b.name, comps: uses.comps, markets: uses.markets,
-        lost: a.words && !b.words ? ["title"] : [], before: shape(a), after: shape(b) } };
+    if (name === "swapPlan") {
+      /* confetti sits in a pre-comp every output uses */
+      const rest = SCREENS.filter((c) => (USES[c.id] || []).some((u) => u[0] === 902) && !args.comps.includes(c.id));
+      return { ok: true, data: { copies: args.id === 902 && rest.length ? [{ id: 40, name: "bg_loop", others: rest.map((c) => c.name) }] : [] } };
+    }
+    if (name === "swapAssets") {
+      const done = args.swaps.map((s) => {
+        let to = s.to ? thing(s.to) : null;
+        const old = thing(s.id);
+        if (s.path) {
+          to = FOOTAGE.find((f) => f.path === s.path);
+          if (!to) {
+            to = { ...old, id: 2000 + FOOTAGE.length, path: s.path, name: s.path.split("/").pop(), missing: false };
+            FOOTAGE.push(to);
+          }
+        }
+        let layers = 0;
+        for (const c of s.comps) for (const u of USES[c] || []) {
+          if (u[0] !== s.id || (s.back && !u[1])) continue;
+          layers++;
+          if (s.back) { to = thing(u[1]); u[0] = u[1]; u.length = 1; } else { u[1] = u[1] || u[0]; u[0] = to.id; if (u[0] === u[1]) u.length = 1; }
+        }
+        return { id: s.id, name: old.name, back: !!s.back, to: to && { id: to.id, name: to.name }, layers, comps: s.comps.map((c) => SCREENS.find((x) => x.id === c).name), markets: [],
+          resized: null, shortBy: to && to.seconds < 5 ? 5 - to.seconds : 0, enlarged: [], animated: [], fitted: 0,
+          lost: old.words && to && !to.words ? ["title"] : [] };
+      });
+      const copies = args.swaps.flatMap((s) => answer("swapPlan", s).data.copies.map((c) => ({ name: c.name, copy: `${c.name} 2` })));
+      return { ok: true, data: { done, copies } };
     }
     if (name === "setPrecomp") {
       const c = COMPS.find((x) => x.id === args.id);
@@ -673,29 +707,13 @@ const Sample = (() => {
          in the folders somebody made for it */
       return { ok: true, data: { footage: FOOTAGE.map((f) => ({ ...f })) } };
     }
-    if (name === "projectFiles") {
-      const live = answers.localised.markets;
-      /* which master comps show each, and so which market comps do */
-      const use = { 901: 5, 902: 2, 907: 5, 903: 1, 908: 3 };
-      return { ok: true, data: { files: FOOTAGE.map((f) => {
-        const mine = OUTPUTS.slice(0, use[f.id] || 0);
-        const shared = f.id === 902 ? live : [];
-        return { ...f, comps: mine.concat(shared.flatMap((m) => mine.map((c) => nameFor(c, m, schemeNow())))), markets: shared.slice() };
-      }) } };
-    }
     if (name === "replaceFootage") {
       const f = FOOTAGE.find((x) => x.id === args.id);
-      if (!f) return { ok: false, error: "That footage is not in this project any more." };
-      const from = args.from && FOOTAGE.find((x) => x.id === args.from);
-      const path = from ? from.path : args.path;
-      if (path === f.path && !f.missing) return { ok: false, error: `'${f.name}' is already that file.` };
-      const uses = answer("projectFiles", {}).data.files.find((x) => x.id === f.id);
-      const before = { width: f.width, height: f.height, seconds: f.still ? 0 : 12 };
+      if (!f.missing) return { ok: false, error: `'${f.name}' is not missing. Swap it instead, and the original is kept.` };
       const was = f.name;
-      const square = /small/.test(path);
-      Object.assign(f, { path, name: path.split("/").pop(), missing: false }, square ? { width: 1080, height: 1080 } : {});
-      return { ok: true, data: { id: f.id, was, path, comps: uses.comps, markets: uses.markets, before,
-        after: { width: f.width, height: f.height, seconds: before.seconds } } };
+      const shape = { width: f.width, height: f.height, seconds: 12 };
+      Object.assign(f, { path: args.path, name: args.path.split("/").pop(), missing: false });
+      return { ok: true, data: { id: f.id, was, path: args.path, comps: [], markets: [], before: shape, after: shape } };
     }
     if (name === "addOptions") {
       const v = answers.getVariables.variables.find((x) => x.name === args.variable);

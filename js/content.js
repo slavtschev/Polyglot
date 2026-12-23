@@ -3,9 +3,9 @@
 
     One table, read two ways, because there are two jobs:
 
-      Project files  the project's own footage, swapped wherever it is
-                   used. It needs no variable and no market, so it is
-                   the whole tab until there are some. See footage.js.
+      Assets       what the comps somebody chose use, swapped in those
+                   comps. It needs no variable and no market, so it is
+                   the whole tab until there are some. See assets.js.
       By market    one market as a form - what a translator's delivery
                    for Denmark fills in, top to bottom.
       Grid         every market down the side and every variable across,
@@ -96,7 +96,7 @@ const Content = (() => {
       for (const cell of state.table.master.cells) pictured(cell);
       for (const row of state.table.rows) for (const cell of row.cells) pictured(cell);
     }
-    if (onProject()) await Footage.load();
+    if (onProject()) await Assets.load();
   }
 
   /* What a cell shows and what it is called, the same way for a file
@@ -177,47 +177,71 @@ const Content = (() => {
     }
     if (state.focusOn) goToField();
     body.appendChild(state.library ? library()
-      : onProject() && !state.market ? projectFiles()
+      : onProject() && !state.market ? assets()
       : (state.market ? oneMarket() : (state.view === "grid" ? grid() : marketList())));
     state.fresh = null;
-    Footage.lit(null);
   }
 
-  /* ---------- the project's own files ---------- */
+  /* ---------- the assets of some comps ---------- */
 
-  function projectFiles() {
+  function assets() {
     const alone = !state.table.rows.length;
+    const top = Assets.picking() ? null : heading("Assets", "What your comps use. Click a picture to swap it; the original stays in the project.");
     return el("div", {}, [
-      alone ? heading("Project files", "Click a picture to change it everywhere it is used.") : null,
-      alone ? gap(2) : topBar(),
+      alone ? top : topBar(),
+      alone && top ? gap(2) : null,
       said(),
-      Footage.view(openSwap, takesFiles),
-      alone ? gap(2) : null,
-      alone ? note("Words and files per market appear here once a market is localised, in Setup.") : null
+      Assets.view(openSwap, takesFiles),
+      alone && !Assets.picking() ? note("Words and files per market appear here once a market is localised, in Setup.") : null
     ]);
   }
 
-  /* The library, for a file in the project rather than a variable. */
+  /* The library, for something in those comps rather than a variable.
+     It starts on the comps with no swap waiting yet: the same picture
+     is often another file in another format. */
   function openSwap(item, dropped) {
-    openLibrary(null, [], false, { item, dropped: dropped || null, whole: !!item.whole });
+    const spoken = new Set(Assets.waitingFor(item.id).flatMap((w) => w.comps));
+    const left = item.comps.filter((c) => !spoken.has(c));
+    openLibrary(null, [], false, { item, dropped: dropped || null, whole: item.whole,
+      comps: new Set(left.length ? left : item.comps), follow: false, plan: [] });
+    askPlan();
   }
 
-  async function swap(file) {
-    const item = state.library.item;
-    state.library = null;
-    state.message = null;
+  /* Which pre-comps would have to be copied, for the comps ticked. */
+  async function askPlan() {
+    const l = state.library;
+    const ticked = [...l.comps];
+    const answer = ticked.length
+      ? await Bridge.call("swapPlan", { id: l.item.id, comps: ticked, markets: l.follow }) : { ok: false };
+    if (state.library !== l || ticked.join() !== [...l.comps].join()) return;
+    l.plan = answer.ok ? answer.data.copies : [];
     App.repaint();
-    const answer = item.whole ? await Bridge.call("replaceComp", { id: item.id, from: file.id })
-      : await Bridge.call("replaceFootage", file.id
-        ? { id: item.id, from: file.id } : { id: item.id, path: file.path });
-    Pics.forgetComps();
-    if (!answer.ok) say(answer.error);
-    else {
-      const s = Footage.says(answer.data, item);
+  }
+
+  /* A swap chosen. It waits with the others until Apply. */
+  function queue(to) {
+    const l = state.library;
+    if (!l.comps.size) { say("Choose at least one comp for it first."); App.repaint(); return; }
+    Assets.wait({ id: l.item.id, to: { ...to, name: to.name || (to.path ? Pics.nameOf(to.path) : "") },
+      comps: [...l.comps], markets: l.follow });
+    state.message = null;
+    closeLibrary();
+  }
+
+  /* A missing file is pointed at again. There is no original to keep,
+     so this is the one change made to the item itself. */
+  async function findMissing() {
+    const item = state.library.item;
+    const got = await Bridge.chooseFiles({ title: `Find ${item.name}`, one: true, types: [], hint: {} });
+    if (got.cancelled) return;
+    const answer = got.ok ? await Bridge.call("replaceFootage", { id: item.id, path: got.paths[0] }) : got;
+    if (answer.ok) {
+      state.library = null;
+      Pics.forgetComps();
+      const s = Assets.foundSays(answer.data);
       say(s.text, s.good);
-    }
-    await load();
-    if (answer.ok) Footage.lit(item.whole ? answer.data.id : item.id);
+      await load();
+    } else say(answer.error);
     App.repaint();
   }
 
@@ -263,7 +287,7 @@ const Content = (() => {
         if (id === "project") reload();
       } });
     return el("div", { class: "bar" }, [
-      el("div", { class: "sg" }, [view("grid", "Grid"), view("market", "By market"), view("project", "Project files")]),
+      el("div", { class: "sg" }, [view("grid", "Grid"), view("market", "By market"), view("project", "Assets")]),
       /* Straight to the chooser, not to Localise's Done screen,
          which lists the markets that exist and offers no way to add
          one. */
@@ -980,7 +1004,7 @@ const Content = (() => {
     state.message = null;
     if (!now) App.repaint();
 
-    const answer = await Bridge.call(l.whole ? "projectComps" : "projectFootage", !l.whole ? {} : (l.item ? { instead: l.item.id } : { variable }));
+    const answer = await Bridge.call(l.whole ? "projectComps" : "projectFootage", !l.whole ? {} : (l.item ? { instead: l.item.id, comps: l.item.comps } : { variable }));
     if (state.library !== l) return;
     l.footage = !answer.ok ? [] : (l.whole ? answer.data.comps.map((c) => ({ ...c, path: `comp:${c.id}` })) : answer.data.footage);
     if (!answer.ok) say(answer.error);
@@ -1023,8 +1047,8 @@ const Content = (() => {
 
     const node = el("div", { class: "library" }, [
       el("button", { class: "back", type: "button", onclick: closeLibrary },
-        [l.item ? "‹ Project files" : (state.market ? `‹ ${state.market}` : "‹ Content")]),
-      l.item ? heading(l.item.name, l.whole ? "Click the pre-comp it should become." : "Click the file it should become, or drop one here.")
+        [l.item ? "‹ Assets" : (state.market ? `‹ ${state.market}` : "‹ Content")]),
+      l.item ? heading(l.item.name, l.whole ? "Choose the pre-comp to use instead." : "Choose the file to use instead, or drop one here.")
         : heading(l.variable, l.whole ? "Click the pre-comp to use." : "Click a file to use it, or drop one here."),
       gap(2),
       said(),
@@ -1094,28 +1118,52 @@ const Content = (() => {
     return [...out.values()];
   }
 
-  /* What a swap reaches, said before it happens. In coral when it goes
-     past the person's own comps into markets. */
+  /* Where a swap goes, chosen and said before it happens. */
   function changes(l) {
-    return el("div", { class: "swap" }, [
-      el("div", { class: "frame" }, [Pics.of(l.item.path, `swap/${l.item.id}`, l.item.missing ? "ghost" : "")]),
-      el("div", {}, [
-        el("p", { class: l.item.markets.length ? "c" : "", text: Footage.reach(l.item) }),
-        el("p", { class: "nt", text: l.item.comps.length
-          ? "All of them change, in one undo step."
-          : "Nothing on screen changes until a comp uses it." }),
-        l.item.comps.length
-          ? el("p", { class: "nt mn", title: l.item.comps.join("\n"),
-              text: l.item.comps.slice(0, 3).join(", ") + (l.item.comps.length > 3 ? ` and ${l.item.comps.length - 3} more` : "") })
-          : null,
-        l.item.own && l.item.own.length
-          ? el("p", { class: "nt", text: `${l.item.own.length > 4 ? `${l.item.own.length} markets have copies` : `${l.item.own.join(", ")} ${l.item.own.length === 1 ? "has a copy" : "have copies"}`} of their own, which stay as they are.` })
-          : null,
-        l.dropped
-          ? el("p", { class: "ready" }, [el("b", { text: Pics.nameOf(l.dropped) }), " is ready. Press Replace it, or choose another below."])
-          : null
-      ])
+    const a = l.item;
+    const every = a.comps.every((c) => l.comps.has(c));
+    const others = Assets.localised().filter((m) => !a.markets.includes(m));
+    return el("div", {}, [
+      el("div", { class: "swap" }, [
+        el("div", { class: "frame" }, [Pics.of(a.path, `swap/${a.id}`, a.missing ? "ghost" : "")]),
+        el("div", {}, [
+          a.missing ? el("p", { class: "c", text: "After Effects cannot find this file." })
+            : el("p", { text: `Used in ${a.comps.length} of the comps you chose.` }),
+          a.missing ? button("Find it…", { small: true, title: "Point After Effects at the file, wherever it is used", onclick: findMissing })
+            : el("p", { class: "nt", text: "Only the layers in the comps ticked below change. The original stays in the project." }),
+          a.was.length ? el("p", { class: "nt", text: `It was swapped in for ${a.was.join(", ")}.` }) : null,
+          l.dropped ? el("p", { class: "ready" }, [el("b", { text: Pics.nameOf(l.dropped) }), " is ready. Press Use it, or choose another below."]) : null
+        ])
+      ]),
+      ...Assets.waitingFor(a.id).map((w) => el("div", { class: "waits-for" }, [
+        el("span", {}, [el("b", { text: w.to.back ? "Back to the original" : w.to.name }), ` waits for ${Assets.list(w.comps.map(Assets.compName))}`]),
+        tool("close", "Do not swap this", () => { Assets.forget(w); App.repaint(); })
+      ])),
+      a.comps.length > 1 ? el("div", { class: "for" }, [
+        el("span", { class: "l", text: "In" }),
+        ...a.comps.map((c) => chip(Assets.compName(c), l.comps.has(c), () => {
+          if (l.comps.has(c)) l.comps.delete(c); else l.comps.add(c);
+          App.repaint();
+          askPlan();
+        })),
+        button(every ? "None" : "All", { small: true, kind: "gh", onclick: () => {
+          l.comps = new Set(every ? [] : a.comps);
+          App.repaint();
+          askPlan();
+        } })
+      ]) : null,
+      a.markets.length ? el("div", { class: "for" }, [
+        el("span", { class: "l", text: "Markets" }),
+        chip(`Also in ${Assets.list(a.markets)}`, l.follow, () => { l.follow = !l.follow; App.repaint(); askPlan(); }),
+        others.length ? el("span", { class: "nt", text: `${Assets.list(others)} ${others.length === 1 ? "shows" : "show"} something else.` }) : null
+      ]) : null,
+      l.plan.length ? el("p", { class: "nt", style: "margin:0 0 14px", text: l.plan.map((c) =>
+        `${c.name} is also used in ${Assets.list(c.others)}, so a copy of it is changed and ${c.others.length === 1 ? "that stays as it is" : "those stay as they are"}.`).join(" ") }) : null
     ]);
+  }
+
+  function chip(text, on, onclick) {
+    return el("button", { class: `flt${on ? " on" : ""}`, type: "button", text, "aria-pressed": on ? "true" : "false", onclick });
   }
 
   /* The markets the next click is for. From one market it starts as
@@ -1225,7 +1273,7 @@ const Content = (() => {
     const on = now.has(f.path);
     const size = f.width ? `${f.width}×${f.height}` : "";
     return el("button", {
-      class: `file${on ? " now" : ""}`, type: "button", disabled: f.missing || f.blocked,
+      class: `file${on ? " now" : ""}`, type: "button", disabled: f.missing || f.blocked || !!(l.item && l.item.id === f.id),
       title: f.blocked ? (l.item ? "It has a comp inside it that this would go into." : `It has the ${l.variable} layer inside it, so it cannot go in its place.`) : (l.whole ? f.name : f.path),
       style: `padding-left:${8 + depth * 16}px`,
       onclick: () => use({ id: f.id, path: f.path, name: f.name })
@@ -1262,7 +1310,7 @@ const Content = (() => {
   /* A click in the library. */
   function use(file) {
     const l = state.library;
-    if (l.item) { swap(file); return; }
+    if (l.item) { queue(file); return; }
     if (!l.markets.size) { say("Choose at least one market for it first."); App.repaint(); return; }
     /* the master's own comp is not a swap: it is going back to it */
     place(l.variable, [...l.markets], l.whole && file.path === masterOf(l.variable).file ? {} : file);
@@ -1286,7 +1334,7 @@ const Content = (() => {
 
   async function bring(variable, markets, paths) {
     if (state.library && state.library.item) {
-      swap({ path: paths[0] });
+      queue({ path: paths[0] });
       return;
     }
     if (paths.length === 1 && markets.length) { place(variable, markets, { path: paths[0] }); return; }
@@ -1359,7 +1407,7 @@ const Content = (() => {
     const got = folder.ok ? await Bridge.fetchLink(link.url.trim(), folder.data.path) : folder;
     link.busy = false;
     if (!got.ok) { link.error = got.error; App.repaint(); return; }
-    if (l.item) await swap({ path: got.path });
+    if (l.item) queue({ path: got.path });
     else await place(l.variable, [...l.markets], { path: got.path });
   }
 
@@ -1531,14 +1579,13 @@ const Content = (() => {
     if (state.library) {
       const l = state.library;
       if (l.item) {
-        const n = l.item.comps.length;
+        const n = l.comps.size;
         return {
-          status: { state: l.dropped ? "warn" : "ink", text: `${n} comp${n === 1 ? "" : "s"} will change` },
+          status: n ? { state: l.dropped ? "warn" : "ok", text: `In ${n} comp${n === 1 ? "" : "s"}` } : { state: "warn", text: "No comp chosen" },
           actions: [
             button("Cancel", { onclick: closeLibrary }),
-            l.dropped
-              ? button("Replace it", { kind: "pri", title: `Use ${Pics.nameOf(l.dropped)}`, onclick: () => swap({ path: l.dropped }) })
-              : null
+            l.item.was.length ? button("Back to original", { title: `Back to ${l.item.was.join(", ")}`, disabled: !n, onclick: () => queue({ back: true }) }) : null,
+            l.dropped ? button("Use it", { kind: "pri", title: `Use ${Pics.nameOf(l.dropped)}`, disabled: !n, onclick: () => queue({ path: l.dropped }) }) : null
           ].filter(Boolean)
         };
       }
@@ -1558,7 +1605,7 @@ const Content = (() => {
     }
 
     if (onProject() && !state.market) {
-      return { status: null, actions: [button("Next: Check", { kind: "pri", arrow: true, onclick: () => App.goToTab("check") })] };
+      return Assets.footer(say, !state.table.rows.length);
     }
 
     if (!state.market && state.view === "grid") {

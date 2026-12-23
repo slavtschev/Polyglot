@@ -171,7 +171,7 @@ fresh({ content: { DE: { title: { text: "Hallo" }, bg: { file: "/f/a.mp4", scale
   [comp("Master_16x9", 7, ["title", "bg"]), comp("DE_Master_16x9", 8, ["title", "bg"])]);
 is("a file that fits is not an item", call("checkItems").data.items.length, 0);
 
-/* ---- a file swapped where it stands ---- */
+/* ---- a missing file, found again ---- */
 {
   const root = {};
   const folder = (name, parentFolder) => ({ name, parentFolder });
@@ -194,25 +194,17 @@ is("a file that fits is not an item", call("checkItems").data.items.length, 0);
     [master, market, inner, clip, other, next]);
   app.project.rootFolder = root;
 
-  const of = (id) => call("projectFiles").data.files.find((f) => f.id === id);
-  is("which comps show it", of(20).comps, ["DE_Master_16x9", "grade"]);
-  is("and the market it reaches", of(20).markets, ["DE"]);
-  is("the master's own reaches none", [of(21).comps, of(21).markets], [["Master_16x9"], []]);
-  is("a missing file refuses", call("replaceFootage", { id: 20, path: "/f/gone.mp4" }).ok, false);
-  is("the same file refuses", call("replaceFootage", { id: 20, path: "/f/clip.mp4" }).ok, false);
-
-  const done = call("replaceFootage", { id: 20, from: 22 });
+  is("one that is there is not found again", call("replaceFootage", { id: 20, path: "/f/next.mp4" }).ok, false);
+  clip.footageMissing = true;
+  is("a file that is not there refuses", call("replaceFootage", { id: 20, path: "/f/gone.mp4" }).ok, false);
+  const done = call("replaceFootage", { id: 20, path: "/f/next.mp4" });
+  is("which comps and markets it is back in", [done.data.comps, done.data.markets], [["DE_Master_16x9", "grade"], ["DE"]]);
   is("swapped", [done.ok, clip.file.fsName, other.file.fsName], [true, "/f/next.mp4", "/f/clip.mp4"]);
   is("the size and length are told", [done.data.before, done.data.after],
     [{ width: 1920, height: 1080, seconds: 10 }, { width: 1080, height: 1080, seconds: 6 }]);
   is("the market's record follows, its scale kept", store().content.DE.bg, { file: "/f/next.mp4", scale: { DE_Master_16x9: 100 } });
   is("a market that does not show it does not", store().content.AT.bg.file, "/f/clip.mp4");
   is("and it joins the variable's files", store().options.bg, [{ name: "next", path: "/f/next.mp4" }]);
-}
-{
-  fresh({ content: {} }, [footage("a.mp4", 5)]);
-  is("nothing set up is needed", call("replaceFootage", { id: 5, path: "/f/b.mp4" }).ok, true);
-  is("and nothing is stored for it", call("projectFiles").data.files.map((f) => f.path), ["/f/b.mp4"]);
 }
 
 /* ---- Logo was a type of its own, and is footage on Fit ---- */
@@ -395,32 +387,6 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
   is("the market's own back, with the words of now", [de.source.id, de.source.layers[0].doc.text], [homely.id, "Tag"]);
   is("and its size and place", [de.box, de.outPoint, store().content.DE.card], [slot.box, 9, undefined]);
 
-  /* everywhere at once */
-  const sub = real(comp("Bug", 65), new AVLayer("logo", footage("bug.png")));
-  const sub2 = real(sized(comp("Bug_v2", 66), 960, 540, { duration: 4 }), words("title", "Two", 30));
-  plain.layers = [new AVLayer("bug", sub)];
-  real(plain, ...plain.layers);
-  app.project.items.push(sub, sub2);
-  call("setPrecomp", { markets: ["DE"], variable: "card", id: 62 });
-  const seen = () => call("projectPrecomps").data.comps;
-  is("what each reaches", seen().find((c) => c.id === 65), { id: 65, name: "Bug", folder: "", comps: ["Sting"], markets: ["DE"], own: [] });
-  is("who has a copy of their own", seen().find((c) => c.id === 60).own, ["DE", "SE"]);
-  is("a comp inside itself refuses", call("replaceComp", { id: 65, from: 62 }).ok, false);
-  is("and is not offered", call("projectComps", { instead: 65 }).data.comps.filter((c) => c.blocked).map((c) => c.name), ["Sting"]);
-  const all = call("replaceComp", { id: 65, from: 66 });
-  is("swapped in every layer", [all.ok, plain.layers[0].source.id, all.data.after], [true, 66, { width: 960, height: 540, seconds: 4 }]);
-  is("words in a comp two markets share part it", [de.source.name, de.source.layers[0].source.name, de.source.layers[0].source.layers[0].doc.text],
-    ["DE_Sting", "DE_Bug_v2", "Tag"]);
-  is("and the original keeps its own", sub2.layers[0].doc.text, "Two");
-  const flat = real(comp("Flat", 67));
-  app.project.items.push(flat);
-  call("setPrecomp", { markets: ["DE"], variable: "card", id: 67 });
-  const out = call("replaceComp", { id: 67, from: 61 });
-  is("a market showing it gets its own copy", [de.source.name, de.source.layers[0].doc.text], ["DE_EndCard_promo", "Tag"]);
-  is("and its record follows", [out.ok, store().content.DE.card.comp, store().content.DE.card.name], [true, 61, "EndCard_promo"]);
-  is("what is no longer connected is said", call("replaceComp", { id: 60, from: 65 }).data.lost, ["title"]);
-  is("the markets' own copies stay", homely.name, "DE_EndCard");
-
   app.project.items.splice(app.project.items.indexOf(promo), 1);
   is("a market's copy outlives the comp it came from", [cell("SE").set, cell("SE").comp.name], [true, "EndCard_promo"]);
   se.source = null;
@@ -459,6 +425,114 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
   const sent = call("addToRenderQueue", { comps: [row(40), row(41)] });
   is("each by its own id", added, [40, 41]);
   is("and neither renders over the other", sent.data.comps.map((c) => c.file), ["/out/End", "/out/End 2"]);
+}
+
+/* ---- assets swapped in the comps somebody chose ---- */
+{
+  const root = {};
+  const dir = (name, parentFolder) => ({ name, parentFolder });
+  const de = dir("Output", dir("DE", dir("Localised", root)));
+  const stock = dir("Stock", root);
+  const still = (name, id, w, h) => Object.assign(sized(footage(name, id), w, h, { duration: 0 }), { parentFolder: stock });
+  const real = (c, ...layers) => {
+    put(c, ...layers);
+    c.duration = c.duration || 10;
+    c.parentFolder = c.parentFolder || root;
+    c.duplicate = () => {
+      const d = real(comp(c.name + " 2"), ...c.layers.map((l) => l.twin()));
+      app.project.items.push(d);
+      return d;
+    };
+    return c;
+  };
+  class ImportOptions { constructor(file) { this.file = file; } }
+  ctx.ImportOptions = ImportOptions;
+  const set = () => {
+    const art = still("art.png", 50, 400, 200);
+    const wide = still("wide.png", 51, 800, 100);
+    const tall = still("tall.png", 52, 100, 400);
+    const clip = Object.assign(sized(footage("clip.mp4", 53), 1920, 1080, { duration: 4 }), { parentFolder: stock });
+    const plate = Object.assign(sized(footage("plate.mp4", 54), 1920, 1080, { duration: 10 }), { parentFolder: stock });
+    const shared = real(comp("Shared", 30), new AVLayer("art in", art, { at: [300, 200] }));
+    const a = real(comp("Master_16x9", 7), new AVLayer("art", art, { at: [300, 200], comment: "◆ logo" }), new AVLayer("pre", shared),
+      new AVLayer("bg", plate, { startTime: 2, inPoint: 3, outPoint: 9 }));
+    const b = real(comp("Other", 9), new AVLayer("pre", shared), new AVLayer("art", art, { at: [300, 200] }));
+    const m = real(comp("DE_Master_16x9", 8), ...a.layers.map((l) => l.twin()));
+    m.parentFolder = de;
+    fresh({ outputs: [{ id: 7, name: "Master_16x9" }], variables: [{ name: "logo", type: "Footage" }], markets: ["DE"], content: {}, options: {},
+      settings: { logo: { forAll: { fit: "Fit" } } }, naming: { place: "prefix", strip: "" } }, [a, b, m, shared, art, wide, tall, clip, plate]);
+    app.project.rootFolder = root;
+    app.project.importFile = (o) => { const f = Object.assign(footage(o.file.name, nextId++), { parentFolder: root }); app.project.items.push(f); return f; };
+    return { art, wide, tall, clip, plate, shared, a, b, m };
+  };
+  const swap = (...swaps) => call("swapAssets", { swaps });
+  const shown = (c) => c.layers.map((l) => l.source.name);
+  const listed = (ids, id) => call("assetsIn", { comps: ids }).data.assets.find((x) => x.id === id);
+
+  let p = set();
+  is("only what is in the chosen comps", call("assetsIn", { comps: [7] }).data.assets.map((x) => x.name), ["art.png", "Shared", "plate.mp4"]);
+  is("and which markets show it too", [listed([7, 9], 50).comps, listed([7], 50).markets], [[7, 9], ["DE"]]);
+  is("a shared pre-comp is said first", call("swapPlan", { id: 50, comps: [7] }).data.copies.map((c) => [c.name, c.others]), [["Shared", ["Other", "DE_Master_16x9"]]]);
+  is("and is not copied when all of it is chosen", call("swapPlan", { id: 50, comps: [7, 9], markets: true }).data.copies, []);
+
+  let done = swap({ id: 50, to: 51, comps: [7] });
+  is("swapped in the chosen comp", [done.error, shown(p.a)], [undefined, ["wide.png", "Shared 2", "plate.mp4"]]);
+  is("inside its own copy of what is shared", [shown(p.a.layers[1].source), shown(p.shared)], [["wide.png"], ["art.png"]]);
+  is("the original is where it was", [p.art.name, p.art.parentFolder.name, app.project.items.includes(p.art)], ["art.png", "Stock", true]);
+  is("other comps and markets untouched", [shown(p.b), shown(p.m)], [["Shared", "art.png"], ["art.png", "Shared", "plate.mp4"]]);
+  is("in the space the first one had", p.a.layers[0].box, [100, 175, 400, 50]);
+  is("told", [done.data.done[0].layers, done.data.copies.length], [2, 1]);
+  is("what it was is known", listed([7], 51).was, ["art.png"]);
+
+  swap({ id: 51, to: 52, comps: [7] });
+  is("a second is measured against the design", p.a.layers[0].box, [275, 100, 50, 200]);
+  is("with no second copy", p.a.layers[1].source.name, "Shared 2");
+  done = swap({ id: 52, back: true, comps: [7] });
+  is("back to the original", [done.data.done[0].to.name, p.a.layers[0].box, shown(p.a.layers[1].source)], ["art.png", [100, 100, 400, 200], ["art.png"]]);
+  is("with nothing left to go back from", [listed([7], 50).was, store().placed], [[], {}]);
+
+  /* two at once that cross over */
+  p = set();
+  p.b.layers[1].source = p.wide;
+  swap({ id: 50, to: 51, comps: [7, 9], markets: true }, { id: 51, to: 50, comps: [7, 9] });
+  is("two swapped for each other", [p.a.layers[0].source.name, p.b.layers[1].source.name], ["wide.png", "art.png"]);
+
+  /* a copy made after a swap in the same step keeps that swap */
+  p = set();
+  p.shared.layers.push(new AVLayer("w", p.tall, { index: 2 }));
+  swap({ id: 50, to: 51, comps: [7, 9], markets: true }, { id: 52, to: 53, comps: [7] });
+  is("a later copy keeps the earlier swap", [shown(p.a.layers[1].source), shown(p.shared)], [["wide.png", "clip.mp4"], ["wide.png", "tall.png"]]);
+
+  /* markets */
+  p = set();
+  done = swap({ id: 50, to: 51, comps: [7], markets: true });
+  is("markets follow when asked", [done.data.done[0].markets, p.m.layers[0].source.name, p.m.layers[0].box], [["DE"], "wide.png", [100, 175, 400, 50]]);
+  call("setFile", { market: "DE", variable: "logo", id: 52 });
+  is("a market's own file still fits the design", p.m.layers[0].box, [275, 100, 50, 200]);
+  is("and is not swapped with the master", [swap({ id: 51, to: 50, comps: [7], markets: true }).ok, p.m.layers[0].source.name], [true, "tall.png"]);
+  p = set();
+  swap({ id: 50, to: 51, comps: [7], markets: true });
+  call("setFile", { market: "DE", variable: "logo", id: 52 });
+  call("setFile", { market: "DE", variable: "logo", path: null });
+  is("the master's, for a market, is the swapped one", [p.m.layers[0].source.name, p.m.layers[0].box], ["wide.png", [100, 175, 400, 50]]);
+  swap({ id: 51, back: true, comps: [7], markets: true });
+  is("and both go back", [p.a.layers[0].source.name, p.m.layers[0].source.name, p.m.layers[0].box], ["art.png", "art.png", [100, 100, 400, 200]]);
+
+  /* time, uploads, refusals */
+  p = set();
+  done = swap({ id: 54, to: 53, comps: [7] });
+  is("a clip stays where it was in time", [p.a.layers[2].startTime, p.a.layers[2].inPoint], [2, 3]);
+  is("and a short one is said", done.data.done[0].shortBy, 3);
+  swap({ id: 50, path: "/f/new.png", comps: [7] });
+  is("an upload is a new item beside the original", [p.a.layers[0].source.name, p.a.layers[0].source.parentFolder.name, p.art.file.name], ["new.png", "Stock", "art.png"]);
+  const before = shown(p.a);
+  is("one bad swap stops them all", [swap({ id: 53, to: 54, comps: [7] }, { id: 50, path: "/f/gone.png", comps: [7] }).ok, shown(p.a)], [false, before]);
+  p = set();
+  is("a comp inside itself refuses", swap({ id: 30, to: 7, comps: [7] }).ok, false);
+  is("and is not offered", call("projectComps", { instead: 30, comps: [7] }).data.comps.filter((c) => c.blocked).map((c) => c.name), ["Master_16x9"]);
+  const fine = real(comp("Fine", 31));
+  app.project.items.push(fine);
+  is("a pre-comp is swapped the same way", [swap({ id: 30, to: 31, comps: [9] }).ok, shown(p.b)], [true, ["Fine", "art.png"]]);
 }
 
 console.log(fails ? `Host: ${fails} failed` : "Host: all assertions passed");

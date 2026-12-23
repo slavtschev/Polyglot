@@ -1086,6 +1086,20 @@ textarea.in::placeholder { color: var(--ink-3); opacity: .75; }
 .swap > div:last-child { min-width: 0; }
 .swap p { margin: 0 0 5px; font-size: 13px; line-height: 1.4; }
 .swap p.c { color: var(--coral); }
+.working { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.working > div { min-width: 0; font-size: 13px; }
+.working b { display: block; font-weight: 600; }
+.working span { display: block; margin-top: 3px; font: 500 11px/1.3 var(--font-mono); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.working .b { flex: none; }
+/* old and new, side by side, until it is applied */
+.tile .frame.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.tile .frame.pair .pic { position: relative; min-width: 0; height: 100%; }
+.tile .frame.pair .pic:first-child { opacity: .45; }
+.tile .frame .undo { display: grid; place-items: center; font-size: 20px; color: var(--ink-2); }
+.tile .in-folder.next { color: var(--ink); }
+.waits-for { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.waits-for b { color: var(--ink); font-weight: 600; }
+.for .nt { margin: 0; font-size: 12px; }
 .swap p.ready { margin: 9px 0 0; }
 .swap p.mn { font-size: 11px; margin: 0; overflow-wrap: anywhere; }
 

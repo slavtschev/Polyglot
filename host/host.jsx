@@ -194,6 +194,7 @@ var PGHost = (function () {
 #include "content.jsx"
 #include "precomps.jsx"
 #include "footage.jsx"
+#include "assets.jsx"
 #include "check.jsx"
 #include "export.jsx"
 
