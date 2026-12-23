@@ -1074,6 +1074,7 @@ const Sample = (() => {
         return { ok: false, error: `${args.code} has been localised. Remove its comps first.` };
       }
       answers.customMarkets = answers.customMarkets.filter((m) => m.code !== args.code);
+      delete answers.fontSettings.marketFonts[args.code];
       return { ok: true, data: { markets: answers.customMarkets } };
     }
     if (name === "localisePlan") {

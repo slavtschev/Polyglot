@@ -131,6 +131,15 @@ Board D-07, rebuilding the comps from the master, is not built. Removing
 is: a market at a time from the "Already localised" list, or all of them
 at once.
 
+## Markets, and where they are made
+
+A market that Polyglot does not list can be made in Organise, with its
+font, or in Localise. Both write the same list in the project, and
+Localise shows the project's own first. Organise lists them with or
+without a font; removing one there takes its font with it, and is not
+offered once the market has comps. A code that is already listed is not
+refused into a dead end: the form offers to set that market's font.
+
 ## The way through, and the way in
 
 Setup's rail, the numbers on the tabs and the Next buttons are the

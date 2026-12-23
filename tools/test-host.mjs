@@ -215,6 +215,19 @@ is("a file that fits is not an item", call("checkItems").data.items.length, 0);
   is("and nothing is stored for it", call("projectFiles").data.files.map((f) => f.path), ["/f/b.mp4"]);
 }
 
+/* ---- a market made in Organise takes its font when it goes ---- */
+{
+  fresh({ customMarkets: [], markets: [], marketFonts: {}, marketFontsPS: {} }, []);
+  is("a market is made", call("addCustomMarket", { code: "NORD", name: "Nordics" }).ok, true);
+  const d = store();
+  d.marketFonts = { NORD: "Inter", SE: "Inter" };
+  d.marketFontsPS = { NORD: "Inter-Regular", SE: "Inter-Regular" };
+  fresh(d, []);
+  is("and forgotten", call("forgetCustomMarket", { code: "NORD" }).data.markets, []);
+  is("its font with it, nobody else's", [store().marketFonts, store().marketFontsPS],
+    [{ SE: "Inter" }, { SE: "Inter-Regular" }]);
+}
+
 /* ---- any comp can be sent, and two of one name are two ---- */
 {
   const added = [];

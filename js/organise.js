@@ -35,6 +35,7 @@ const Organise = (() => {
     forgot: null,        /* what was, in words */
     chosen: new Set(),   /* the stored items ticked, by id */
     anchor: null,
+    made: null,          /* a market just added, to show which row it is */
     opened: {}           /* the kinds of thing unfolded */
   };
 
@@ -262,7 +263,23 @@ const Organise = (() => {
     await App.refresh();
   }
 
+  /* The chooser is a screen of its own, so it opens at its top. Drawn
+     as part of the page it kept the page's scroll, and since Fonts is
+     far down that page it opened in the middle of the list. */
+  function screen() {
+    return state.picking ? `fonts:${state.picking.stage}` : "";
+  }
+
+  /* The cursor waits in the screen's first field. */
+  function focusFirst() {
+    setTimeout(() => {
+      const field = document.querySelector("#body input");
+      if (field) field.focus();
+    }, 0);
+  }
+
   function onEnter() {
+    state.picking = null;
     state.forgot = null;
     state.forgetting = null;
     state.chosen.clear();
@@ -387,10 +404,13 @@ const Organise = (() => {
 
   function fontsSection() {
     const { defaultFont, marketFonts } = state.settings;
-    const markets = Object.keys(marketFonts).sort();
+    /* the project's own markets are here with or without a font: this is
+       where they are made, so this is where they are seen */
+    const own = Markets.all().filter((m) => m.own).map((m) => m.code);
+    const markets = [...new Set([...Object.keys(marketFonts), ...own])].sort();
 
     const children = [
-      heading("Fonts", "Used for all connected text. A market can use a different font."),
+      heading("Fonts and markets", "Fonts are used for all connected text. A market can have its own."),
       gap(2),
       label("Default font"),
       gap()
@@ -422,18 +442,19 @@ const Organise = (() => {
         ? "Every connected text layer is set in this font, in the weight it was designed in where the family has one. A market below can use a different one."
         : "Without a default font Polyglot writes the words and leaves each layer in the font it already has."));
 
-    children.push(gap(3), label("Market fonts"), gap());
+    children.push(gap(3), label("Markets"), gap());
 
     if (markets.length === 0) {
       children.push(note("No market fonts yet. Markets not listed use the default font."));
     } else {
       markets.forEach((market, i) => {
-        children.push(fontRow(market, marketFonts[market], i === markets.length - 1));
+        children.push(fontRow(market, marketFonts[market] || null, i === markets.length - 1));
       });
     }
 
     children.push(el("div", { class: "row-end" }, [
-      button("+ Add market font", { small: true, onclick: () => openChooser("") })
+      button("+ Market font", { small: true, title: "Give a market a font of its own", onclick: () => openChooser("") }),
+      button("+ New market", { small: true, title: "Add a market Polyglot does not list", onclick: () => openMaker("") })
     ]));
     children.push(gap(2), note("Markets not listed use the default font."));
 
@@ -445,13 +466,17 @@ const Organise = (() => {
      button of its own, because hunting for Remove inside the chooser is
      not an answer to "how do I undo this". */
   function fontRow(market, font, last) {
-    return el("div", { class: `r${last ? " last" : ""}` }, [
+    /* a market made here goes when it is removed, until it has comps */
+    const goes = Markets.isOwn(market) && !(state.settings.markets || []).includes(market);
+    return el("div", { class: `r${last ? " last" : ""}${state.made === market ? " fresh" : ""}` }, [
       el("button", { class: "lk", type: "button", onclick: () => openChooser(market) }, [
         el("span", { class: "mn", text: market, style: "font-weight:600;margin-right:10px" }),
         document.createTextNode(marketName(market))
       ]),
-      el("span", { class: "m", text: font }),
-      button("Remove", { small: true, kind: "gh", onclick: () => clearMarketFont(market) })
+      el("span", { class: "m", text: font || "default font" }),
+      goes
+        ? button("Remove", { small: true, kind: "gh", title: `Remove the market ${market} from this project`, onclick: () => removeMarket(market) })
+        : (font ? button("Remove", { small: true, kind: "gh", title: `Set ${market} in the default font again`, onclick: () => clearMarketFont(market) }) : null)
     ]);
   }
 
@@ -468,9 +493,120 @@ const Organise = (() => {
       stage: market === "" ? "market" : "font",
       query: "",
       chosen: null,
-      adding: false,
-      error: null
+      making: null         /* {code, name, font} while a market is being made */
     };
+    App.repaint();
+    focusFirst();
+  }
+
+  /* ---------- a new market, with its font ---------- */
+
+  function openMaker(code) {
+    state.error = null;
+    state.picking = { market: null, stage: "make", query: "", chosen: null,
+                      making: { code: code || "", name: "", font: null, busy: false } };
+    App.repaint();
+    focusFirst();
+  }
+
+  function marketMaker(pick) {
+    const d = pick.making;
+    const why = Markets.whyNot(d.code, d.name);
+    const clash = Markets.all().find((m) => m.code.toLowerCase() === d.code.trim().toLowerCase());
+    const typed = (key) => (e) => { d[key] = e.target.value; state.error = null; App.repaint(); };
+    const go = (e) => { if (e.key === "Enter" && !Markets.whyNot(d.code, d.name)) makeMarket(pick); };
+
+    return el("div", {}, [
+      heading("New market", "It joins this project's markets, so Localise offers it too."),
+      gap(2),
+      el("div", { class: "make-market" }, [
+        el("label", {}, [
+          el("span", { class: "l", text: "Code" }),
+          el("input", { class: "in v mn", type: "text", placeholder: "NORD", maxlength: "12", value: d.code,
+            "data-keep-focus": "make:code", oninput: typed("code"), onkeydown: go })
+        ]),
+        el("label", {}, [
+          el("span", { class: "l", text: "Name" }),
+          el("input", { class: "in v", type: "text", placeholder: "Nordics", value: d.name,
+            "data-keep-focus": "make:name", oninput: typed("name"), onkeydown: go })
+        ])
+      ]),
+      gap(),
+      /* why the button is off, once something has been typed */
+      note(d.code && why && (d.name || why !== "A market needs a name.") ? why
+        : "The code becomes part of every comp name, so keep it short."),
+      /* already on the list: the font is what is left to do for it */
+      clash ? gap() : null,
+      clash ? el("div", { class: "chips" }, [button(`Set a font for ${clash.name}`, { small: true, onclick: () => {
+        state.error = null;
+        const font = d.font;
+        state.picking = { market: clash.code, stage: "font", query: "", chosen: font, making: null };
+        App.repaint();
+        focusFirst();
+      } })]) : null,
+      gap(3),
+      label("Font"),
+      gap(),
+      el("div", { class: "pair" }, [
+        select(d.font, {
+          placeholder: "The default font",
+          onclick: () => {
+            state.error = null;
+            pick.stage = "font";
+            pick.query = "";
+            pick.chosen = d.font;
+            App.repaint();
+            focusFirst();
+          }
+        }),
+        d.font ? button("Remove", { small: true, kind: "gh", onclick: () => { d.font = null; App.repaint(); } }) : null
+      ]),
+      gap(),
+      note("Leave it as it is and the market uses the default font. It can be changed at any time.")
+    ]);
+  }
+
+  /* The market first, then its font. Were the font refused, the market
+     would still be there: the row is on the page with the reason above
+     it, and the font can be chosen again from it. */
+  async function makeMarket(pick) {
+    const d = pick.making;
+    if (d.busy) return;
+    d.busy = true;
+    state.error = null;
+    App.repaint();
+
+    const code = d.code.trim();
+    const made = await Markets.add(code, d.name);
+    d.busy = false;
+    if (!made.ok) { state.error = made.error; App.repaint(); return; }
+
+    if (d.font) {
+      const set = await Bridge.call("setMarketFont", Object.assign({ market: code }, choiceOf(d.font)));
+      if (!set.ok) state.error = `${code} was added, but its font was not set. ${set.error}`;
+    }
+    state.picking = null;
+    state.made = code;
+    await reload();
+    App.repaint();
+    state.made = null;
+  }
+
+  /* What is shown, read again, with an error that is on screen kept. */
+  async function reload() {
+    const said = state.error;
+    await load();
+    state.error = said || state.error;
+  }
+
+  function choiceOf(font) {
+    return state.fonts.available ? { family: font } : { postScriptName: font };
+  }
+
+  async function removeMarket(code) {
+    const answer = await Markets.forget(code);
+    state.error = answer.ok ? null : answer.error;
+    await reload();
     App.repaint();
   }
 
@@ -491,12 +627,13 @@ const Organise = (() => {
       return !q || m.toLowerCase().includes(q) || marketName(m).toLowerCase().includes(q);
     });
 
-    const list = codes.slice(0, 40).map((code) => {
+    const list = codes.map((code) => {
       const node = row({ as: "button", text: "", onclick: () => {
         pick.market = code;
         pick.stage = "font";
         pick.query = "";
         App.repaint();
+        focusFirst();
       } });
       clear(node.querySelector(".label"));
       node.querySelector(".label").append(
@@ -506,69 +643,32 @@ const Organise = (() => {
       return node;
     });
 
-    /* A market nobody has heard of yet. Fonts are often the first
-       thing set for a new market - the words cannot be typed until
-       they can be read - so it can be added from here rather than
-       only from Localise. */
+    /* What was typed starts the new market off, where it can be a code. */
     const typed = pick.query.trim();
-    const spare = typed && !codes.some((c) => c.toLowerCase() === typed.toLowerCase())
-      ? Markets.whyNot(typed.toUpperCase(), typed.toUpperCase())
-      : "not asked";
+    const code = Markets.whyNot(typed, "x") === null ? typed.toUpperCase() : "";
 
     return el("div", {}, [
       heading("Which market?", "The font you choose next is used for this market only."),
       gap(2),
-      search("Search markets, or type a new code", (e) => { pick.query = e.target.value; App.repaint(); }, pick.query),
+      search("Search markets", (e) => { pick.query = e.target.value; App.repaint(); }, pick.query),
       gap(2),
       el("div", {}, list.length ? list : [note(typed ? `No market matches “${typed}”.` : "Every market Polyglot knows already has a font.")]),
-      pick.error ? el("div", { class: "msg bad", style: "margin-top:10px" }, [pick.error]) : null,
-      spare === null
-        ? el("div", { style: "margin-top:10px" }, [
-            el("div", { class: "chips" }, [
-              button(pick.adding ? "Adding…" : `Add ${typed.toUpperCase()}`, {
-                small: true, kind: "pri", disabled: !!pick.adding,
-                onclick: () => addMarketForFont(pick, typed.toUpperCase())
-              })
-            ]),
-            gap(),
-            note("It joins this project's markets, so Localise and Content have it too.")
-          ])
-        : null,
-      typeof spare === "string" && spare !== "not asked" && !list.length
-        ? note(spare)
-        : null,
-      gap(2),
-      note("Markets not listed here use the default font.")
+      list.length ? null : gap(2),
+      list.length ? null : el("div", { class: "chips" }, [
+        button(code ? `+ New market ${code}` : "+ New market", { small: true, onclick: () => openMaker(code) })])
     ]);
   }
 
-  /* Add it to the project, then carry straight on to the font: the
-     person came here to set one. */
-  async function addMarketForFont(pick, code) {
-    pick.adding = true;
-    pick.error = null;
-    App.repaint();
-
-    const answer = await Markets.add(code, code);
-    pick.adding = false;
-    if (!answer.ok) {
-      pick.error = answer.error;
-      App.repaint();
-      return;
-    }
-    pick.market = code;
-    pick.stage = "font";
-    pick.query = "";
-    App.repaint();
-  }
+  /* each row is drawn in its own font, which is slow by the thousand */
+  const SHOWN = 40;
 
   function fontChooser() {
     const pick = state.picking;
-    if (pick.stage === "market") {
-      return marketChooser(pick);
-    }
+    if (pick.stage === "market") return marketChooser(pick);
+    if (pick.stage === "make") return marketMaker(pick);
     const forMarket = pick.market !== null && pick.market !== "";
-    const forWhat = forMarket
+    const forWhat = pick.making ? `For ${pick.making.name.trim() || pick.making.code.trim() || "the new market"}.`
+      : forMarket
       ? `For ${marketName(pick.market)} (${pick.market}).`
       : "The default font for all connected text.";
 
@@ -581,7 +681,7 @@ const Organise = (() => {
 
     const inUse = fontsInUse();
     const sample = specimenFor(pick.market);
-    const list = families.slice(0, 40).map((f) => {
+    const list = families.slice(0, SHOWN).map((f) => {
       const node = row({
         as: "button",
         text: f.family,
@@ -601,6 +701,11 @@ const Organise = (() => {
     return el("div", {}, [
       heading("Choose a font", forWhat),
       gap(2),
+      /* first, and staying put: two thousand families are searched, not
+         scrolled */
+      el("div", { class: "stay" }, [
+        search("Search installed fonts", (e) => { pick.query = e.target.value; App.repaint(); }, pick.query)]),
+      gap(2),
       inUse.length && !pick.query ? label("Already in this project") : null,
       inUse.length && !pick.query ? gap() : null,
       inUse.length && !pick.query
@@ -616,11 +721,13 @@ const Organise = (() => {
           }))
         : null,
       inUse.length && !pick.query ? gap(3) : null,
-      search("Search installed fonts", (e) => { pick.query = e.target.value; App.repaint(); }, pick.query),
-      gap(2),
+      inUse.length && !pick.query ? label("Installed fonts") : null,
+      inUse.length && !pick.query ? gap() : null,
       el("div", {}, list.length ? list : [note("No installed font matches that.")]),
       gap(2),
-      note("Only installed fonts are listed.")
+      note(families.length > SHOWN
+        ? `The first ${SHOWN} of ${families.length}. Search to find the others.`
+        : "Only installed fonts are listed.")
     ]);
   }
 
@@ -711,7 +818,12 @@ const Organise = (() => {
     if (state.picking) {
       const pick = state.picking;
       const cancel = button("Cancel", {
-        onclick: () => { state.picking = null; App.repaint(); }
+        onclick: () => {
+          state.error = null;
+          /* back out of the font to the market it was for */
+          if (pick.making && pick.stage === "font") pick.stage = "make"; else state.picking = null;
+          App.repaint();
+        }
       });
 
       /* choosing the market is a step of its own: nothing to confirm,
@@ -720,10 +832,16 @@ const Organise = (() => {
         return { status: null, actions: [cancel] };
       }
 
+      if (pick.stage === "make") {
+        const d = pick.making;
+        return { status: null, actions: [cancel, button(d.busy ? "Adding…" : "Add market", {
+          kind: "pri", disabled: d.busy || !!Markets.whyNot(d.code, d.name), onclick: () => makeMarket(pick) })] };
+      }
+
       const actions = [cancel];
       const current = (state.settings.marketFonts || {})[pick.market];
       if (pick.market && current) {
-        actions.push(button("Remove", { onclick: () => clearMarketFont(pick.market) }));
+        actions.push(button("Use default", { title: "Set this market in the default font again", onclick: () => clearMarketFont(pick.market) }));
       }
       actions.push(button("Use font", {
         kind: "pri",
@@ -761,7 +879,15 @@ const Organise = (() => {
       return;
     }
 
-    const choice = byName ? { postScriptName: typed } : { family: pick.chosen };
+    /* a market still being made has nowhere to keep it yet */
+    if (pick.making) {
+      pick.making.font = byName ? typed : pick.chosen;
+      pick.stage = "make";
+      App.repaint();
+      return;
+    }
+
+    const choice = choiceOf(byName ? typed : pick.chosen);
     const answer = forMarket
       ? await Bridge.call("setMarketFont", Object.assign({ market: pick.market }, choice))
       : await Bridge.call("setDefaultFont", choice);
@@ -832,8 +958,8 @@ const Organise = (() => {
   }
 
   function marketName(code) {
-    return Markets.nameOf(String(code).toUpperCase());
+    return Markets.nameOf(String(code));
   }
 
-  return { load, render, footer, onEnter, title: "Organise" };
+  return { load, render, footer, onEnter, screen, title: "Organise" };
 })();

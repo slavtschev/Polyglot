@@ -863,6 +863,14 @@ var PGLocalised = {};
                     }
                 }
                 d.customMarkets = kept;
+                /* its font goes with it: a market that is not there
+                   has no text to set */
+                if (d.marketFonts) {
+                    delete d.marketFonts[code];
+                }
+                if (d.marketFontsPS) {
+                    delete d.marketFontsPS[code];
+                }
             });
             return PGHost.ok({ markets: after.customMarkets });
         });

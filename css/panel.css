@@ -519,6 +519,12 @@ select.in:focus { outline: 0; border-color: var(--lime); box-shadow: 0 0 0 3px v
 .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 /* a field with one action beside it, the field taking the room */
+/* a search that stays at the top while its list scrolls */
+.stay { position: sticky; top: 0; z-index: 5; margin: 0 -4px; padding: 6px 4px; background: var(--panel); box-shadow: 0 -14px 0 var(--panel); }
+.make-market { display: flex; gap: 8px; }
+.make-market label { flex: 1; min-width: 0; }
+.make-market label:first-child { flex: none; width: 92px; }
+.make-market .l { display: block; margin-bottom: 8px; }
 .pair { display: flex; gap: 8px; align-items: center; }
 .pair > .in { flex: 1 1 auto; min-width: 0; }
 

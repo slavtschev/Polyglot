@@ -114,7 +114,10 @@ const Localise = (() => {
       ]);
     }
 
-    const shown = state.markets.filter((m) => Markets.matches(m, state.query));
+    /* The project's own first: they were added to be used, and under
+       the whole catalogue they were a long scroll away. */
+    const shown = state.markets.filter((m) => Markets.matches(m, state.query))
+      .sort((a, b) => (b.own ? 1 : 0) - (a.own ? 1 : 0));
 
     return el("div", {}, [
       heading("Choose the markets", "Search for a country or language, or add a group."),
@@ -220,7 +223,7 @@ const Localise = (() => {
         el("div", { style: "flex:1" }, [name])
       ]),
       gap(2),
-      note("The code becomes part of every comp name, so keep it short: MENA, CL, EE. The name is only ever read in the panel. It is saved in this project, not in Polyglot, so it travels with the file."),
+      note("The code becomes part of every comp name, so keep it short: NORD, QC. The name is only ever read in the panel. It is saved in this project, not in Polyglot, so it travels with the file."),
       d.error ? gap(2) : null,
       d.error ? problem(d.error) : null,
       gap(2),
