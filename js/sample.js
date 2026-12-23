@@ -478,7 +478,22 @@ const Sample = (() => {
        "small" stands for a file smaller than the layer, which is the
        state Check cares about. The rules around it are the host's. */
     if (name === "projectComps") {
-      return { ok: true, data: { comps: COMPS.map((c) => ({ ...c, blocked: c.name.startsWith("BlackFriday") && !!args.variable })) } };
+      return { ok: true, data: { comps: COMPS.map((c) => ({ ...c, blocked: c.name.startsWith("BlackFriday") })) } };
+    }
+    if (name === "projectPrecomps") {
+      const live = answers.localised.markets;
+      return { ok: true, data: { comps: COMPS.filter((c) => [71, 40].includes(c.id)).map((c) => ({
+        id: c.id, name: c.name, folder: c.folder,
+        comps: c.words ? OUTPUTS : OUTPUTS.concat(live.flatMap((m) => OUTPUTS.map((o) => nameFor(o, m, schemeNow())))),
+        markets: c.words ? [] : live.slice(), own: c.words ? live.slice() : [] })) } };
+    }
+    if (name === "replaceComp") {
+      const [a, b] = [args.id, args.from].map((id) => COMPS.find((c) => c.id === id));
+      if (a === b) return { ok: false, error: `'${a.name}' is already that comp.` };
+      const uses = answer("projectPrecomps", {}).data.comps.find((c) => c.id === a.id);
+      const shape = (c) => ({ width: c.width, height: c.height, seconds: c.seconds });
+      return { ok: true, data: { id: b.id, was: a.name, name: b.name, comps: uses.comps, markets: uses.markets,
+        lost: a.words && !b.words ? ["title"] : [], before: shape(a), after: shape(b) } };
     }
     if (name === "setPrecomp") {
       const c = COMPS.find((x) => x.id === args.id);

@@ -395,6 +395,32 @@ const sized = (item, width, height, over = {}) => Object.assign(item, { width, h
   is("the market's own back, with the words of now", [de.source.id, de.source.layers[0].doc.text], [homely.id, "Tag"]);
   is("and its size and place", [de.box, de.outPoint, store().content.DE.card], [slot.box, 9, undefined]);
 
+  /* everywhere at once */
+  const sub = real(comp("Bug", 65), new AVLayer("logo", footage("bug.png")));
+  const sub2 = real(sized(comp("Bug_v2", 66), 960, 540, { duration: 4 }), words("title", "Two", 30));
+  plain.layers = [new AVLayer("bug", sub)];
+  real(plain, ...plain.layers);
+  app.project.items.push(sub, sub2);
+  call("setPrecomp", { markets: ["DE"], variable: "card", id: 62 });
+  const seen = () => call("projectPrecomps").data.comps;
+  is("what each reaches", seen().find((c) => c.id === 65), { id: 65, name: "Bug", folder: "", comps: ["Sting"], markets: ["DE"], own: [] });
+  is("who has a copy of their own", seen().find((c) => c.id === 60).own, ["DE", "SE"]);
+  is("a comp inside itself refuses", call("replaceComp", { id: 65, from: 62 }).ok, false);
+  is("and is not offered", call("projectComps", { instead: 65 }).data.comps.filter((c) => c.blocked).map((c) => c.name), ["Sting"]);
+  const all = call("replaceComp", { id: 65, from: 66 });
+  is("swapped in every layer", [all.ok, plain.layers[0].source.id, all.data.after], [true, 66, { width: 960, height: 540, seconds: 4 }]);
+  is("words in a comp two markets share part it", [de.source.name, de.source.layers[0].source.name, de.source.layers[0].source.layers[0].doc.text],
+    ["DE_Sting", "DE_Bug_v2", "Tag"]);
+  is("and the original keeps its own", sub2.layers[0].doc.text, "Two");
+  const flat = real(comp("Flat", 67));
+  app.project.items.push(flat);
+  call("setPrecomp", { markets: ["DE"], variable: "card", id: 67 });
+  const out = call("replaceComp", { id: 67, from: 61 });
+  is("a market showing it gets its own copy", [de.source.name, de.source.layers[0].doc.text], ["DE_EndCard_promo", "Tag"]);
+  is("and its record follows", [out.ok, store().content.DE.card.comp, store().content.DE.card.name], [true, 61, "EndCard_promo"]);
+  is("what is no longer connected is said", call("replaceComp", { id: 60, from: 65 }).data.lost, ["title"]);
+  is("the markets' own copies stay", homely.name, "DE_EndCard");
+
   app.project.items.splice(app.project.items.indexOf(promo), 1);
   is("a market's copy outlives the comp it came from", [cell("SE").set, cell("SE").comp.name], [true, "EndCard_promo"]);
   se.source = null;

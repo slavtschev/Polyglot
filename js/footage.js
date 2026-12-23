@@ -3,7 +3,8 @@
 
     Changing a file without localising anything: every file in the
     project as a picture, and swapping one swaps it wherever it is used.
-    Nothing here needs a variable or a market, so it is all Content
+    Whole pre-comps are swapped the same way, on the other side of the
+    Files and Pre-comps switch. Nothing here needs a variable or a market, so it is all Content
     shows while there are none, and one of its three views after that.
 
     The files it could become are Content's own library, given a file to
@@ -14,12 +15,23 @@ const Footage = (() => {
 
   const { el, note, gap } = UI;
 
-  let state = { files: null, error: null, find: "", unused: false, fresh: null };
+  let state = { files: null, error: null, kind: "files", find: "", unused: false, fresh: null };
 
   async function load() {
-    const answer = await Bridge.call("projectFiles");
+    const comps = state.kind === "comps";
+    const answer = await Bridge.call(comps ? "projectPrecomps" : "projectFiles");
+    if (comps !== (state.kind === "comps")) return;
     state.error = answer.ok ? null : answer.error;
-    state.files = answer.ok ? answer.data.files : [];
+    state.files = !answer.ok ? []
+      : (comps ? answer.data.comps.map((c) => ({ ...c, whole: true, path: `comp:${c.id}` })) : answer.data.files);
+  }
+
+  async function turnTo(kind) {
+    if (state.kind === kind) return;
+    Object.assign(state, { kind, files: null, find: "", unused: false });
+    App.repaint();
+    await load();
+    App.repaint();
   }
 
   /* "5 comps, DE and AT among them", which is said before a swap. */
@@ -34,7 +46,13 @@ const Footage = (() => {
   function view(open, takesFiles) {
     if (state.error) return UI.problem(state.error);
     if (!state.files) return note("Reading the project…");
-    if (!state.files.length) return note("No footage in this project yet.");
+    const comps = state.kind === "comps";
+    const kinds = el("div", { class: "sg", style: "margin-bottom:12px" }, [["files", "Files"], ["comps", "Pre-comps"]].map(([id, text]) =>
+      el("button", { class: state.kind === id ? "on" : "", type: "button", text,
+        "aria-pressed": state.kind === id ? "true" : "false", onclick: () => turnTo(id) })));
+    if (!state.files.length) {
+      return el("div", {}, [kinds, note(comps ? "No comp is used inside another yet." : "No footage in this project yet.")]);
+    }
 
     const q = state.find.trim().toLowerCase();
     const idle = state.files.filter((f) => !f.comps.length).length;
@@ -45,10 +63,11 @@ const Footage = (() => {
     files.sort((a, b) => a.folder.toLowerCase().localeCompare(b.folder.toLowerCase()) || a.name.localeCompare(b.name));
 
     return el("div", {}, [
+      kinds,
       el("div", { class: "bar" }, [
         el("input", {
-          class: "in v", type: "search", placeholder: "Find a file, folder or comp", value: state.find,
-          "aria-label": "Find a file", "data-keep-focus": "footage:find",
+          class: "in v", type: "search", placeholder: comps ? "Find a pre-comp or folder" : "Find a file, folder or comp", value: state.find,
+          "aria-label": comps ? "Find a pre-comp" : "Find a file", "data-keep-focus": "footage:find",
           oninput: (e) => { state.find = e.target.value; App.repaint(); }
         }),
         idle && idle < state.files.length
@@ -68,13 +87,13 @@ const Footage = (() => {
     const node = el("div", {
       class: `tile${f.missing ? " no" : ""}${state.fresh === f.id ? " fresh" : ""}`, role: "button", tabindex: "0",
       "data-keep-focus": `footage:${f.id}`,
-      "aria-label": `Replace ${f.name}`, title: `${f.path}\n${reach(f)}`,
+      "aria-label": `Replace ${f.name}`, title: `${f.whole ? f.name : f.path}\n${reach(f)}`,
       onclick: () => open(f),
       onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(f); } }
     }, [
       el("div", { class: "frame" }, [
         Pics.of(f.path, `project/${f.id}`, f.missing ? "ghost" : ""),
-        el("span", { class: "act", text: f.missing ? "Find" : "Replace" })
+        el("span", { class: "act", text: f.missing ? "Find" : (f.whole ? "Swap" : "Replace") })
       ]),
       el("div", { class: "cap" }, [
         el("b", { text: f.name }),
@@ -83,6 +102,7 @@ const Footage = (() => {
       ]),
       el("div", { class: "in-folder", text: f.folder ? `${f.folder} /` : "Not in a folder" })
     ]);
+    if (f.whole) return node;
     /* A file let go here is not swapped in at once: what it reaches is
        on the next screen, and that is said first. */
     return takesFiles(node, (paths) => open(f, paths[0]));
@@ -93,7 +113,7 @@ const Footage = (() => {
   function says(done, f) {
     const { before, after } = done;
     const n = done.comps.length;
-    const out = [`${f.name} is now ${Pics.nameOf(done.path)}${n ? ` in ${n} comp${n === 1 ? "" : "s"}` : ""}.`];
+    const out = [`${f.name} is now ${done.name || Pics.nameOf(done.path)}${n ? ` in ${n} comp${n === 1 ? "" : "s"}` : ""}.`];
     let look = false;
     if (before.width && after.width && (before.width !== after.width || before.height !== after.height)) {
       out.push(`It is ${after.width}×${after.height} and the old one was ${before.width}×${before.height}. Layers keep their scale, so check how it sits.`);
@@ -101,6 +121,10 @@ const Footage = (() => {
     }
     if (before.seconds && after.seconds && after.seconds < before.seconds) {
       out.push(`It runs ${after.seconds}s, ${Math.round((before.seconds - after.seconds) * 100) / 100}s shorter than before.`);
+      look = true;
+    }
+    if (done.lost && done.lost.length) {
+      out.push(`Nothing in it is connected to ${done.lost.join(" or ")}. Connect ${done.lost.length === 1 ? "it" : "them"} in Setup.`);
       look = true;
     }
     return { text: out.join(" "), good: !look };

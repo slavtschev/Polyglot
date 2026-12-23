@@ -188,7 +188,7 @@ const Content = (() => {
   function projectFiles() {
     const alone = !state.table.rows.length;
     return el("div", {}, [
-      alone ? heading("Project files", "Click a picture to change that file everywhere it is used.") : null,
+      alone ? heading("Project files", "Click a picture to change it everywhere it is used.") : null,
       alone ? gap(2) : topBar(),
       said(),
       Footage.view(openSwap, takesFiles),
@@ -199,7 +199,7 @@ const Content = (() => {
 
   /* The library, for a file in the project rather than a variable. */
   function openSwap(item, dropped) {
-    openLibrary(null, [], false, { item, dropped: dropped || null });
+    openLibrary(null, [], false, { item, dropped: dropped || null, whole: !!item.whole });
   }
 
   async function swap(file) {
@@ -207,15 +207,17 @@ const Content = (() => {
     state.library = null;
     state.message = null;
     App.repaint();
-    const answer = await Bridge.call("replaceFootage", file.id
-      ? { id: item.id, from: file.id } : { id: item.id, path: file.path });
+    const answer = item.whole ? await Bridge.call("replaceComp", { id: item.id, from: file.id })
+      : await Bridge.call("replaceFootage", file.id
+        ? { id: item.id, from: file.id } : { id: item.id, path: file.path });
+    Pics.forgetComps();
     if (!answer.ok) say(answer.error);
     else {
       const s = Footage.says(answer.data, item);
       say(s.text, s.good);
     }
     await load();
-    if (answer.ok) Footage.lit(item.id);
+    if (answer.ok) Footage.lit(item.whole ? answer.data.id : item.id);
     App.repaint();
   }
 
@@ -978,7 +980,7 @@ const Content = (() => {
     state.message = null;
     if (!now) App.repaint();
 
-    const answer = await Bridge.call(l.whole ? "projectComps" : "projectFootage", l.whole ? { variable } : {});
+    const answer = await Bridge.call(l.whole ? "projectComps" : "projectFootage", !l.whole ? {} : (l.item ? { instead: l.item.id } : { variable }));
     if (state.library !== l) return;
     l.footage = !answer.ok ? [] : (l.whole ? answer.data.comps.map((c) => ({ ...c, path: `comp:${c.id}` })) : answer.data.footage);
     if (!answer.ok) say(answer.error);
@@ -1011,7 +1013,7 @@ const Content = (() => {
     const suits = (path, words) =>
       (l.kind === "all" || (l.kind === "still") === isStill(path)) && (!q || words.toLowerCase().includes(q));
     const thing = l.whole ? "comp" : "file";
-    const options = l.whole ? chosenComps(l) : (cell.options || []);
+    const options = l.item ? [] : l.whole ? chosenComps(l) : (cell.options || []);
     const used = options.filter((o) => suits(o.path, `${o.name} ${l.whole ? "" : Pics.nameOf(o.path)} ${o.usedBy.join(" ")}`));
     const footage = (l.footage || []).filter((f) => suits(f.path, `${f.name} ${f.folder}`));
     const every = options.concat(l.footage || []).map((f) => f.path);
@@ -1022,7 +1024,7 @@ const Content = (() => {
     const node = el("div", { class: "library" }, [
       el("button", { class: "back", type: "button", onclick: closeLibrary },
         [l.item ? "‹ Project files" : (state.market ? `‹ ${state.market}` : "‹ Content")]),
-      l.item ? heading(l.item.name, "Click the file it should become, or drop one here.")
+      l.item ? heading(l.item.name, l.whole ? "Click the pre-comp it should become." : "Click the file it should become, or drop one here.")
         : heading(l.variable, l.whole ? "Click the pre-comp to use." : "Click a file to use it, or drop one here."),
       gap(2),
       said(),
@@ -1105,6 +1107,9 @@ const Content = (() => {
         l.item.comps.length
           ? el("p", { class: "nt mn", title: l.item.comps.join("\n"),
               text: l.item.comps.slice(0, 3).join(", ") + (l.item.comps.length > 3 ? ` and ${l.item.comps.length - 3} more` : "") })
+          : null,
+        l.item.own && l.item.own.length
+          ? el("p", { class: "nt", text: `${l.item.own.length > 4 ? `${l.item.own.length} markets have copies` : `${l.item.own.join(", ")} ${l.item.own.length === 1 ? "has a copy" : "have copies"}`} of their own, which stay as they are.` })
           : null,
         l.dropped
           ? el("p", { class: "ready" }, [el("b", { text: Pics.nameOf(l.dropped) }), " is ready. Press Replace it, or choose another below."])
@@ -1221,14 +1226,14 @@ const Content = (() => {
     const size = f.width ? `${f.width}×${f.height}` : "";
     return el("button", {
       class: `file${on ? " now" : ""}`, type: "button", disabled: f.missing || f.blocked,
-      title: f.blocked ? `It has the ${l.variable} layer inside it, so it cannot go in its place.` : (l.whole ? f.name : f.path),
+      title: f.blocked ? (l.item ? "It has a comp inside it that this would go into." : `It has the ${l.variable} layer inside it, so it cannot go in its place.`) : (l.whole ? f.name : f.path),
       style: `padding-left:${8 + depth * 16}px`,
       onclick: () => use({ id: f.id, path: f.path, name: f.name })
     }, [
       Pics.of(f.path, `file/${f.id}`),
       el("span", { class: "nm", text: f.name }),
       el("span", { class: `m${f.missing ? " c" : ""}`,
-        text: f.missing ? "file missing" : f.blocked ? "holds this layer" : (on ? "in use" : (searching ? f.folder : size)) })
+        text: f.missing ? "file missing" : f.blocked ? (l.item ? "holds this" : "holds this layer") : (on ? "in use" : (searching ? f.folder : size)) })
     ]);
   }
 

@@ -13,6 +13,9 @@
     ES3 only.
 */
 
+/* What a comp being swapped needs to know as well. */
+var PGFootage = {};
+
 (function () {
 
     var STILLS = /\.(png|jpe?g|tiff?|tga|exr|dpx|psd|bmp|gif|cin|hdr|sgi|iff)$/i;
@@ -272,4 +275,8 @@
         }
         return parts.join("/");
     }
+
+    PGFootage.usesOf = usesOf;
+    PGFootage.marketOf = marketOf;
+    PGFootage.shapeOf = shapeOf;
 })();

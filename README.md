@@ -16,7 +16,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `CSXS/manifest.xml` | the panel's manifest. Minimum host: After Effects 2023 |
 | `index.html` | the panel itself |
 | `host/host.jsx` | the After Effects side of the bridge |
-| `host/fit.jsx` | footage, logo and text fitting maths. Pure, and tested |
+| `host/fit.jsx` | footage and text fitting maths. Pure, and tested |
 | `host/json2.jsx` | JSON for ExtendScript, which has none of its own |
 | `spikes/` | the spike suite |
 | `tools/` | dev checks, run with node |
@@ -31,7 +31,7 @@ per market, check the exceptions, and send the comps to Media Encoder.
 | `host/precomps.jsx` | whole pre-comps, one per market, and a frame of a comp |
 | `host/footage.jsx`, `js/footage.js` | the project's own files, swapped where they stand |
 | `js/groups.js` | the variable list, gathered under headings. Tested |
-| `js/pics.js` | the picture of a file, wherever one is shown |
+| `js/pics.js` | the picture of a file or a comp, wherever one is shown |
 | `tools/serve.py` | static server for the browser preview, no-store |
 
 ## State
@@ -365,6 +365,13 @@ keep their scale and nothing is fitted again; when the new file has
 another size or is shorter, the message says so. If a market was given
 that very file in Content, its record follows. A missing file is found
 again the same way.
+
+Pre-comps are on the other side of its switch, swapped by the same
+rules. Two things differ. A market with its own copy of the old one
+keeps it, since its words are in there, and is named before the swap.
+A market that shows the old one directly gets the new one, as a copy of
+its own if that has connected layers. A comp that has any of those comps
+inside it is refused before anything is touched.
 
 **Changing a file is a picture, then a file.** Clicking a picture opens
 the files for that variable, and clicking one of those places it and
