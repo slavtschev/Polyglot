@@ -194,6 +194,18 @@ const Sample = (() => {
   /* Sample only: a project file carrying another project's data, which
      is what the strip above the tabs is for.
        Sample.pretendForeign()  - then Refresh */
+  /* the footage a project like this one has, in its own folders */
+  const FOOTAGE = [
+    { id: 901, name: "bg-loop.mp4", path: "/Users/you/BlackFriday/Footage/bg-loop.mp4", folder: "Footage", width: 1920, height: 1080, still: false, missing: false },
+    { id: 902, name: "confetti.mov", path: "/Users/you/BlackFriday/Footage/confetti.mov", folder: "Footage/Overlays", width: 1920, height: 1080, still: false, missing: false },
+    { id: 906, name: "sparkle.mov", path: "/Users/you/BlackFriday/Footage/sparkle.mov", folder: "Footage/Overlays", width: 1920, height: 1080, still: false, missing: false },
+    { id: 907, name: "street-plate.mp4", path: "/Users/you/BlackFriday/Footage/Plates/street.mp4", folder: "Footage/Plates", width: 1920, height: 1080, still: false, missing: false },
+    { id: 903, name: "product-01.jpg", path: "/Users/you/BlackFriday/Stills/product-01.jpg", folder: "Stills", width: 1920, height: 1080, still: false, missing: false },
+    { id: 904, name: "product-02.jpg", path: "/Users/you/BlackFriday/Stills/product-02.jpg", folder: "Stills", width: 1920, height: 1080, still: false, missing: false },
+    { id: 908, name: "key-art.psd", path: "/Users/you/BlackFriday/key-art.psd", folder: "", width: 1920, height: 1080, still: false, missing: false },
+    { id: 905, name: "old-cutdown.mov", path: "/Users/you/Archive/old-cutdown.mov", folder: "Archive", width: 1920, height: 1080, still: false, missing: true }
+  ];
+
   /* A project nothing was set up in: no variables, no outputs. */
   let bare = false;
   function pretendBare() {
@@ -324,12 +336,12 @@ const Sample = (() => {
 
   /* Three versions of the same thing, named the way a person would
      name them, so the pick-list has something to show. */
-  function chooseFiles({ hint }) {
+  function chooseFiles({ hint, one }) {
     const h = hint || {};
     const ext = h.type === "Logo" ? "png" : (h.variable === "scene" ? "mp4" : "jpg");
     return {
       ok: true,
-      paths: ["forest", "city", "studio"].map((v) =>
+      paths: (one ? ["forest"] : ["forest", "city", "studio"]).map((v) =>
         `/Users/you/BlackFriday/Assets/${h.variable || "file"}-${v}.${ext}`)
     };
   }
@@ -607,16 +619,31 @@ const Sample = (() => {
     if (name === "projectFootage") {
       /* the kind of thing a real project has: the master's own footage,
          in the folders somebody made for it */
-      return { ok: true, data: { footage: [
-        { id: 901, name: "bg-loop.mp4", path: "/Users/you/BlackFriday/Footage/bg-loop.mp4", folder: "Footage", width: 1920, height: 1080, still: false, missing: false },
-        { id: 902, name: "confetti.mov", path: "/Users/you/BlackFriday/Footage/confetti.mov", folder: "Footage/Overlays", width: 1920, height: 1080, still: false, missing: false },
-        { id: 906, name: "sparkle.mov", path: "/Users/you/BlackFriday/Footage/sparkle.mov", folder: "Footage/Overlays", width: 1920, height: 1080, still: false, missing: false },
-        { id: 907, name: "street-plate.mp4", path: "/Users/you/BlackFriday/Footage/Plates/street.mp4", folder: "Footage/Plates", width: 1920, height: 1080, still: false, missing: false },
-        { id: 903, name: "product-01.jpg", path: "/Users/you/BlackFriday/Stills/product-01.jpg", folder: "Stills", width: 1920, height: 1080, still: false, missing: false },
-        { id: 904, name: "product-02.jpg", path: "/Users/you/BlackFriday/Stills/product-02.jpg", folder: "Stills", width: 1920, height: 1080, still: false, missing: false },
-        { id: 908, name: "key-art.psd", path: "/Users/you/BlackFriday/key-art.psd", folder: "", width: 1920, height: 1080, still: false, missing: false },
-        { id: 905, name: "old-cutdown.mov", path: "/Users/you/Archive/old-cutdown.mov", folder: "Archive", width: 1920, height: 1080, still: false, missing: true }
-      ] } };
+      return { ok: true, data: { footage: FOOTAGE.map((f) => ({ ...f })) } };
+    }
+    if (name === "projectFiles") {
+      const live = answers.localised.markets;
+      /* which master comps show each, and so which market comps do */
+      const use = { 901: 5, 902: 2, 907: 5, 903: 1, 908: 3 };
+      return { ok: true, data: { files: FOOTAGE.map((f) => {
+        const mine = OUTPUTS.slice(0, use[f.id] || 0);
+        const shared = f.id === 902 ? live : [];
+        return { ...f, comps: mine.concat(shared.flatMap((m) => mine.map((c) => nameFor(c, m, schemeNow())))), markets: shared.slice() };
+      }) } };
+    }
+    if (name === "replaceFootage") {
+      const f = FOOTAGE.find((x) => x.id === args.id);
+      if (!f) return { ok: false, error: "That footage is not in this project any more." };
+      const from = args.from && FOOTAGE.find((x) => x.id === args.from);
+      const path = from ? from.path : args.path;
+      if (path === f.path && !f.missing) return { ok: false, error: `'${f.name}' is already that file.` };
+      const uses = answer("projectFiles", {}).data.files.find((x) => x.id === f.id);
+      const before = { width: f.width, height: f.height, seconds: f.still ? 0 : 12 };
+      const was = f.name;
+      const square = /small/.test(path);
+      Object.assign(f, { path, name: path.split("/").pop(), missing: false }, square ? { width: 1080, height: 1080 } : {});
+      return { ok: true, data: { id: f.id, was, path, comps: uses.comps, markets: uses.markets, before,
+        after: { width: f.width, height: f.height, seconds: before.seconds } } };
     }
     if (name === "addOptions") {
       const v = answers.getVariables.variables.find((x) => x.name === args.variable);

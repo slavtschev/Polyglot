@@ -1073,6 +1073,16 @@ textarea.in::placeholder { color: var(--ink-3); opacity: .75; }
 .asset:hover .act { color: var(--ink); }
 .asset.no .act { color: var(--coral); }
 
+/* a file about to change everywhere: what it is, and what it reaches */
+.tile .in-folder { margin-top: 3px; font: 500 11px/1.3 var(--font-mono); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swap { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+.swap .frame { flex: none; width: 128px; height: 72px; }
+.swap > div:last-child { min-width: 0; }
+.swap p { margin: 0 0 5px; font-size: 13px; line-height: 1.4; }
+.swap p.c { color: var(--coral); }
+.swap p.ready { margin: 9px 0 0; }
+.swap p.mn { font-size: 11px; margin: 0; overflow-wrap: anywhere; }
+
 .shelf { margin-top: 22px; }
 .shelf > .l { margin-bottom: 10px; }
 .file {
@@ -1108,4 +1118,6 @@ textarea.in::placeholder { color: var(--ink-3); opacity: .75; }
 
 @media (max-width: 380px) {
   .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .bar { flex-wrap: wrap; }
+  .bar .in { flex: 1 0 150px; }
 }

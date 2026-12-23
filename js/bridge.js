@@ -95,14 +95,14 @@ const Bridge = (() => {
 
   /* Several at once, for building a variable's list of options: ten
      backgrounds are chosen in one dialog rather than ten. */
-  async function chooseFiles({ title = "Choose files", types = [], hint = null } = {}) {
+  async function chooseFiles({ title = "Choose files", types = [], hint = null, one = false } = {}) {
     if (!inHost) {
-      return Sample.chooseFiles({ title, types, hint });
+      return Sample.chooseFiles({ title, types, hint, one });
     }
     if (!window.cep || !window.cep.fs || typeof window.cep.fs.showOpenDialog !== "function") {
       return { ok: false, error: "This version of After Effects cannot open a file dialog from the panel." };
     }
-    const answer = window.cep.fs.showOpenDialog(true, false, title, "", types);
+    const answer = window.cep.fs.showOpenDialog(!one, false, title, "", types);
     if (answer.err !== 0) {
       return { ok: false, error: "The file dialog could not be opened." };
     }

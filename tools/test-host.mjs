@@ -31,11 +31,26 @@ function comp(name, id, marks = []) {
   c.layers = marks.map((m, i) => ({ name: m, comment: `◆ ${m}`, index: i + 1, source: null }));
   Object.defineProperty(c, "numLayers", { get: () => c.layers.length });
   c.layer = (i) => c.layers[i - 1];
+  Object.defineProperty(c, "usedIn", { get: () => usersOf(c) });
   return c;
 }
 
 function footage(name, id) {
-  return Object.assign(new FootageItem(), { name, id, file: { fsName: `/f/${name}` } });
+  const f = Object.assign(new FootageItem(), { name, id, file: { fsName: `/f/${name}`, name }, width: 1920, height: 1080,
+    duration: 10, mainSource: { isStill: false } });
+  f.replace = (to) => { f.file = { fsName: to.fsName, name: to.name }; f.name = to.name; f.width = 1080; f.duration = 6; };
+  /* the comps whose layers show it, as After Effects answers */
+  Object.defineProperty(f, "usedIn", { get: () => usersOf(f) });
+  return f;
+}
+
+function usersOf(item) {
+  return app.project.items.filter((c) => c.layers && c.layers.some((l) => l.source === item));
+}
+
+class File {
+  constructor(path) { this.fsName = path; this.name = path.split("/").pop(); this.displayName = this.name; }
+  get exists() { return !/gone/.test(this.fsName); }
 }
 
 /* the packet is just the properties, as JSON */
@@ -53,7 +68,7 @@ ExternalObject.AdobeXMPScript = {};
 
 const app = { project: project(), beginUndoGroup() {}, endUndoGroup() {}, version: "24.0" };
 const ctx = vm.createContext({
-  app, CompItem, FootageItem, TextLayer, XMPMeta, ExternalObject,
+  app, File, CompItem, FootageItem, TextLayer, XMPMeta, ExternalObject,
   FolderItem: class {}, AVLayer: class {}, $: { global: {} }
 });
 
@@ -155,6 +170,70 @@ fresh({ content: { DE: { title: { text: "Hallo" }, bg: { file: "/f/a.mp4", scale
   markets: ["DE"], naming: { place: "prefix", strip: "" } },
   [comp("Master_16x9", 7, ["title", "bg"]), comp("DE_Master_16x9", 8, ["title", "bg"])]);
 is("a file that fits is not an item", call("checkItems").data.items.length, 0);
+
+/* ---- a file swapped where it stands ---- */
+{
+  const root = {};
+  const folder = (name, parentFolder) => ({ name, parentFolder });
+  const de = folder("DE", folder("Localised", root));
+  const clip = footage("clip.mp4", 20);
+  const other = footage("clip.mp4", 21);
+  const next = footage("next.mp4", 22);
+  const inner = comp("grade", 30, ["x"]);
+  const master = comp("Master_16x9", 7, ["title", "bg"]);
+  const market = comp("DE_Master_16x9", 8, ["title", "bg"]);
+  inner.layers[0].source = clip;
+  inner.layers[0].comment = "";
+  master.layers[1].source = other;
+  market.layers[1].source = clip;
+  market.layers[0].source = inner;
+  for (const c of [inner, master, clip, other, next]) c.parentFolder = root;
+  market.parentFolder = folder("Output", de);
+  fresh({ content: { DE: { bg: { file: "/f/clip.mp4", scale: { DE_Master_16x9: 100 } } }, AT: { bg: { file: "/f/clip.mp4" } } },
+    markets: ["DE"], naming: { place: "prefix", strip: "" }, options: {} },
+    [master, market, inner, clip, other, next]);
+  app.project.rootFolder = root;
+
+  const of = (id) => call("projectFiles").data.files.find((f) => f.id === id);
+  is("which comps show it", of(20).comps, ["DE_Master_16x9", "grade"]);
+  is("and the market it reaches", of(20).markets, ["DE"]);
+  is("the master's own reaches none", [of(21).comps, of(21).markets], [["Master_16x9"], []]);
+  is("a missing file refuses", call("replaceFootage", { id: 20, path: "/f/gone.mp4" }).ok, false);
+  is("the same file refuses", call("replaceFootage", { id: 20, path: "/f/clip.mp4" }).ok, false);
+
+  const done = call("replaceFootage", { id: 20, from: 22 });
+  is("swapped", [done.ok, clip.file.fsName, other.file.fsName], [true, "/f/next.mp4", "/f/clip.mp4"]);
+  is("the size and length are told", [done.data.before, done.data.after],
+    [{ width: 1920, height: 1080, seconds: 10 }, { width: 1080, height: 1080, seconds: 6 }]);
+  is("the market's record follows, its scale kept", store().content.DE.bg, { file: "/f/next.mp4", scale: { DE_Master_16x9: 100 } });
+  is("a market that does not show it does not", store().content.AT.bg.file, "/f/clip.mp4");
+  is("and it joins the variable's files", store().options.bg, [{ name: "next", path: "/f/next.mp4" }]);
+}
+{
+  fresh({ content: {} }, [footage("a.mp4", 5)]);
+  is("nothing set up is needed", call("replaceFootage", { id: 5, path: "/f/b.mp4" }).ok, true);
+  is("and nothing is stored for it", call("projectFiles").data.files.map((f) => f.path), ["/f/b.mp4"]);
+}
+
+/* ---- any comp can be sent, and two of one name are two ---- */
+{
+  const added = [];
+  const twins = [comp("End", 40), comp("End", 41)];
+  app.project = project(twins);
+  app.project.renderQueue = { numItems: 0, items: { add: (c) => {
+    added.push(c.id);
+    const om = { file: null, applyTemplate() {} };
+    return { status: "Q", applyTemplate() {}, outputModule: () => om, render: false };
+  } } };
+  ctx.RQItemStatus = { QUEUED: "Q" };
+  ctx.Folder = class { constructor(p) { this.fsName = p; this.exists = true; } };
+  app.project.xmpPacket = JSON.stringify({ data: JSON.stringify({ outputs: [], variables: [], saveTo: "/out",
+    presets: [{ name: "P", render: "r", output: "o" }] }) });
+  const row = (id) => ({ comp: "End", id, folder: "", market: null, any: true });
+  const sent = call("addToRenderQueue", { comps: [row(40), row(41)] });
+  is("each by its own id", added, [40, 41]);
+  is("and neither renders over the other", sent.data.comps.map((c) => c.file), ["/out/End", "/out/End 2"]);
+}
 
 console.log(fails ? `Host: ${fails} failed` : "Host: all assertions passed");
 process.exit(fails ? 1 : 0);

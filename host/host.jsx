@@ -192,6 +192,7 @@ var PGHost = (function () {
 #include "settings.jsx"
 #include "localise.jsx"
 #include "content.jsx"
+#include "footage.jsx"
 #include "check.jsx"
 #include "export.jsx"
 

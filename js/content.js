@@ -3,6 +3,9 @@
 
     One table, read two ways, because there are two jobs:
 
+      Project files  the project's own footage, swapped wherever it is
+                   used. It needs no variable and no market, so it is
+                   the whole tab until there are some. See footage.js.
       By market    one market as a form - what a translator's delivery
                    for Denmark fills in, top to bottom.
       Grid         every market down the side and every variable across,
@@ -28,7 +31,7 @@ const Content = (() => {
   let state = {
     table: null,
     error: null,
-    view: "grid",      /* grid | market */
+    view: "grid",      /* grid | market | project */
     market: null,      /* the market being edited, or null for the list */
     filter: "all",     /* all | flagged */
     find: "",          /* the search over the grid */
@@ -89,6 +92,13 @@ const Content = (() => {
     const answer = await Bridge.call("contentTable");
     state.error = answer.ok ? null : answer.error;
     state.table = answer.ok ? answer.data : null;
+    if (onProject()) await Footage.load();
+  }
+
+  /* Whether the project's own files are what is showing: chosen, or all
+     there is to show. */
+  function onProject() {
+    return !!state.table && (state.view === "project" || !state.table.rows.length);
   }
 
   async function reload() {
@@ -132,7 +142,8 @@ const Content = (() => {
 
   /* Which screen this is, so the shell can keep each one's scroll. */
   function screen() {
-    if (state.library) return `library:${state.library.variable}`;
+    if (state.library) return `library:${state.library.variable || state.library.item.id}`;
+    if (onProject()) return "project";
     return state.market ? `market:${state.market}` : state.view;
   }
 
@@ -143,15 +154,48 @@ const Content = (() => {
         state.error ? problem(state.error) : note("Reading the project…"));
       return;
     }
-    if (!state.table.rows.length) {
-      append(body, heading("Content", "Nothing to fill in yet."), gap(2),
-        note("No markets have been localised. Go back to Setup › Localise and create the comps first."));
-      return;
-    }
     if (state.focusOn) goToField();
     body.appendChild(state.library ? library()
+      : onProject() && !state.market ? projectFiles()
       : (state.market ? oneMarket() : (state.view === "grid" ? grid() : marketList())));
     state.fresh = null;
+    Footage.lit(null);
+  }
+
+  /* ---------- the project's own files ---------- */
+
+  function projectFiles() {
+    const alone = !state.table.rows.length;
+    return el("div", {}, [
+      alone ? heading("Project files", "Click a picture to change that file everywhere it is used.") : null,
+      alone ? gap(2) : topBar(),
+      said(),
+      Footage.view(openSwap, takesFiles),
+      alone ? gap(2) : null,
+      alone ? note("Words and files per market appear here once a market is localised, in Setup.") : null
+    ]);
+  }
+
+  /* The library, for a file in the project rather than a variable. */
+  function openSwap(item, dropped) {
+    openLibrary(null, [], false, { item, dropped: dropped || null });
+  }
+
+  async function swap(file) {
+    const item = state.library.item;
+    state.library = null;
+    state.message = null;
+    App.repaint();
+    const answer = await Bridge.call("replaceFootage", file.id
+      ? { id: item.id, from: file.id } : { id: item.id, path: file.path });
+    if (!answer.ok) say(answer.error);
+    else {
+      const s = Footage.says(answer.data, item);
+      say(s.text, s.good);
+    }
+    await load();
+    if (answer.ok) Footage.lit(item.id);
+    App.repaint();
   }
 
   /* Sent here about one field: a file opens the files it could be,
@@ -189,9 +233,14 @@ const Content = (() => {
   function topBar() {
     const view = (id, text) => el("button", { class: state.view === id ? "on" : "", type: "button", text,
       "aria-pressed": state.view === id ? "true" : "false",
-      onclick: () => { state.view = id; unpick(); App.repaint(); } });
+      onclick: () => {
+        state.view = id;
+        unpick();
+        App.repaint();
+        if (id === "project") reload();
+      } });
     return el("div", { class: "bar" }, [
-      el("div", { class: "sg" }, [view("grid", "Grid"), view("market", "By market")]),
+      el("div", { class: "sg" }, [view("grid", "Grid"), view("market", "By market"), view("project", "Project files")]),
       /* Straight to the chooser, not to Localise's Done screen,
          which lists the markets that exist and offers no way to add
          one. */
@@ -554,7 +603,8 @@ const Content = (() => {
         cell.enlargedTo > 120 ? el("em", { text: `${cell.enlargedTo}%`, title: "Enlarged past its own size" }) : null
       ])
     ]);
-    return takesFiles(node, (paths) => place(cell.variable, [row.market], { path: paths[0] }));
+    /* let go on one of several chosen, it is for all of them */
+    return takesFiles(node, (paths) => place(cell.variable, on ? [...picked] : [row.market], { path: paths[0] }));
   }
 
   /* Whether a file is going into this one now, or just has. */
@@ -880,11 +930,14 @@ const Content = (() => {
      this variable has used, everything in the project, and the two ways
      to bring in something new. One click puts a file in and goes back. */
 
-  async function openLibrary(variable, markets, now) {
-    const cell = cellOf(markets[0], variable);
-    if (!cell) return;
+  async function openLibrary(variable, markets, now, swapping) {
+    const cell = variable ? cellOf(markets[0], variable) : null;
+    if (!cell && !swapping) return;
     const l = {
-      variable, type: cell.type,
+      variable, type: cell ? cell.type : null,
+      item: null,         /* a file of the project, when that is what changes */
+      dropped: null,      /* a file let go on it, waiting for a yes */
+      ...swapping,
       markets: new Set(markets),
       search: "",
       kind: "all",        /* all | still | moving */
@@ -902,7 +955,7 @@ const Content = (() => {
     if (!answer.ok) say(answer.error);
     /* A project small enough to read is shown open. In a big one, the
        folder holding the file in use is, and the rest is a click. */
-    const used = new Set([...l.markets].map((m) => cellOf(m, variable).file));
+    const used = l.item ? new Set([l.item.path]) : new Set([...l.markets].map((m) => cellOf(m, variable).file));
     for (const f of l.footage) {
       if (l.footage.length <= 30 || used.has(f.path)) unfold(l, f.folder);
     }
@@ -922,7 +975,7 @@ const Content = (() => {
 
   function library() {
     const l = state.library;
-    const cell = cellOf([...l.markets][0] || state.table.rows[0].market, l.variable);
+    const cell = l.item ? {} : cellOf([...l.markets][0] || state.table.rows[0].market, l.variable);
     if (!cell) { state.library = null; return grid(); }
 
     const q = l.search.trim().toLowerCase();
@@ -933,15 +986,17 @@ const Content = (() => {
     const footage = (l.footage || []).filter((f) => suits(f.path, `${f.name} ${f.folder}`));
     const every = options.concat(l.footage || []).map((f) => f.path);
     const mixed = every.some(isStill) && every.some((p) => !isStill(p));
-    const now = new Set([...l.markets].map((m) => cellOf(m, l.variable).file).filter(Boolean));
+    const now = l.item ? new Set([l.item.path])
+      : new Set([...l.markets].map((m) => cellOf(m, l.variable).file).filter(Boolean));
 
     const node = el("div", { class: "library" }, [
       el("button", { class: "back", type: "button", onclick: closeLibrary },
-        [state.market ? `‹ ${state.market}` : "‹ Content"]),
-      heading(l.variable, `Click a ${l.type === "Logo" ? "logo" : "file"} to use it, or drop one here.`),
+        [l.item ? "‹ Project files" : (state.market ? `‹ ${state.market}` : "‹ Content")]),
+      l.item ? heading(l.item.name, "Click the file it should become, or drop one here.")
+        : heading(l.variable, `Click a ${l.type === "Logo" ? "logo" : "file"} to use it, or drop one here.`),
       gap(2),
       said(),
-      forMarkets(l),
+      l.item ? changes(l) : forMarkets(l),
       el("div", { class: "bar" }, [
         el("input", {
           class: "in v", type: "search", placeholder: "Find a file", value: l.search,
@@ -986,6 +1041,27 @@ const Content = (() => {
       ])
     ]);
     return takesFiles(node, (paths) => bring(l.variable, [...l.markets], paths));
+  }
+
+  /* What a swap reaches, said before it happens. In coral when it goes
+     past the person's own comps into markets. */
+  function changes(l) {
+    return el("div", { class: "swap" }, [
+      el("div", { class: "frame" }, [Pics.of(l.item.path, `swap/${l.item.id}`, l.item.missing ? "ghost" : "")]),
+      el("div", {}, [
+        el("p", { class: l.item.markets.length ? "c" : "", text: Footage.reach(l.item) }),
+        el("p", { class: "nt", text: l.item.comps.length
+          ? "All of them change, in one undo step."
+          : "Nothing on screen changes until a comp uses it." }),
+        l.item.comps.length
+          ? el("p", { class: "nt mn", title: l.item.comps.join("\n"),
+              text: l.item.comps.slice(0, 3).join(", ") + (l.item.comps.length > 3 ? ` and ${l.item.comps.length - 3} more` : "") })
+          : null,
+        l.dropped
+          ? el("p", { class: "ready" }, [el("b", { text: Pics.nameOf(l.dropped) }), " is ready. Press Replace it, or choose another below."])
+          : null
+      ])
+    ]);
   }
 
   /* The markets the next click is for. From one market it starts as
@@ -1131,6 +1207,7 @@ const Content = (() => {
   /* A click in the library. */
   function use(file) {
     const l = state.library;
+    if (l.item) { swap(file); return; }
     if (!l.markets.size) { say("Choose at least one market for it first."); App.repaint(); return; }
     place(l.variable, [...l.markets], file);
   }
@@ -1138,9 +1215,11 @@ const Content = (() => {
   /* From disk. One file goes straight in; several cannot all, so they
      join the shelf and wait to be picked from. */
   async function upload(variable, markets) {
-    const type = cellOf(markets[0] || state.table.rows[0].market, variable).type;
+    const item = state.library && state.library.item;
+    const type = item ? null : cellOf(markets[0] || state.table.rows[0].market, variable).type;
     const got = await Bridge.chooseFiles({
-      title: `Choose a file for ${variable}`,
+      title: `Choose a file for ${item ? item.name : variable}`,
+      one: !!item,
       types: type === "Logo" ? ["png", "ai", "eps", "psd", "svg", "jpg", "jpeg"] : [],
       hint: { market: markets[0], variable, type }
     });
@@ -1150,6 +1229,10 @@ const Content = (() => {
   }
 
   async function bring(variable, markets, paths) {
+    if (state.library && state.library.item) {
+      swap({ path: paths[0] });
+      return;
+    }
     if (paths.length === 1 && markets.length) { place(variable, markets, { path: paths[0] }); return; }
 
     const answer = await Bridge.call("addOptions", { variable, paths });
@@ -1186,7 +1269,7 @@ const Content = (() => {
     const field = el("input", {
       class: "in v", type: "text", value: l.link.url,
       placeholder: "https://…",
-      "aria-label": `Link for ${l.variable}`,
+      "aria-label": `Link for ${l.item ? l.item.name : l.variable}`,
       "data-keep-focus": "library:link",
       oninput: (e) => { l.link.url = e.target.value; },
       onkeydown: (e) => {
@@ -1211,7 +1294,7 @@ const Content = (() => {
   async function fetchFile(l) {
     const link = l.link;
     if (link.busy || !link.url.trim()) return;
-    if (!l.markets.size) { link.error = "Choose at least one market for it first."; App.repaint(); return; }
+    if (!l.item && !l.markets.size) { link.error = "Choose at least one market for it first."; App.repaint(); return; }
     link.error = null;
     link.busy = true;
     App.repaint();
@@ -1220,7 +1303,8 @@ const Content = (() => {
     const got = folder.ok ? await Bridge.fetchLink(link.url.trim(), folder.data.path) : folder;
     link.busy = false;
     if (!got.ok) { link.error = got.error; App.repaint(); return; }
-    await place(l.variable, [...l.markets], { path: got.path });
+    if (l.item) await swap({ path: got.path });
+    else await place(l.variable, [...l.markets], { path: got.path });
   }
 
   /* One file into the comps of these markets, however it was found.
@@ -1359,10 +1443,22 @@ const Content = (() => {
   /* ---------- footer ---------- */
 
   function footer() {
-    if (!state.table || !state.table.rows.length) return { status: null, actions: [] };
+    if (!state.table) return { status: null, actions: [] };
 
     if (state.library) {
       const l = state.library;
+      if (l.item) {
+        const n = l.item.comps.length;
+        return {
+          status: { state: l.dropped ? "warn" : "ink", text: `${n} comp${n === 1 ? "" : "s"} will change` },
+          actions: [
+            button("Cancel", { onclick: closeLibrary }),
+            l.dropped
+              ? button("Replace it", { kind: "pri", title: `Use ${Pics.nameOf(l.dropped)}`, onclick: () => swap({ path: l.dropped }) })
+              : null
+          ].filter(Boolean)
+        };
+      }
       const markets = [...l.markets];
       const own = markets.filter((m) => cellOf(m, l.variable) && cellOf(m, l.variable).file);
       return {
@@ -1376,6 +1472,10 @@ const Content = (() => {
             onclick: () => place(l.variable, own, {}) })
         ]
       };
+    }
+
+    if (onProject() && !state.market) {
+      return { status: null, actions: [button("Next: Check", { kind: "pri", arrow: true, onclick: () => App.goToTab("check") })] };
     }
 
     if (!state.market && state.view === "grid") {

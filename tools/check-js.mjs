@@ -31,7 +31,7 @@ const KEYWORDS = new Set([
 const GLOBALS = [
   "App", "UI", "Bridge", "Pics", "Host", "Sample", "Markets", "Groups",
   "Organise", "Outputs", "Variables", "Connect", "Settings", "Localise",
-  "Content", "Check", "Export", "CSInterface", "CSEvent",
+  "Content", "Footage", "Check", "Export", "CSInterface", "CSEvent",
   "document", "window", "console", "setTimeout", "setInterval",
   "clearTimeout", "clearInterval", "fetch", "alert", "require",
   "parseInt", "parseFloat", "isNaN", "isFinite", "encodeURIComponent",
